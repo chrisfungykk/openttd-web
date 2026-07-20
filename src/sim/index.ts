@@ -40,3 +40,5 @@ export {
   SignalManager, SignalType, SignalVariant, hasSignals, hasSignalOnTrack,
   getSignalType, getSignalStateByTrackdir, getReservedTrackBits,
 } from './signals';
+export { StationManager, Station, isStationTile, getStationId, INITIAL_STATION_RATING } from './station';
+export { CARGO_SPECS, transportedGoodsIncome, CARGO_AGING_TICKS } from './data/cargo';

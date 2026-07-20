@@ -45,10 +45,12 @@ export enum TrainState {
   Moving = 1,
   Stopped = 2,
   Crashed = 3,
+  Loading = 4,
 }
 
 export interface TrainOrder {
-  type: 'goto_depot';
+  type: 'goto_depot' | 'goto_station';
+  /** Depot tile, or station id for goto_station. */
   tile: number;
 }
 
@@ -84,6 +86,12 @@ export class Train {
   /** PBS: path index up to which the train holds reservations. */
   reservedTo = 0;
 
+  /** Cargo aboard: type → { amount, sourceStation, loadTick }. */
+  cargo: Array<{ type: string; amount: number; sourceStation: number; loadTick: number }> = [];
+  /** Loading state at a station (ticks remaining in current load cycle). */
+  loadingAtStation = 0;
+  loadCycle = 0;
+
   constructor(depotTile: number) {
     this.id = nextTrainId++;
     this.depotTile = depotTile;
@@ -115,12 +123,26 @@ export class Train {
   }
 }
 
+export interface TrainHooks {
+  /** Station id at a tile, or undefined. */
+  stationAt?: (tile: number) => number | undefined;
+  /** Load cargo: returns loaded amount of `type` (take from station). */
+  takeCargo?: (stationId: number, type: string, maxAmount: number, tick: number) => { amount: number; enqueueTick: number };
+  /** Deliver cargo: returns income. */
+  deliver?: (cargoType: string, amount: number, sourceStation: number, destStation: number, loadTick: number, tick: number) => number;
+  /** Report loading visit (rating inputs). */
+  visited?: (stationId: number, speed: number) => void;
+  onIncome?: (income: number) => void;
+  currentTick?: () => number;
+}
+
 export class TrainManager {
   trains = new Map<number, Train>();
   private pf: RailPathfinder;
   readonly blockUpdater: BlockSignalUpdater;
   /** Signals need re-evaluation (set by track/signal/train changes). */
   signalsDirty = true;
+  hooks: TrainHooks = {};
 
   constructor(
     private map: GameMap,
@@ -196,6 +218,40 @@ export class TrainManager {
     return true;
   }
 
+  /** Set an order list (station ids / depot tiles) and start. */
+  setOrders(trainId: number, orders: TrainOrder[]): boolean {
+    const train = this.trains.get(trainId);
+    if (!train || train.parts.length === 0 || orders.length === 0) return false;
+    train.orders = orders;
+    train.currentOrder = 0;
+    if (train.state === TrainState.InDepot) return this.exitDepot(train);
+    return true;
+  }
+
+  /** Destination test for the current order. */
+  private destTestFor(train: Train): ((tile: number, td: Trackdir) => boolean) | null {
+    const order = train.orders[train.currentOrder];
+    if (!order) return null;
+    if (order.type === 'goto_depot') {
+      return (tile) => tile === order.tile && getRailTileType(this.map, tile) === RailTileType.Depot;
+    }
+    // goto_station: any platform tile of the station
+    return (tile) => this.hooks.stationAt?.(tile) === order.tile;
+  }
+
+  /** Estimate target tile for the current order. */
+  private destTileFor(train: Train): number | null {
+    const order = train.orders[train.currentOrder];
+    if (!order) return null;
+    if (order.type === 'goto_depot') return order.tile;
+    // station: estimate to sign tile — hooks provide station lookup by scanning
+    // (P6: we pathfind by predicate; estimate needs any tile of the station)
+    return this.stationEstimateTile?.(order.tile) ?? null;
+  }
+
+  /** Injected: station id → representative tile (sign). */
+  stationEstimateTile: ((stationId: number) => number | undefined) | null = null;
+
   /** Leave depot onto the track in front of the door. */
   private exitDepot(train: Train): boolean {
     const depot = train.depotTile;
@@ -205,19 +261,15 @@ export class TrainManager {
     const oy = this.map.tileY(depot) + dy;
     if (!this.map.isValidXY(ox, oy)) return false;
 
-    const dest = train.orders[train.currentOrder];
-    if (!dest) return false;
+    const destTest = this.destTestFor(train);
+    if (!destTest) return false;
+    const estTile = this.destTileFor(train);
+    if (estTile === null) return false;
 
     // Depot exit trackdir: diag td matching door direction
     const depotTd: Trackdir = door === 0 ? 0 : door === 1 ? 1 : door === 2 ? 8 : 9;
 
-    const path = this.pf.find(
-      depot,
-      depotTd,
-      (tile, _td) => tile === dest.tile && getRailTileType(this.map, tile) === RailTileType.Depot,
-      this.pf.makeEstimateTo(dest.tile),
-      train.railType,
-    );
+    const path = this.pf.find(depot, depotTd, destTest, this.pf.makeEstimateTo(estTile), train.railType);
     if (!path.found) return false;
 
     train.path = path.path;
@@ -225,6 +277,25 @@ export class TrainManager {
     train.pieceProgress = 0;
     train.state = TrainState.Moving;
     train.speed = { curSpeed: 0, subspeed: 0, progress: 0 };
+    return true;
+  }
+
+  /** Re-path from the current position (e.g. after loading at a station). */
+  private repath(train: Train): boolean {
+    const destTest = this.destTestFor(train);
+    if (!destTest) return false;
+    const estTile = this.destTileFor(train);
+    if (estTile === null) return false;
+    const cur = train.path[train.headPiece];
+    if (!cur) return false;
+
+    const path = this.pf.find(cur.tile, cur.td, destTest, this.pf.makeEstimateTo(estTile), train.railType);
+    if (!path.found) return false;
+    train.path = path.path;
+    train.headPiece = 0;
+    train.pieceProgress = 0;
+    train.reservedTo = 0;
+    train.state = TrainState.Moving;
     return true;
   }
 
@@ -268,8 +339,11 @@ export class TrainManager {
       this.signalsDirty = false;
     }
     for (const train of this.trains.values()) {
-      if (train.state !== TrainState.Moving) continue;
-      this.moveTrain(train);
+      if (train.state === TrainState.Loading) {
+        this.loadTick(train);
+      } else if (train.state === TrainState.Moving) {
+        this.moveTrain(train);
+      }
     }
   }
 
@@ -372,7 +446,12 @@ export class TrainManager {
     this.signalsDirty = true;
 
     const dest = train.orders[train.currentOrder];
-    if (dest && getRailTileType(this.map, dest.tile) === RailTileType.Depot) {
+    if (!dest) {
+      train.state = TrainState.Stopped;
+      return;
+    }
+
+    if (dest.type === 'goto_depot' && getRailTileType(this.map, dest.tile) === RailTileType.Depot) {
       train.state = TrainState.InDepot;
       train.depotTile = dest.tile;
       train.path = [];
@@ -380,10 +459,80 @@ export class TrainManager {
       train.pieceProgress = 0;
       train.reservedTo = 0;
       train.speed = { curSpeed: 0, subspeed: 0, progress: 0 };
-      // Next order (loop)
       train.currentOrder = (train.currentOrder + 1) % Math.max(1, train.orders.length);
-    } else {
+      return;
+    }
+
+    if (dest.type === 'goto_station') {
+      // Begin loading: stay on last piece (platform)
+      train.state = TrainState.Loading;
+      train.headPiece = Math.max(0, train.path.length - 1);
+      train.speed = { curSpeed: 0, subspeed: 0, progress: 0 };
+      train.loadCycle = 0;
+      this.hooks.visited?.(dest.tile, train.cache.maxSpeed);
+      return;
+    }
+
+    train.state = TrainState.Stopped;
+  }
+
+  /** LOAD_CYCLE_TICKS: upstream load/unload runs in 40-tick cycles. */
+  private static readonly LOAD_CYCLE_TICKS = 40;
+
+  /** Loading at a station: unload+pay, then load per cycle; depart when done. */
+  private loadTick(train: Train): void {
+    const order = train.orders[train.currentOrder];
+    if (!order || order.type !== 'goto_station') {
       train.state = TrainState.Stopped;
+      return;
+    }
+    const stationId = order.tile;
+    const tick = this.hooks.currentTick?.() ?? 0;
+
+    train.loadCycle++;
+    if (train.loadCycle < TrainManager.LOAD_CYCLE_TICKS) return;
+    train.loadCycle = 0;
+
+    // 1) Unload + payment: cargo not sourced here pays out
+    let unloaded = false;
+    for (let i = train.cargo.length - 1; i >= 0; i--) {
+      const c = train.cargo[i]!;
+      if (c.sourceStation === stationId) continue;
+      const income = this.hooks.deliver?.(c.type, c.amount, c.sourceStation, stationId, c.loadTick, tick) ?? 0;
+      this.hooks.onIncome?.(income);
+      train.cargo.splice(i, 1);
+      unloaded = true;
+      break; // one batch per cycle (load_amount pacing simplified per-batch)
+    }
+    if (unloaded) return;
+
+    // 2) Load: fill wagon capacity with station cargo matching wagon types
+    let loadedAny = false;
+    for (const part of train.parts) {
+      const cargoType = part.spec.cargo;
+      if (!cargoType || part.spec.capacity === 0) continue;
+      const aboard = train.cargo
+        .filter((c) => c.type === cargoType)
+        .reduce((s, c) => s + c.amount, 0);
+      const capacity = train.parts
+        .filter((p) => p.spec.cargo === cargoType)
+        .reduce((s, p) => s + p.spec.capacity, 0);
+      const space = capacity - aboard;
+      if (space <= 0) continue;
+      const res = this.hooks.takeCargo?.(stationId, cargoType, space, tick);
+      if (res && res.amount > 0) {
+        train.cargo.push({ type: cargoType, amount: res.amount, sourceStation: stationId, loadTick: res.enqueueTick });
+        loadedAny = true;
+        break;
+      }
+    }
+    if (loadedAny) return;
+
+    // 3) Done: next order, depart
+    train.currentOrder = (train.currentOrder + 1) % Math.max(1, train.orders.length);
+    if (!this.repath(train)) {
+      // Can't route onward: hold (retry next cycle)
+      train.state = TrainState.Loading;
     }
   }
 

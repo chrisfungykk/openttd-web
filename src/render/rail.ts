@@ -115,6 +115,27 @@ export class RailRenderer {
           dummy.updateMatrix();
           depotMatrices.push(dummy.matrix.clone());
         }
+      } else if (type === TileType.Station) {
+        // Rail station platform: track + platform slab
+        const h = this.tileBaseHeight(t);
+        const axis = map.m5[t]! & 1;
+        dummy.position.set(x + 0.5, h + 0.02, y + 0.5);
+        dummy.rotation.set(0, axis === 0 ? 0 : Math.PI / 2, 0);
+        dummy.scale.setScalar(1);
+        dummy.updateMatrix();
+        deckMatrices.push(dummy.matrix.clone());
+        // rails on the platform
+        const rt = (map.m8[t]! & 0x3f) as RailType;
+        const piece = axis === 0 ? PIECES[0]! : PIECES[1]!;
+        const [fx3, fz3] = piece.from;
+        const [tx3, tz3] = piece.to;
+        dummy.position.set(x + (fx3 + tx3) / 2, h + 0.06, y + (fz3 + tz3) / 2);
+        dummy.rotation.set(0, -Math.atan2(tz3 - fz3, tx3 - fx3), 0);
+        dummy.scale.set(1, 1, 1);
+        dummy.updateMatrix();
+        let arr2 = matrices.get(rt);
+        if (!arr2) matrices.set(rt, (arr2 = []));
+        arr2.push(dummy.matrix.clone());
       } else if (type === TileType.TunnelBridge) {
         const h = this.tileBaseHeight(t);
         if (isTunnelHead(map, t)) {

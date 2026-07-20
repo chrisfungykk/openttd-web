@@ -1,8 +1,30 @@
 # Progress
 
-Current phase: **P5 — Signals** (core complete)
+Current phase: **P6 — Stations, cargo, money** (complete — FIRST PROFIT LOOP)
 
 ## Phase log
+
+### P6 — Stations, cargo, money (2026-07-20)
+
+- `src/sim/data/cargo.ts`: temperate cargo specs (weights/payments/transit periods exact from cargo_const.h) + **exact GetTransportedGoodsIncome port** (economy.cpp:965-1025) — 4-branch time factor incl. asymptotic decay, BigMulS semantics; oracle fixtures with hand-computed values (2877 for the coal reference case)
+- `src/sim/station.ts`: rail stations (MakeRailStation encoding exact), multi-tile platforms with axis, CA_TRAIN=4 catchment, exact **UpdateStationRating port** (station_cmd.cpp:3969-4110 — speed/waittime/waiting-amount components, ±2 rating steps, low-rating cargo truncation with upstream RNG draws, waiting cap), 185-tick cadence
+- Train loading: goto_station orders, unload+pay per 40-tick cycle (transit periods from 185-tick aging), load matching wagon cargo types to capacity, depart + re-path on order completion
+- Pathfinder extended: station platform tiles traversable along their axis
+- Finances: money=loan=INITIAL_LOAN(100000), max 300000, LOAN_INTERVAL 10000, increase/repay commands
+- Cargo generation stub: per-day generators attachable to stations (replaced by houses P8/industries P9 — documented)
+- Commands: build_station / set_orders / increase_loan / repay_loan
+- Station platform rendering
+- Tests: 110 passing (10 new: payment oracle fixtures across all 4 formula branches + monotonicity, station build cost, **first profit loop end-to-end** (coal A→B, money increases), profit-loop replay determinism + pinned hash, rating decay behavior, loan limits)
+
+**Gate checklist**
+- [x] Payment matches upstream formula exactly (oracle fixtures incl. hand-computed values)
+- [x] Ratings behave per spec (decay without service; components exact)
+- [x] **First profit loop closes**: train hauls coal, delivers, money grows
+- [x] Replay-deterministic with pinned snapshot
+
+**Deferred (documented)**: full-load/transfer/non-stop order flags (P11 with conditional orders), inflation on payments (P9 economy), catchment-based generation from houses (P8), per-load_amount pacing (batch-per-cycle approximation documented in spec).
+
+### P5 — Signals (2026-07-20)
 
 ### P5 — Signals (2026-07-20)
 

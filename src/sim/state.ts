@@ -15,6 +15,8 @@ import { RailBuilder } from './rail';
 import { TunnelBridgeBuilder } from './tunnelbridge';
 import { TrainManager } from './train';
 import { SignalManager } from './signals';
+import { StationManager } from './station';
+import { CARGO_SPECS, CARGO_AGING_TICKS, transportedGoodsIncome } from './data/cargo';
 import type { LandscapeType } from './tgp';
 
 export interface GameStateOptions {
@@ -42,12 +44,25 @@ export class GameState {
   readonly tunnelBridge: TunnelBridgeBuilder;
   readonly trainManager: TrainManager;
   readonly signals: SignalManager;
+  readonly stationManager: StationManager;
 
-  /** Company money (single company until P6 finances). */
+  /**
+   * Finances (company_cmd.cpp:617-619): start money = loan = INITIAL_LOAN
+   * (100000, economy_type.h:213), max loan 300000 (difficulty def).
+   */
   money = 100000;
+  loan = 100000;
+  maxLoan = 300000;
+  static readonly LOAN_INTERVAL = 10000;
 
   /** Depot ID allocator (upstream Depot pool). */
   nextDepotId = 1;
+
+  /**
+   * P6 cargo source stubs: feed `amountPerDay` of `cargo` to a station
+   * daily. Replaced by real houses (P8) and industries (P9).
+   */
+  cargoGenerators: Array<{ stationId: number; cargo: string; amountPerDay: number }> = [];
 
   constructor(seed: number, opts: GameStateOptions = {}) {
     this.seed = seed >>> 0;
@@ -61,5 +76,49 @@ export class GameState {
     this.tunnelBridge = new TunnelBridgeBuilder(this.map, this.prices, this.terraformer);
     this.trainManager = new TrainManager(this.map, this.prices);
     this.signals = new SignalManager(this.map, this.prices);
+    this.stationManager = new StationManager(this.map, this.prices, this.rng.random);
+    this.wireTrainHooks();
+  }
+
+  private wireTrainHooks(): void {
+    const sm = this.stationManager;
+    const tm = this.trainManager;
+
+    tm.stationEstimateTile = (sid) => sm.stations.get(sid)?.signTile;
+
+    tm.hooks = {
+      currentTick: () => this.tick,
+      stationAt: (tile) => sm.stationAt(tile)?.id,
+      takeCargo: (stationId, type, maxAmount, _tick) => {
+        const st = sm.stations.get(stationId);
+        const ge = st?.goods.get(type);
+        if (!st || !ge || ge.waiting === 0) return { amount: 0, enqueueTick: 0 };
+        const amount = Math.min(ge.waiting, maxAmount);
+        ge.waiting -= amount;
+        ge.timeSincePickup = 0;
+        ge.hasRating = true;
+        return { amount, enqueueTick: ge.enqueueTick };
+      },
+      deliver: (cargoType, amount, sourceStation, destStation, loadTick, tick) => {
+        const src = sm.stations.get(sourceStation);
+        const dst = sm.stations.get(destStation);
+        const spec = CARGO_SPECS[cargoType];
+        if (!src || !dst || !spec) return 0;
+        const dist = sm.distance(src, dst);
+        const transit = Math.trunc((tick - loadTick) / CARGO_AGING_TICKS);
+        return transportedGoodsIncome(amount, dist, transit, spec);
+      },
+      visited: (stationId, speed) => {
+        const st = sm.stations.get(stationId);
+        if (!st) return;
+        for (const ge of st.goods.values()) {
+          ge.lastSpeed = Math.min(speed, 255);
+          ge.lastAge = 0;
+        }
+      },
+      onIncome: (income) => {
+        this.money += income;
+      },
+    };
   }
 }

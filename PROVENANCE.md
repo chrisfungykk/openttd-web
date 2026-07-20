@@ -33,3 +33,6 @@ Clones live in `ref/` (gitignored). All `file:line` citations in this repo refer
 | 2026-07-20 | Pathfinder (P4 core) | `src/sim/pathfind.ts` | `src/pathfinder/pathfinder_type.h:16-19`, YAPF cost model basis | Signal costs P5 |
 | 2026-07-20 | Trains | `src/sim/train.ts` | `src/train_cmd.cpp` (movement model), `src/vehicle_base.h` | Orders v0; breakdowns deferred P6 |
 | 2026-07-20 | Signals | `src/sim/signals.ts` | `src/signal_type.h:16-33`, `src/rail_map.h:194-232,292-400`, `src/table/signal_data.h` (verbatim), `src/table/pricebase.h:14,39` | Block+PBS; presignal inter-block logic P6; spec docs/spec/07-signals.md |
+| 2026-07-20 | Cargo + payment | `src/sim/data/cargo.ts` | `src/table/cargo_const.h:58-100`, `src/economy.cpp:81-84,965-1025`, `src/timer/timer_game_tick.h:81` | Exact income formula; spec docs/spec/08-stations-cargo.md |
+| 2026-07-20 | Stations + ratings | `src/sim/station.ts` | `src/station_map.h:717-748`, `src/station_cmd.cpp:3969-4110`, `src/station_base.h:23-24`, `src/station_type.h:117`, pricebase :20-21 | Exact rating port |
+| 2026-07-20 | Finances | `src/sim/state.ts` | `src/company_cmd.cpp:617-619`, `src/economy_type.h:211-213` | Loan model |

@@ -1,0 +1,50 @@
+/**
+ * Station + order + finance commands.
+ * Mirrors CMD_BUILD_RAIL_STATION / order commands / CMD_INCREASE_LOAN.
+ */
+
+import { registerCommand } from '../command';
+import { GameState } from '../state';
+import type { TrainOrder } from '../train';
+
+export function registerStationCommands(): void {
+  registerCommand('build_station', (state, cmd) => {
+    const res = state.stationManager.build(
+      Number(cmd.payload['x']),
+      Number(cmd.payload['y']),
+      Number(cmd.payload['axis']),
+      Number(cmd.payload['platforms'] ?? 1),
+      Number(cmd.payload['length'] ?? 1),
+      Number(cmd.payload['railtype'] ?? 0),
+      true,
+    );
+    if (res.ok) state.money -= res.cost;
+  });
+
+  registerCommand('set_orders', (state, cmd) => {
+    const list = String(cmd.payload['orders'] ?? '')
+      .split(';')
+      .filter((s) => s.length > 0)
+      .map((s): TrainOrder => {
+        const [type, val] = s.split(':');
+        return { type: type === 'd' ? 'goto_depot' : 'goto_station', tile: Number(val) };
+      });
+    state.trainManager.setOrders(Number(cmd.payload['train']), list);
+  });
+
+  registerCommand('increase_loan', (state) => {
+    const step = GameState.LOAN_INTERVAL;
+    if (state.loan + step <= state.maxLoan) {
+      state.loan += step;
+      state.money += step;
+    }
+  });
+
+  registerCommand('repay_loan', (state) => {
+    const step = GameState.LOAN_INTERVAL;
+    if (state.loan >= step && state.money >= step) {
+      state.loan -= step;
+      state.money -= step;
+    }
+  });
+}

@@ -14,6 +14,7 @@ import { registerLandscapeCommands } from './commands/landscape';
 import { registerRailCommands } from './commands/rail';
 import { registerTrainCommands } from './commands/train';
 import { registerSignalCommands } from './commands/signal';
+import { registerStationCommands } from './commands/station';
 import { TgpGenerator, DEFAULT_TGP, TgpSettings } from './tgp';
 
 let commandsRegistered = false;
@@ -28,6 +29,7 @@ export class Simulation {
       registerRailCommands();
       registerTrainCommands();
       registerSignalCommands();
+      registerStationCommands();
       commandsRegistered = true;
     }
     this.state = new GameState(seed, opts);
@@ -56,6 +58,16 @@ export class Simulation {
     });
 
     s.trainManager.tick();
+    s.stationManager.tick(s.tick);
+
+    // P6 cargo generation stub (replaced by houses P8 / industries P9):
+    // attached generators feed stations daily.
+    if (s.tick % 74 === 0) {
+      for (const gen of s.cargoGenerators) {
+        const st = s.stationManager.stations.get(gen.stationId);
+        if (st) s.stationManager.addCargo(st, gen.cargo, gen.amountPerDay, s.tick);
+      }
+    }
 
     s.tick++;
   }
@@ -74,6 +86,15 @@ export class Simulation {
     h.u32(s.rng.random.state[0]).u32(s.rng.random.state[1]);
     h.u32(s.rng.interactiveRandom.state[0]).u32(s.rng.interactiveRandom.state[1]);
     h.u32(s.money >>> 0);
+    h.u32(s.loan >>> 0);
+    for (const st of s.stationManager.stations.values()) {
+      h.u32(st.id);
+      h.u32(st.signTile);
+      for (const ge of st.goods.values()) {
+        h.u32(ge.waiting);
+        h.u32(ge.rating);
+      }
+    }
     for (const train of s.trainManager.trains.values()) {
       h.u32(train.id);
       h.u32(train.state);

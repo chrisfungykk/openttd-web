@@ -79,6 +79,20 @@ export class RailPathfinder {
       }
       return out;
     }
+
+    if (type === TileType.Station) {
+      // Rail station platform: straight track along its axis (m5 bit 0),
+      // compatible railtype in m8 (station_map.h:743-748).
+      if (!isCompatibleRail((map.m8[tile]! & 0x3f) as RailType, rt)) return [];
+      const axis = map.m5[tile]! & 1;
+      // axis 0 = X track, axis 1 = Y track; passable only along the axis
+      const wanted = axis === 0 ? [0, 8] : [1, 9];
+      const out: Trackdir[] = [];
+      for (const td of EXITDIR_REACHES_TRACKDIRS[enterDir]!) {
+        if (wanted.includes(td)) out.push(td);
+      }
+      return out;
+    }
     return [];
   }
 
