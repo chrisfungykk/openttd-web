@@ -1,6 +1,6 @@
 # Progress
 
-Current phase: **P14e (NewGRF Action 1/2/3 parse) shipped — NewGRF parse+VM stack complete; P15–P18 scoped as follow-ups**
+Current phase: **P17a (sound .cat + WAV decode) shipped; NewGRF parse+VM stack (P14a–e) complete; P15/P16/P18 + wiring scoped as follow-ups**
 
 ## Session summary (2026-07-20 full-implementation run)
 
@@ -16,6 +16,30 @@ every phase tagged and CI-verified on GitHub.
 - P18: WebGPU pass, post-processing, PWA, perf tuning at 4096², public deploy (deploy.yml ready; **blocked on repo being private — Pages needs a public repo**, owner decision)
 
 ## Phase log
+
+### P17a — Sound catalogue (.cat) + WAV sample decode (2026-07-20)
+
+- `src/sim/sound.ts`: exact port of the original TTD `sample.cat` loader. Catalogue
+  index (sound.cpp:42-68): count dword (÷8, bit31 = new-format), offset(31-bit)+size
+  table. Per-sample framing (soundloader.cpp:54-64): `name_len` byte + name, then
+  payload. WAV/RIFF decoder (soundloader_wav.cpp): RIFF/WAVE guard, chunk walk (fmt →
+  PCM-only/mono/8-16-bit, rate forced to 11025 for old format; data → align check +
+  8-bit unsigned→signed XOR 0x80, 16-bit LE), skip-rest-of-chunk. Raw PCM fallback
+  (soundloader_raw.cpp): headerless 11025 Hz mono 8-bit, disabled in new-format files.
+  Pure deterministic byte→PCM. Spec: docs/spec/15-sound-cat.md.
+- Tests: 205 passing (7 new: catalogue index + ÷8/format-bit, new-format detection,
+  raw sample XOR + name prefix, WAV RIFF walk + old-format rate override, new-format
+  rate kept, non-RIFF rejection, raw-disabled-in-new-format)
+
+**Gate checklist**
+- [x] Catalogue index parsed exactly (offset/size table, format bit)
+- [x] Name framing + WAV chunk walk + raw fallback exact
+- [x] 8-bit unsigned→signed conversion; old-format rate override
+- [x] 205 tests green; determinism + build green
+
+**Deferred (documented)**: WebAudio playback + resampling, OpenMSX/MIDI music,
+NewGRF Action 11 sound import, 73-sample-count check + sound-id→slot mapping,
+base-set (.obg) metadata, disasters/cheats/console (rest of P17).
 
 ### P14e — NewGRF Action 1/2/3 sprite-group linkage parse (2026-07-20)
 
