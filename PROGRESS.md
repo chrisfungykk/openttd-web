@@ -1,6 +1,6 @@
 # Progress
 
-Current phase: **P18a (PWA — installable + offline) shipped; P17 complete; remaining = render wiring (NewGRF sprite billboards), P18 WebGPU renderer path + perf, deploy (deferred until owner flips repo public)**
+Current phase: **P14g (NewGRF sprite render: palette + RGBA + billboards) shipped; remaining = P18 WebGPU renderer path + post-processing + perf, live GRF-load wiring, deploy (deferred until owner flips repo public)**
 
 ## Session summary (2026-07-20 full-implementation run)
 
@@ -16,6 +16,29 @@ every phase tagged and CI-verified on GitHub.
 - P18: WebGPU pass, post-processing, PWA, perf tuning at 4096², public deploy (deploy.yml ready; **blocked on repo being private — Pages needs a public repo**, owner decision)
 
 ## Phase log
+
+### P14g — NewGRF sprite render (palette + RGBA + billboards) (2026-07-21)
+
+- `src/render/palette.ts`: the 256-entry DOS RGBA palette (table/palettes.h:13-108, machine-
+  generated + count-verified; index 0 transparent). `src/render/sprite.ts`: `spriteToRgba` — packs
+  a decoded sprite (P14d) to RGBA, resolving 8bpp `m` indices through the palette (or passing RGBA
+  through), transparent pixels stay zeroed. `src/render/sprite_billboard.ts`: three.js
+  `spriteTexture` (nearest-filtered DataTexture) + `spriteBillboard` (camera-facing Sprite) — the
+  "retro mode" render (browser-QA'd).
+- Tests: 256 passing (5 new: palette length + anchors, indexed→palette map, transparent zeroing,
+  RGBA passthrough, **P14d decode → palette RGBA end-to-end**). Completes the NewGRF sprite pipeline
+  from GRF bytes to renderable pixels.
+
+**Gate checklist**
+- [x] Palette exact (256 entries, generated from upstream)
+- [x] Indexed + RGBA + magic-blue → correct RGBA
+- [x] End-to-end decode → texture-ready pixels
+- [x] 256 tests green; determinism + build green
+- [ ] On-screen billboard QA with a real GRF — deferred (needs GRF asset + browser)
+
+**Deferred (documented)**: live GRF-load wiring (pick sprites via Action 3 maps + VarAction2 →
+place billboards on vehicles/houses), palette animation cycles, recolour sprites (company colours),
+32bpp/zoom sprite selection, on-screen QA.
 
 ### P18a — PWA (installable + offline) (2026-07-21)
 

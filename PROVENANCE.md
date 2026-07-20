@@ -59,3 +59,4 @@ Clones live in `ref/` (gitignored). All `file:line` citations in this repo refer
 | 2026-07-21 | Disasters | `src/sim/disasters.ts` | `src/disaster_vehicle.cpp:883-954` | P17c: deterministic scheduler + year-gated types + subsidence; spec docs/spec/21-disasters.md |
 | 2026-07-21 | WebAudio playback | `src/audio/pcm.ts`, `src/audio/player.ts` | consumes P17a SoundEntry; WebAudio API | P17d: PCM→float + SoundPlayer |
 | 2026-07-21 | PWA | `public/manifest.webmanifest`, `public/sw.js`, `public/icon.svg`, `src/app/pwa.ts` | Web App Manifest + Service Worker APIs | P18a: installable + offline app shell |
+| 2026-07-21 | Sprite render + palette | `src/render/palette.ts`, `src/render/sprite.ts`, `src/render/sprite_billboard.ts` | `src/table/palettes.h:13-108` (DOS palette) | P14g: 8bpp→RGBA via palette + three.js billboards |
