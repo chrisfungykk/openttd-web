@@ -38,3 +38,6 @@ Clones live in `ref/` (gitignored). All `file:line` citations in this repo refer
 | 2026-07-20 | Finances | `src/sim/state.ts` | `src/company_cmd.cpp:617-619`, `src/economy_type.h:211-213` | Loan model |
 | 2026-07-20 | Roads | `src/sim/road.ts` | `src/road_type.h:56-68`, `src/road_map.h:620-693`, `src/road.h:240-244`, pricebase :13,17,23-24,52 | Trams/crossings deferred; spec docs/spec/09-roads.md |
 | 2026-07-20 | RV roster | `src/sim/data/road_engines.ts` | `src/table/engines.h:223-311,673-767`, pricebase :29,57 | Toyland rows P8 |
+| 2026-07-20 | Houses | `src/sim/data/houses.ts` | `src/table/town_land.h:1812-2279` (all 110 rows) | Mechanical extraction |
+| 2026-07-20 | Town names | `src/sim/data/townnames.ts` | `src/townname.cpp:162-266`, `src/table/townname.h:12-105` | English Original exact |
+| 2026-07-20 | Towns | `src/sim/town.ts` | `src/town_cmd.cpp:915-947,1793+,1956-1996,3843-3857`, `src/town.h:348`, timer :83 | Growth model; spec docs/spec/10-towns.md |

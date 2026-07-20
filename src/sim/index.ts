@@ -46,4 +46,7 @@ export {
   getRoadBits, getRoadTileType, isRoadTile, isBayStop, resetRvIds,
 } from './road';
 export { ROAD_ENGINES, roadEngineBuyCost } from './data/road_engines';
+export { TownManager, Town, isHouseTile, getHouseType, getHouseTownId, TOWN_GROWTH_TICKS } from './town';
+export { HOUSE_SPECS } from './data/houses';
+export { englishOriginalTownName } from './data/townnames';
 export { CARGO_SPECS, transportedGoodsIncome, CARGO_AGING_TICKS } from './data/cargo';

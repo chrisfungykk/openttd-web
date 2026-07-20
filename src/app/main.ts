@@ -10,6 +10,7 @@ import { TreeRenderer } from '../render/trees';
 import { RailRenderer } from '../render/rail';
 import { TrainRenderer } from '../render/trains';
 import { RoadRenderer } from '../render/road';
+import { HouseRenderer } from '../render/houses';
 import { OrbitIsoCamera } from '../render/camera';
 import { TilePicker } from '../render/picking';
 
@@ -58,6 +59,16 @@ scene.add(trainRenderer.group);
 
 const roadRenderer = new RoadRenderer(map, sim.state.roadVehicles);
 scene.add(roadRenderer.group);
+
+const houseRenderer = new HouseRenderer(map);
+scene.add(houseRenderer.group);
+// Towns generated post-terrain: found a few + render
+{
+  const founded = sim.state.townManager.generateTowns(Math.max(2, mapSize >> 6));
+  console.log(`towns founded: ${founded}`);
+  houseRenderer.rebuild();
+  roadRenderer.rebuild();
+}
 
 // Demo line: press 5 to build depots+track and run a train (first flat row found)
 let demoDepots: { d1: number; d2: number } | null = null;
@@ -190,11 +201,13 @@ function frame(now: number): void {
     roadRenderer.rebuild();
   }
 
-  // Periodic tree refresh (growth/spread)
+  // Periodic tree/town refresh (growth/spread)
   const curDay = Math.floor(sim.state.tick / DAY_TICKS);
   if (curDay !== lastTreeRefreshDay) {
     lastTreeRefreshDay = curDay;
     treeRenderer.rebuild();
+    houseRenderer.rebuild();
+    roadRenderer.rebuild();
   }
 
   cam.tick(dt / 1000);

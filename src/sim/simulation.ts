@@ -38,7 +38,7 @@ export class Simulation {
   }
 
   /** Run TGP worldgen on the state's map (consumes the game RNG stream). */
-  generateWorld(settings?: Partial<TgpSettings>): void {
+  generateWorld(settings?: Partial<TgpSettings>, numTowns = 0): void {
     const s = this.state;
     const gen = new TgpGenerator(
       s.map,
@@ -47,6 +47,7 @@ export class Simulation {
     );
     gen.generate();
     s.trees.generateTrees();
+    if (numTowns > 0) s.townManager.generateTowns(numTowns);
   }
 
   /** Advance the simulation by one tick. */
@@ -57,7 +58,10 @@ export class Simulation {
     s.tileLoop.run(s.tick, {
       [TileType.Clear]: (t, tick) => clearTileLoop(s.map, t, tick),
       [TileType.Trees]: (t, tick) => s.trees.tileLoop(t, tick),
+      [TileType.House]: (t, tick) => s.townManager.houseTileLoop(t, tick),
     });
+
+    s.townManager.tick();
 
     s.trainManager.tick();
     s.roadVehicles.tick();
@@ -97,6 +101,13 @@ export class Simulation {
       h.u32(rv.progress);
       h.u32(rv.curSpeed);
       h.u32(rv.cargoAmount);
+    }
+    for (const t of s.townManager.towns.values()) {
+      h.u32(t.id);
+      h.u32(t.xy);
+      h.u32(t.numHouses);
+      h.u32(t.population);
+      h.u32(t.growCounter);
     }
     for (const st of s.stationManager.stations.values()) {
       h.u32(st.id);

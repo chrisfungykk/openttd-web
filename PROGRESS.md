@@ -1,8 +1,26 @@
 # Progress
 
-Current phase: **P7 — Roads & road vehicles** (core complete)
+Current phase: **P8 — Towns** (core complete)
 
 ## Phase log
+
+### P8 — Towns (2026-07-20)
+
+- `src/sim/data/houses.ts`: **all 110 default house specs** mechanically extracted from town_land.h (population/removal/rating/mail/acceptance/size/climate-zones/town-zones exact)
+- `src/sim/data/townnames.ts`: English (Original) name generator exact port (SeedChance/Bias bit arithmetic, verbatim syllable tables, ReplaceEnglishWords)
+- `src/sim/town.ts`: Town entity, verbatim UpdateTownRadius zone table (23 rows + mass formula), exact growth-rate values (_grow_count_values + TownTicksToGameTicks, TOWN_GROWTH_TICKS=70), TownTickHandler port, road-walk growth with house placement by zone/year/climate, house tile encoding, house tile-loop cargo generation (population/mail RNG draws → best-rated station in catchment), generateTowns worldgen
+- House rendering (small/tall by population); towns founded at app boot with names
+- Tests: 125 passing (10 new: name determinism + profanity replacements + variety, house spec count + reference row, town founding, growth over time, house→station cargo, deterministic multi-town gen, house tile encoding)
+
+**Gate checklist**
+- [x] Towns generate with plausible names, roads, houses (verified in browser: "Pladhattan", "Donningwell")
+- [x] Houses produce passengers/mail into station catchments
+- [x] Deterministic generation + growth (hash-identical runs)
+- [x] Growth soak: towns add houses over 40k ticks
+
+**Deferred (documented)**: 100-year growth envelope calibration (needs calendar model — P9 economy pass), multi-tile houses (1x2/2x1/2x2 specs present, placement 1x1-only), town authority actions incl. bribe (P9), noise model (P10 airports), arctic/tropic/toyland house activation (with climate passes), 4 town layouts (original random-walk only), house construction stages/replacement.
+
+### P7 — Roads & road vehicles (2026-07-20)
 
 ### P7 — Roads & road vehicles (2026-07-20)
 
