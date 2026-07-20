@@ -18,6 +18,7 @@ import { SignalManager } from './signals';
 import { StationManager } from './station';
 import { RoadBuilder, RoadVehicleManager } from './road';
 import { TownManager } from './town';
+import { Economy, IndustryManager } from './industry';
 import { CARGO_SPECS, CARGO_AGING_TICKS, transportedGoodsIncome } from './data/cargo';
 import type { LandscapeType } from './tgp';
 
@@ -50,6 +51,8 @@ export class GameState {
   readonly roadBuilder: RoadBuilder;
   readonly roadVehicles: RoadVehicleManager;
   readonly townManager: TownManager;
+  readonly industryManager: IndustryManager;
+  readonly economy = new Economy();
 
   /**
    * Finances (company_cmd.cpp:617-619): start money = loan = INITIAL_LOAN
@@ -85,6 +88,7 @@ export class GameState {
     this.roadBuilder = new RoadBuilder(this.map, this.prices);
     this.roadVehicles = new RoadVehicleManager(this.map, this.prices);
     this.townManager = new TownManager(this.map, this.rng.random, this.prices, this.stationManager);
+    this.industryManager = new IndustryManager(this.map, this.rng.random, this.stationManager);
     this.wireTrainHooks();
   }
 

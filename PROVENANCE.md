@@ -41,3 +41,5 @@ Clones live in `ref/` (gitignored). All `file:line` citations in this repo refer
 | 2026-07-20 | Houses | `src/sim/data/houses.ts` | `src/table/town_land.h:1812-2279` (all 110 rows) | Mechanical extraction |
 | 2026-07-20 | Town names | `src/sim/data/townnames.ts` | `src/townname.cpp:162-266`, `src/table/townname.h:12-105` | English Original exact |
 | 2026-07-20 | Towns | `src/sim/town.ts` | `src/town_cmd.cpp:915-947,1793+,1956-1996,3843-3857`, `src/town.h:348`, timer :83 | Growth model; spec docs/spec/10-towns.md |
+| 2026-07-20 | Industries | `src/sim/data/industries.ts`, `src/sim/industry.ts` | `src/table/build_industry.h:1150+`, `src/industry_cmd.cpp:1148-1190,2872+`, timer :82 | Temperate 11; remaining climates with their passes |
+| 2026-07-20 | Inflation + calendar | `src/sim/industry.ts` (Economy) | `src/economy.cpp:706-736`, `src/timer/timer_game_common.h:149-151` | Exact AddInflation; 30-day months documented deviation |

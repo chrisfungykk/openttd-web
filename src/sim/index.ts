@@ -49,4 +49,6 @@ export { ROAD_ENGINES, roadEngineBuyCost } from './data/road_engines';
 export { TownManager, Town, isHouseTile, getHouseType, getHouseTownId, TOWN_GROWTH_TICKS } from './town';
 export { HOUSE_SPECS } from './data/houses';
 export { englishOriginalTownName } from './data/townnames';
+export { IndustryManager, Industry, Economy, isIndustryTile, INDUSTRY_PRODUCE_TICKS } from './industry';
+export { INDUSTRY_SPECS } from './data/industries';
 export { CARGO_SPECS, transportedGoodsIncome, CARGO_AGING_TICKS } from './data/cargo';

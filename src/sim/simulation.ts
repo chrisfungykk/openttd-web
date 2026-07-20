@@ -38,7 +38,7 @@ export class Simulation {
   }
 
   /** Run TGP worldgen on the state's map (consumes the game RNG stream). */
-  generateWorld(settings?: Partial<TgpSettings>, numTowns = 0): void {
+  generateWorld(settings?: Partial<TgpSettings>, numTowns = 0, numIndustries = 0): void {
     const s = this.state;
     const gen = new TgpGenerator(
       s.map,
@@ -48,6 +48,7 @@ export class Simulation {
     gen.generate();
     s.trees.generateTrees();
     if (numTowns > 0) s.townManager.generateTowns(numTowns);
+    if (numIndustries > 0) s.industryManager.generate(numIndustries);
   }
 
   /** Advance the simulation by one tick. */
@@ -62,6 +63,17 @@ export class Simulation {
     });
 
     s.townManager.tick();
+    s.industryManager.tick(s.tick, s.tick);
+
+    // Calendar + monthly economy events
+    const cal = s.economy.tick();
+    if (cal.newMonth) {
+      s.economy.addInflation();
+      s.prices.inflationPrices = s.economy.inflationPrices;
+      s.prices.recompute();
+      s.industryManager.monthlyUpdate();
+      s.townManager.currentYear = s.economy.year;
+    }
 
     s.trainManager.tick();
     s.roadVehicles.tick();
@@ -101,6 +113,14 @@ export class Simulation {
       h.u32(rv.progress);
       h.u32(rv.curSpeed);
       h.u32(rv.cargoAmount);
+    }
+    h.u32(s.economy.inflationPrices >>> 0);
+    h.u32(s.economy.year);
+    for (const ind of s.industryManager.industries.values()) {
+      h.u32(ind.id);
+      h.u32(ind.tile);
+      for (const rt of ind.rates) h.u32(rt);
+      for (const w of ind.waiting) h.u32(w);
     }
     for (const t of s.townManager.towns.values()) {
       h.u32(t.id);

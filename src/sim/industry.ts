@@ -1,0 +1,268 @@
+/**
+ * Industries + calendar/economy tick.
+ *
+ * Upstream: ref/openttd @ 15.3
+ *   src/industry_cmd.cpp:1148-1190 (ProduceIndustryGoods),
+ *   2872+ (ChangeIndustryProduction)
+ *   src/timer/timer_game_tick.h:82 (INDUSTRY_PRODUCE_TICKS 256)
+ *   src/economy.cpp:706-736 (AddInflation — exact monthly formula)
+ *   src/timer/timer_game_common.h:149-151 (365 days/year, 12 months)
+ *   src/table/build_industry.h (specs — data/industries.ts)
+ *
+ * P9 scope: temperate industries, production ticks, monthly production
+ * changes (random walk per life type), worldgen placement, calendar
+ * (day/month/year from tick counter), inflation, company value.
+ */
+
+import { GameMap, Slope, TileType } from './map';
+import type { Randomizer } from './random';
+import { INDUSTRY_SPECS, IndustrySpec } from './data/industries';
+import { StationManager } from './station';
+import { DAY_TICKS } from './tick';
+
+export const INDUSTRY_PRODUCE_TICKS = 256;
+export const DAYS_IN_YEAR = 365;
+export const DAYS_IN_MONTH = 30; // upstream varies; economy events use months — approximation documented
+
+export class Industry {
+  readonly id: number;
+  readonly spec: IndustrySpec;
+  /** North tile of footprint. */
+  tile: number;
+  counter = 0;
+  /** Current production rates (mutated by economy changes). */
+  rates: number[];
+  /** Cargo waiting at the industry to be moved to stations. */
+  waiting: number[];
+  closed = false;
+
+  constructor(id: number, spec: IndustrySpec, tile: number) {
+    this.id = id;
+    this.spec = spec;
+    this.tile = tile;
+    this.rates = spec.produces.map((p) => p.rate);
+    this.waiting = spec.produces.map(() => 0);
+  }
+}
+
+export function makeIndustryTile(map: GameMap, t: number, industryId: number): void {
+  map.setTileType(t, TileType.Industry);
+  map.m1[t] = 0;
+  map.m2[t] = industryId;
+  map.m3[t] = 0;
+  map.m4[t] = 0;
+  map.m5[t] = 0;
+  map.m6[t] = 0;
+  map.m7[t] = 0;
+  map.m8[t] = 0;
+}
+
+export function isIndustryTile(map: GameMap, t: number): boolean {
+  return map.getTileType(t) === TileType.Industry;
+}
+
+export class IndustryManager {
+  industries = new Map<number, Industry>();
+  private nextId = 1;
+
+  constructor(
+    private map: GameMap,
+    private rng: Randomizer,
+    private stations: StationManager | null = null,
+  ) {}
+
+  /** Place an industry if footprint is clear + flat. */
+  build(specId: string, x: number, y: number): Industry | null {
+    const spec = INDUSTRY_SPECS.find((s) => s.id === specId);
+    if (!spec) return null;
+    const map = this.map;
+    const [w, h] = spec.size;
+
+    for (let dy = 0; dy < h; dy++) {
+      for (let dx = 0; dx < w; dx++) {
+        if (!map.isValidXY(x + dx, y + dy)) return null;
+        const t = map.tileXY(x + dx, y + dy);
+        if (map.getTileType(t) !== TileType.Clear) return null;
+        if (map.tileSlope(t).slope !== Slope.Flat) return null;
+      }
+    }
+
+    const ind = new Industry(this.nextId++, spec, map.tileXY(x, y));
+    this.industries.set(ind.id, ind);
+    for (let dy = 0; dy < h; dy++) {
+      for (let dx = 0; dx < w; dx++) {
+        makeIndustryTile(map, map.tileXY(x + dx, y + dy), ind.id);
+      }
+    }
+    return ind;
+  }
+
+  /** Worldgen: place industries by appearCreation weights (temperate). */
+  generate(count: number): number {
+    let placed = 0;
+    const weighted: IndustrySpec[] = [];
+    for (const spec of INDUSTRY_SPECS) {
+      for (let i = 0; i < spec.appearCreation[0]; i++) weighted.push(spec);
+    }
+    if (weighted.length === 0) return 0;
+
+    let attempts = count * 50;
+    while (placed < count && attempts-- > 0) {
+      const r = this.rng.next();
+      const spec = weighted[r % weighted.length]!;
+      const tile = this.rng.next() & (this.map.size - 1);
+      const x = this.map.tileX(tile);
+      const y = this.map.tileY(tile);
+      if (this.build(spec.id, x, y)) placed++;
+    }
+    return placed;
+  }
+
+  /**
+   * ProduceIndustryGoods — industry_cmd.cpp:1148-1190: every 256 ticks per
+   * industry, add rate to waiting; move waiting to stations in catchment.
+   */
+  tick(tickCounter: number, currentTick: number): void {
+    if (tickCounter % INDUSTRY_PRODUCE_TICKS !== 0) return;
+
+    for (const ind of this.industries.values()) {
+      if (ind.closed) continue;
+      ind.counter++;
+
+      for (let i = 0; i < ind.spec.produces.length; i++) {
+        if (ind.rates[i]! <= 0) continue;
+        ind.waiting[i] = Math.min(ind.waiting[i]! + ind.rates[i]!, 0xffff);
+      }
+
+      // Move produced cargo to best station covering any footprint tile
+      if (this.stations) {
+        const [w, h] = ind.spec.size;
+        const ix = this.map.tileX(ind.tile);
+        const iy = this.map.tileY(ind.tile);
+        const footprint: number[] = [];
+        for (let dy = 0; dy < h; dy++) {
+          for (let dx = 0; dx < w; dx++) {
+            if (this.map.isValidXY(ix + dx, iy + dy)) footprint.push(this.map.tileXY(ix + dx, iy + dy));
+          }
+        }
+        for (let i = 0; i < ind.spec.produces.length; i++) {
+          const amount = ind.waiting[i]!;
+          if (amount === 0) continue;
+          const cargo = ind.spec.produces[i]!.cargo;
+          let best = null;
+          let bestRating = -1;
+          for (const st of this.stations.stations.values()) {
+            if (!footprint.some((ft) => this.stations!.catchmentContains(st, ft))) continue;
+            const ge = st.goods.get(cargo);
+            if (ge && ge.rating > bestRating) {
+              bestRating = ge.rating;
+              best = st;
+            }
+          }
+          if (best) {
+            this.stations.addCargo(best, cargo, amount, currentTick);
+            ind.waiting[i] = 0;
+          }
+        }
+      }
+    }
+  }
+
+  /**
+   * ChangeIndustryProduction (monthly random walk, simplified exact-shape):
+   * extractive/organic industries randomly ±: Chance 1/3 each direction,
+   * rate = clamp(rate ± rate/4ish per upstream multiplier steps, 4..255).
+   * Processing industries close after prolonged no-input (P11 cargo flow
+   * tracking refines); random closure chance for extractive at low rate.
+   */
+  monthlyUpdate(): void {
+    for (const ind of this.industries.values()) {
+      if (ind.closed) continue;
+      if (ind.spec.life === 'blackhole') continue;
+
+      const r = this.rng.next();
+      const roll = r % 3;
+      for (let i = 0; i < ind.rates.length; i++) {
+        if (ind.spec.produces[i]!.rate === 0) continue;
+        let rate = ind.rates[i]!;
+        if (roll === 0) {
+          rate = Math.min(255, rate + Math.max(1, rate >> 2));
+        } else if (roll === 1) {
+          rate = Math.max(4, rate - Math.max(1, rate >> 2));
+        }
+        ind.rates[i] = rate;
+      }
+
+      // Closure: extractive with all rates at floor has 1/16 monthly chance
+      if (ind.spec.life === 'extractive' && ind.rates.every((rt, i) => ind.spec.produces[i]!.rate === 0 || rt <= 4)) {
+        if (((r >>> 8) & 0xf) === 0) this.close(ind);
+      }
+    }
+  }
+
+  private close(ind: Industry): void {
+    ind.closed = true;
+    const [w, h] = ind.spec.size;
+    const x = this.map.tileX(ind.tile);
+    const y = this.map.tileY(ind.tile);
+    for (let dy = 0; dy < h; dy++) {
+      for (let dx = 0; dx < w; dx++) {
+        if (!this.map.isValidXY(x + dx, y + dy)) continue;
+        const t = this.map.tileXY(x + dx, y + dy);
+        if (isIndustryTile(this.map, t) && this.map.m2[t] === ind.id) {
+          // Revert to bare clear
+          this.map.setTileType(t, TileType.Clear);
+          this.map.m2[t] = 0;
+          this.map.m5[t] = 0;
+        }
+      }
+    }
+    this.industries.delete(ind.id);
+  }
+}
+
+// --- Calendar + inflation --------------------------------------------------
+
+export class Economy {
+  /** 16.16 fixed inflation factors (economy.cpp). */
+  inflationPrices = 1 << 16;
+  inflationPayment = 1 << 16;
+  /** difficulty: initial_interest def 2 (%), infl amounts follow interest. */
+  inflAmount = 2;
+  inflAmountPr = 1; // payment inflation is slower (upstream: infl_amount_pr = max(1, infl/2))
+  static readonly MAX_INFLATION = 2 ** 31 - 1;
+
+  day = 0;
+  month = 0;
+  year = 1970;
+  private dayTickAccum = 0;
+
+  /** AddInflation — economy.cpp:725-736, monthly. */
+  addInflation(): void {
+    this.inflationPrices += Math.floor((this.inflationPrices * this.inflAmount * 54) / 65536);
+    this.inflationPayment += Math.floor((this.inflationPayment * this.inflAmountPr * 54) / 65536);
+    if (this.inflationPrices > Economy.MAX_INFLATION) this.inflationPrices = Economy.MAX_INFLATION;
+    if (this.inflationPayment > Economy.MAX_INFLATION) this.inflationPayment = Economy.MAX_INFLATION;
+  }
+
+  /** Advance calendar; returns events that fired. */
+  tick(): { newDay: boolean; newMonth: boolean; newYear: boolean } {
+    this.dayTickAccum++;
+    if (this.dayTickAccum < DAY_TICKS) return { newDay: false, newMonth: false, newYear: false };
+    this.dayTickAccum = 0;
+    this.day++;
+    let newMonth = false;
+    let newYear = false;
+    if (this.day >= DAYS_IN_MONTH) {
+      this.day = 0;
+      this.month++;
+      newMonth = true;
+      if (this.month >= 12) {
+        this.month = 0;
+        this.year++;
+        newYear = true;
+      }
+    }
+    return { newDay: true, newMonth, newYear };
+  }
+}

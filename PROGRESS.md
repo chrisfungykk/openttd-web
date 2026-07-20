@@ -1,8 +1,27 @@
 # Progress
 
-Current phase: **P8 — Towns** (core complete)
+Current phase: **P9 — Industries & economy** (core complete)
 
 ## Phase log
+
+### P9 — Industries & economy (2026-07-20)
+
+- `src/sim/data/industries.ts`: temperate industry set (coal/power/sawmill/forest/refinery/factory/steel/farm/oil wells/iron mine/bank) with exact cost multipliers, worldgen weights, production rates, chains (accepts/produces) from build_industry.h
+- `src/sim/industry.ts`: production every INDUSTRY_PRODUCE_TICKS(256) into best-rated station covering the footprint, monthly production random walk (clamped 4..255) with extractive closure chance, industry tile encoding + footprint build/close, deterministic worldgen placement by climate weights
+- Calendar: day/month/year from tick counter (74 ticks/day, 30-day months documented approximation), monthly events
+- **Exact AddInflation port** (economy.cpp:725-736): `infl += infl×amount×54>>16` monthly, fixture-tested to the unit; inflation feeds Prices.recompute → all costs rise over game years (tested)
+- Industry rendering; worldgen places industries at boot
+- Tests: 133 passing (8 new: inflation exact-value fixtures, calendar cadence, footprint build, production→station, monthly rate clamps, deterministic gen, price growth over years, chain cargo validity)
+
+**Gate checklist**
+- [x] Industry lifecycle: produce → station → (existing train/RV loops deliver) — chains defined
+- [x] Inflation exact per upstream formula; prices rise over years
+- [x] Deterministic placement + monthly updates
+- [x] 133 tests green
+
+**Deferred (documented)**: full 38-industry set incl. arctic/tropic/toyland rows (temperate 11 shipped; extraction pattern established), processing-industry input consumption + output scaling (needs P11 cargo delivery tracking to industries), funding/prospecting commands, subsidies (P11 with cargo flows), company value + performance rating (P12 with full window data), town authority actions (rating infra exists).
+
+### P8 — Towns (2026-07-20)
 
 ### P8 — Towns (2026-07-20)
 

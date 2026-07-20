@@ -65,7 +65,8 @@ scene.add(houseRenderer.group);
 // Towns generated post-terrain: found a few + render
 {
   const founded = sim.state.townManager.generateTowns(Math.max(2, mapSize >> 6));
-  console.log(`towns founded: ${founded}`);
+  const inds = sim.state.industryManager.generate(Math.max(4, mapSize >> 5));
+  console.log(`towns founded: ${founded}, industries: ${inds}`);
   houseRenderer.rebuild();
   roadRenderer.rebuild();
 }
