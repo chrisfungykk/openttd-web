@@ -1,6 +1,6 @@
 # Progress
 
-Current phase: **P17c (disasters) shipped; NewGRF (P14a–f) + sound-parse (P17a) + AI (P15) + multiplayer (P16) + cheats/console/disasters complete; P17 audio playback, P18 render, NewGRF wiring next**
+Current phase: **P17d (WebAudio playback) shipped; P17 complete (sound parse+playback, cheats, console, disasters); remaining = render/browser wiring — NewGRF sprite billboards, P18 WebGPU/PWA/perf, deploy (deferred)**
 
 ## Session summary (2026-07-20 full-implementation run)
 
@@ -16,6 +16,22 @@ every phase tagged and CI-verified on GitHub.
 - P18: WebGPU pass, post-processing, PWA, perf tuning at 4096², public deploy (deploy.yml ready; **blocked on repo being private — Pages needs a public repo**, owner decision)
 
 ## Phase log
+
+### P17d — WebAudio sound playback (2026-07-21)
+
+- `src/audio/pcm.ts`: pure `pcmToFloat32` (8-bit signed/128, 16-bit LE/32768) + `buildAudioBuffer`
+  over an injectable `AudioContextLike` — consumes the P17a decoded `SoundEntry`. `src/audio/player.ts`:
+  browser `SoundPlayer` (AudioContext, per-slot buffer cache, gain-node playback, autosuspend resume).
+- Tests: 249 passing (3 new: 8-bit + 16-bit PCM→float exact edges (-1/0/≈max), buildAudioBuffer wiring
+  via a fake context). Player is browser-tier (real-AudioContext QA deferred, consistent with render phases).
+
+**Gate checklist**
+- [x] PCM→float conversion exact for 8- and 16-bit
+- [x] Buffer built with correct channels/length/rate + samples (fake-ctx test)
+- [x] 249 tests green; determinism + build green
+
+**Deferred (documented)**: OpenMSX/MIDI music (soundfont synthesis), sound-slot → sfx event mapping
+wired into the game loop, volume/mute settings, real-device playback QA.
 
 ### P17c — Disasters (2026-07-21)
 
