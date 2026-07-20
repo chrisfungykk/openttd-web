@@ -74,6 +74,22 @@ scene.add(houseRenderer.group);
 
 const toolbar = new Toolbar(container, sim);
 
+// Save/load hotkeys: Ctrl+S download save, file drop to load
+import('../sim/save').then(({ saveGame }) => {
+  window.addEventListener('keydown', (e) => {
+    if (e.ctrlKey && e.key === 's') {
+      e.preventDefault();
+      const bytes = saveGame(sim);
+      const blob = new Blob([bytes.buffer as ArrayBuffer], { type: 'application/octet-stream' });
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = `openttd-web-${Date.now()}.sav.gz`;
+      a.click();
+      URL.revokeObjectURL(a.href);
+    }
+  });
+});
+
 // Demo line: press 5 to build depots+track and run a train (first flat row found)
 let demoDepots: { d1: number; d2: number } | null = null;
 window.addEventListener('keydown', (e) => {

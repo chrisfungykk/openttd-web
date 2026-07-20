@@ -1,0 +1,263 @@
+/**
+ * Save/load — versioned, compressed (deflate via fflate), JSON+typed-array
+ * hybrid format. Round-trip must be hash-identical (gate requirement).
+ *
+ * Format: { version, header, json } where map arrays are base64 chunks
+ * inside a binary section. Own format (not upstream .sav — the original
+ * .sav importer is a separate later work item).
+ */
+
+import { deflateSync, inflateSync, strToU8, strFromU8 } from 'fflate';
+import { GameState } from './state';
+import { Simulation } from './simulation';
+import { Train, TrainState } from './train';
+import { Station } from './station';
+import { Town } from './town';
+import { Industry } from './industry';
+import { INDUSTRY_SPECS } from './data/industries';
+import { RAIL_ENGINES } from './data/rail_engines';
+
+export const SAVE_VERSION = 1;
+
+function b64(arr: Uint8Array): string {
+  let s = '';
+  for (let i = 0; i < arr.length; i += 8192) {
+    s += String.fromCharCode(...arr.subarray(i, i + 8192));
+  }
+  return btoa(s);
+}
+
+function unb64(s: string): Uint8Array {
+  const bin = atob(s);
+  const arr = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
+  return arr;
+}
+
+interface SaveData {
+  version: number;
+  seed: number;
+  tick: number;
+  landscape: string;
+  mapSizeX: number;
+  mapSizeY: number;
+  money: number;
+  loan: number;
+  nextDepotId: number;
+  tileLoopCur: number;
+  rng: { random: [number, number]; interactive: [number, number] };
+  economy: { inflationPrices: number; inflationPayment: number; day: number; month: number; year: number; dayTickAccum: number };
+  map: Record<string, string>; // base64 deflated arrays
+  trains: Array<Record<string, unknown>>;
+  stations: Array<Record<string, unknown>>;
+  towns: Array<Record<string, unknown>>;
+  industries: Array<Record<string, unknown>>;
+  cargoGenerators: Array<{ stationId: number; cargo: string; amountPerDay: number }>;
+}
+
+export function saveGame(sim: Simulation): Uint8Array {
+  const s = sim.state;
+  const m = s.map;
+
+  const mapArrays: Record<string, string> = {};
+  const arrays: Record<string, Uint8Array> = {
+    type: m.type,
+    height: m.height,
+    m1: m.m1,
+    m2: new Uint8Array(m.m2.buffer, m.m2.byteOffset, m.m2.byteLength),
+    m3: m.m3,
+    m4: m.m4,
+    m5: m.m5,
+    m6: m.m6,
+    m7: m.m7,
+    m8: new Uint8Array(m.m8.buffer, m.m8.byteOffset, m.m8.byteLength),
+  };
+  for (const [k, arr] of Object.entries(arrays)) {
+    mapArrays[k] = b64(deflateSync(arr));
+  }
+
+  const data: SaveData = {
+    version: SAVE_VERSION,
+    seed: s.seed,
+    tick: s.tick,
+    landscape: s.landscape,
+    mapSizeX: m.sizeX,
+    mapSizeY: m.sizeY,
+    money: s.money,
+    loan: s.loan,
+    nextDepotId: s.nextDepotId,
+    tileLoopCur: s.tileLoop.cur,
+    rng: s.rng.saveSeeds(),
+    economy: {
+      inflationPrices: s.economy.inflationPrices,
+      inflationPayment: s.economy.inflationPayment,
+      day: s.economy.day,
+      month: s.economy.month,
+      year: s.economy.year,
+      dayTickAccum: s.economy.dayTickAccum,
+    },
+    map: mapArrays,
+    trains: [...s.trainManager.trains.values()].map((t) => ({
+      id: t.id,
+      state: t.state,
+      engineIds: t.parts.map((p) => p.spec.id),
+      depotTile: t.depotTile,
+      path: t.path,
+      headPiece: t.headPiece,
+      pieceProgress: t.pieceProgress,
+      speed: t.speed,
+      orders: t.orders,
+      currentOrder: t.currentOrder,
+      reservedTo: t.reservedTo,
+      cargo: t.cargo,
+      loadCycle: t.loadCycle,
+    })),
+    stations: [...s.stationManager.stations.values()].map((st) => ({
+      id: st.id,
+      signTile: st.signTile,
+      platformTiles: st.platformTiles,
+      ratingCounter: st.ratingCounter,
+      goods: [...st.goods.entries()].map(([cargo, ge]) => ({ cargo, ...ge })),
+    })),
+    towns: [...s.townManager.towns.values()].map((t) => ({
+      id: t.id,
+      name: t.name,
+      xy: t.xy,
+      numHouses: t.numHouses,
+      population: t.population,
+      growCounter: t.growCounter,
+      growthRate: t.growthRate,
+      growing: t.growing,
+    })),
+    industries: [...s.industryManager.industries.values()].map((i) => ({
+      id: i.id,
+      specId: i.spec.id,
+      tile: i.tile,
+      counter: i.counter,
+      rates: i.rates,
+      waiting: i.waiting,
+    })),
+    cargoGenerators: s.cargoGenerators,
+  };
+
+  return deflateSync(strToU8(JSON.stringify(data)));
+}
+
+export function loadGame(bytes: Uint8Array): Simulation {
+  const data = JSON.parse(strFromU8(inflateSync(bytes))) as SaveData;
+  if (data.version !== SAVE_VERSION) {
+    throw new Error(`unsupported save version ${data.version}`);
+  }
+
+  const sim = new Simulation(data.seed, {
+    mapSizeX: data.mapSizeX,
+    mapSizeY: data.mapSizeY,
+    landscape: data.landscape as GameState['landscape'],
+  });
+  const s = sim.state;
+  s.tick = data.tick;
+  s.money = data.money;
+  s.loan = data.loan;
+  s.nextDepotId = data.nextDepotId;
+  s.tileLoop.cur = data.tileLoopCur;
+  s.rng.restoreSeeds(data.rng);
+  Object.assign(s.economy, data.economy);
+  s.prices.inflationPrices = s.economy.inflationPrices;
+  s.prices.recompute();
+  s.cargoGenerators.push(...data.cargoGenerators);
+
+  // Map arrays
+  const m = s.map;
+  const targets: Record<string, Uint8Array> = {
+    type: m.type,
+    height: m.height,
+    m1: m.m1,
+    m2: new Uint8Array(m.m2.buffer, m.m2.byteOffset, m.m2.byteLength),
+    m3: m.m3,
+    m4: m.m4,
+    m5: m.m5,
+    m6: m.m6,
+    m7: m.m7,
+    m8: new Uint8Array(m.m8.buffer, m.m8.byteOffset, m.m8.byteLength),
+  };
+  for (const [k, target] of Object.entries(targets)) {
+    const src = inflateSync(unb64(data.map[k]!));
+    target.set(src);
+  }
+
+  // Trains
+  for (const td of data.trains) {
+    const train = new Train(td['depotTile'] as number);
+    // Restore id continuity by pushing allocator (Train ids are constructor-assigned;
+    // saved ids preserved by insertion into the map keyed by saved id)
+    (train as unknown as { id: number }).id = td['id'] as number;
+    for (const engineId of td['engineIds'] as number[]) {
+      const spec = RAIL_ENGINES[engineId];
+      if (spec) train.parts.push({ spec, cargoWeight: 0, slopeDir: 0 });
+    }
+    train.recache();
+    train.state = td['state'] as TrainState;
+    train.path = td['path'] as Train['path'];
+    train.headPiece = td['headPiece'] as number;
+    train.pieceProgress = td['pieceProgress'] as number;
+    train.speed = td['speed'] as Train['speed'];
+    train.orders = td['orders'] as Train['orders'];
+    train.currentOrder = td['currentOrder'] as number;
+    train.reservedTo = td['reservedTo'] as number;
+    train.cargo = td['cargo'] as Train['cargo'];
+    train.loadCycle = td['loadCycle'] as number;
+    s.trainManager.trains.set(train.id, train);
+  }
+
+  // Stations
+  for (const sd of data.stations) {
+    const st = new Station(sd['id'] as number, sd['signTile'] as number);
+    st.platformTiles = sd['platformTiles'] as number[];
+    st.ratingCounter = sd['ratingCounter'] as number;
+    for (const g of sd['goods'] as Array<Record<string, unknown>>) {
+      const ge = st.goods.get(g['cargo'] as string);
+      if (ge) {
+        ge.waiting = g['waiting'] as number;
+        ge.rating = g['rating'] as number;
+        ge.timeSincePickup = g['timeSincePickup'] as number;
+        ge.lastSpeed = g['lastSpeed'] as number;
+        ge.lastAge = g['lastAge'] as number;
+        ge.maxWaitingCargo = g['maxWaitingCargo'] as number;
+        ge.hasRating = g['hasRating'] as boolean;
+        ge.enqueueTick = g['enqueueTick'] as number;
+      }
+    }
+    s.stationManager.stations.set(st.id, st);
+    // Keep the id allocator ahead of loaded ids
+    (s.stationManager as unknown as { nextId: number }).nextId = Math.max(
+      (s.stationManager as unknown as { nextId: number }).nextId,
+      st.id + 1,
+    );
+  }
+
+  // Towns
+  for (const td of data.towns) {
+    const town = new Town(td['id'] as number, td['xy'] as number, td['name'] as string);
+    town.numHouses = td['numHouses'] as number;
+    town.population = td['population'] as number;
+    town.growCounter = td['growCounter'] as number;
+    town.growthRate = td['growthRate'] as number;
+    town.growing = td['growing'] as boolean;
+    s.townManager.updateRadius(town);
+    s.townManager.towns.set(town.id, town);
+  }
+
+  // Industries
+  for (const idd of data.industries) {
+    const spec = INDUSTRY_SPECS.find((sp) => sp.id === idd['specId']);
+    if (!spec) continue;
+    const ind = new Industry(idd['id'] as number, spec, idd['tile'] as number);
+    ind.counter = idd['counter'] as number;
+    ind.rates = idd['rates'] as number[];
+    ind.waiting = idd['waiting'] as number[];
+    s.industryManager.industries.set(ind.id, ind);
+  }
+
+  s.trainManager.signalsDirty = true;
+  return sim;
+}

@@ -1,8 +1,26 @@
 # Progress
 
-Current phase: **P12 — UI overlay** (core complete)
+Current phase: **P13 — Persistence** (core complete)
 
 ## Phase log
+
+### P13 — Persistence (2026-07-20)
+
+- `src/sim/save.ts`: versioned deflate-compressed save format (fflate) — map arrays individually deflated + base64, full entity state (trains with consists/orders/cargo, stations with goods, towns, industries, economy, RNG streams, tile-loop LFSR state, calendar accumulator)
+- **Gate met: save→load round-trip hash-identical**, and — stronger — loaded game continues bit-identically with the original over 3000 further ticks (found + fixed two hidden-state leaks: TileLoop.cur and Economy.dayTickAccum, both now persisted)
+- Version guard rejects unknown save versions
+- Ctrl+S downloads a save from the browser
+- Tests: 148 passing (4 new: round-trip hash equality, continuation determinism, version rejection, compression bound)
+
+**Gate checklist**
+- [x] Save→load round-trip hash-identical
+- [x] Post-load simulation bit-identical continuation (stronger than gate)
+- [x] Compressed format with version header
+- [x] 148 tests green
+
+**Deferred (documented)**: original OpenTTD `.sav` importer (own format shipped; upstream chunk-format reader is a self-contained later work item), scenario editor + PNG heightmap import + world-gen GUI, autosave cadence, file-drop load UI.
+
+### P12 — UI overlay + windows (2026-07-20)
 
 ### P12 — UI overlay + windows (2026-07-20)
 

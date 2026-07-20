@@ -16,6 +16,7 @@
     "determinism": "vitest run test/determinism"
   },
   "dependencies": {
+    "fflate": "^0.8.3",
     "three": "^0.178.0"
   },
   "devDependencies": {

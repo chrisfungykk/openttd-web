@@ -109,8 +109,8 @@ export class TownManager {
     this.roadBuilder = new RoadBuilder(map, prices);
   }
 
-  /** UpdateTownRadius — town_cmd.cpp:1984-1996. */
-  private updateRadius(t: Town): void {
+  /** UpdateTownRadius — town_cmd.cpp:1984-1996. Public: save/load recomputes. */
+  updateRadius(t: Town): void {
     if (t.numHouses < ZONE_RADIUS_TABLE.length * 4) {
       t.zoneRadius = ZONE_RADIUS_TABLE[Math.trunc(t.numHouses / 4)]!;
     } else {

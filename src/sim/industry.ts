@@ -235,7 +235,8 @@ export class Economy {
   day = 0;
   month = 0;
   year = 1970;
-  private dayTickAccum = 0;
+  /** Ticks into the current day; persisted in saves. */
+  dayTickAccum = 0;
 
   /** AddInflation — economy.cpp:725-736, monthly. */
   addInflation(): void {

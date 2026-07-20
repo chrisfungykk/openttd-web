@@ -23,7 +23,8 @@ const FEEDBACKS = [
 export type TileLoopProc = (tile: number, tick: number) => void;
 
 export class TileLoop {
-  private cur = 1; // LFSR state can't be 0
+  /** LFSR state; can't be 0. Persisted in saves (upstream _cur_tileloop_tile). */
+  cur = 1;
   private readonly feedback: number;
 
   constructor(private map: GameMap) {
