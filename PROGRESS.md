@@ -1,8 +1,25 @@
 # Progress
 
-Current phase: **P9 — Industries & economy** (core complete)
+Current phase: **P10 — Ships & aircraft** (core complete)
 
 ## Phase log
+
+### P10 — Ships & aircraft (2026-07-20)
+
+- `src/sim/data/water_air_engines.ts`: ship roster (7 temperate SVI rows exact) + aircraft roster (7 representative AVI rows exact) with buy-cost formulas (65000/700000 bases)
+- `src/sim/watervehicles.ts`: docks on water tiles + 4×3 airports (station types Dock=5/Airport=1/Buoy=6 per station_map enum), ship BFS routing over water incl. buoy waypoints, ship movement (advance units), aircraft state machine (AtStop→TakingOff→Cruising→Landing→AtStop) with **single-runway mutual exclusion** per airport, both modes sharing station cargo hooks (load/unload/pay)
+- Commands: build_dock / build_airport / buy_ship / buy_aircraft / set_ship_stops / set_aircraft_stops; ships+aircraft hashed
+- Tests: 138 passing (5 new: ship dock-to-dock profitable loop with exact buy-cost fixture (30468), airport build cost fixture, plane passenger loop profitable, runway-exclusion invariant over 30k ticks with both planes completing, replay determinism + pinned hash)
+
+**Gate checklist**
+- [x] Ships route + profit over water; aircraft fly + profit between airports
+- [x] Runway congestion: two planes at one airport never co-occupy runway, no permanent lock (invariant-checked every tick)
+- [x] Mixed-mode economy: rail+road+water+air all share the cargo/payment pipeline
+- [x] 138 tests green
+
+**Deferred (documented)**: full per-airport-type state machine tables (airport.cpp FSM data — simplified 4-phase machine with exclusion preserved; full FSM when airport variety lands P12+), canals/locks/aqueducts (water build commands), heliports/helicopters, plane crashes, full 41-row aircraft + 11-row ship rosters incl. toyland (pattern established), water region pathfinding optimization.
+
+### P9 — Industries & economy (2026-07-20)
 
 ### P9 — Industries & economy (2026-07-20)
 

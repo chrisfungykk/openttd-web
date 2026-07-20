@@ -16,6 +16,7 @@ import { registerTrainCommands } from './commands/train';
 import { registerSignalCommands } from './commands/signal';
 import { registerStationCommands } from './commands/station';
 import { registerRoadCommands } from './commands/road';
+import { registerWaterAirCommands } from './commands/waterair';
 import { TgpGenerator, DEFAULT_TGP, TgpSettings } from './tgp';
 
 let commandsRegistered = false;
@@ -32,6 +33,7 @@ export class Simulation {
       registerSignalCommands();
       registerStationCommands();
       registerRoadCommands();
+      registerWaterAirCommands();
       commandsRegistered = true;
     }
     this.state = new GameState(seed, opts);
@@ -77,6 +79,7 @@ export class Simulation {
 
     s.trainManager.tick();
     s.roadVehicles.tick();
+    s.waterAir.tick();
     s.stationManager.tick(s.tick);
 
     // P6 cargo generation stub (replaced by houses P8 / industries P9):
@@ -121,6 +124,19 @@ export class Simulation {
       h.u32(ind.tile);
       for (const rt of ind.rates) h.u32(rt);
       for (const w of ind.waiting) h.u32(w);
+    }
+    for (const ship of s.waterAir.ships.values()) {
+      h.u32(ship.id);
+      h.u32(ship.state);
+      h.u32(ship.pathIdx);
+      h.u32(ship.cargoAmount);
+    }
+    for (const plane of s.waterAir.aircraft.values()) {
+      h.u32(plane.id);
+      h.u32(plane.state);
+      h.u32(plane.cruiseProgress);
+      h.u32(plane.paxAboard);
+      h.u32(plane.atStation);
     }
     for (const t of s.townManager.towns.values()) {
       h.u32(t.id);

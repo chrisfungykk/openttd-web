@@ -51,4 +51,6 @@ export { HOUSE_SPECS } from './data/houses';
 export { englishOriginalTownName } from './data/townnames';
 export { IndustryManager, Industry, Economy, isIndustryTile, INDUSTRY_PRODUCE_TICKS } from './industry';
 export { INDUSTRY_SPECS } from './data/industries';
+export { WaterAirManager, Ship, Aircraft, VState, resetWaterAirIds, stationTypeAt } from './watervehicles';
+export { SHIP_ENGINES, AIRCRAFT_ENGINES } from './data/water_air_engines';
 export { CARGO_SPECS, transportedGoodsIncome, CARGO_AGING_TICKS } from './data/cargo';
