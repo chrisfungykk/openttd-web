@@ -1,6 +1,6 @@
 # Progress
 
-Current phase: **P14d (NewGRF real sprite decode) shipped; P15–P18 scoped as follow-ups**
+Current phase: **P14e (NewGRF Action 1/2/3 parse) shipped — NewGRF parse+VM stack complete; P15–P18 scoped as follow-ups**
 
 ## Session summary (2026-07-20 full-implementation run)
 
@@ -16,6 +16,33 @@ every phase tagged and CI-verified on GitHub.
 - P18: WebGPU pass, post-processing, PWA, perf tuning at 4096², public deploy (deploy.yml ready; **blocked on repo being private — Pages needs a public repo**, owner decision)
 
 ## Phase log
+
+### P14e — NewGRF Action 1/2/3 sprite-group linkage parse (2026-07-20)
+
+- `src/sim/newgrf_groups.ts`: exact parse of Action 1 (sprite sets, basic + extended
+  form, act1.cpp:19-62), Action 2 (act2.cpp:337-722) — RealSpriteGroup (num_loaded/
+  num_loading set-id words), **DeterministicSpriteGroup** parsed straight into the P14c
+  `Var2Group` (type-byte scope/size decode, varadjust chain with implicit-ADD first op,
+  per-adjust operation byte, 0x7E subroutine / 0x60-0x7F parameter, shift/type/and-mask/
+  add/divmod with div-by-zero→1 guard, continue-on-bit-5, ranges with 0x7FFE calculated
+  marker + default + error group), and RandomizedSpriteGroup (triggers/cmp/randbit/
+  groups) — and Action 3 (act3.cpp:78-155) feature→id→cargo→group map with wagon-override
+  bit. Reader + ReadVarSize exported from newgrf.ts for reuse. Spec: docs/spec/14-action123.md.
+- Ties the NewGRF stack together: a parsed deterministic group feeds directly into
+  `resolveVar2` (tested end-to-end: bytes → parse → resolve → selected group/callback).
+- Tests: 198 passing (9 new: Action 1 basic/extended, deterministic header+adjust parse,
+  end-to-end range resolution, multi-adjust operation byte, div-type add/divmod + calculated
+  default, real group set refs, randomized group, Action 3 map + wagon-override)
+
+**Gate checklist**
+- [x] Action 1/2/3 byte layouts parsed exactly (fixtures)
+- [x] Deterministic varadjust chain → Var2Group, resolves correctly end-to-end
+- [x] Real + randomized group + Action 3 mapping parse
+- [x] 198 tests green; determinism + build green
+
+**Deferred (documented)**: cross-GRF group-id link resolution (forward refs; ids recorded),
+randomized-group RNG selection, cargo-translation table, generic (idcount 0) Action 3,
+live feature `GetVariable` binding + wagon-override application, three.js billboard render.
 
 ### P14d — NewGRF real sprite decode (2026-07-20)
 

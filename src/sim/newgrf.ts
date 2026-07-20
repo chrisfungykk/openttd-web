@@ -43,7 +43,7 @@ export interface GrfInfo {
   records: number;
 }
 
-class Reader {
+export class Reader {
   pos = 0;
   constructor(private buf: Uint8Array) {}
 
@@ -82,6 +82,11 @@ class Reader {
   extByte(): number {
     const b = this.u8();
     return b === 0xff ? this.u16() : b;
+  }
+
+  /** ReadVarSize — read a 1/2/4-byte little-endian value. */
+  varSize(n: 1 | 2 | 4): number {
+    return n === 1 ? this.u8() : n === 2 ? this.u16() : this.u32();
   }
 }
 
