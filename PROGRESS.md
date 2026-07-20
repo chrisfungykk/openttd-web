@@ -1,6 +1,6 @@
 # Progress
 
-Current phase: **P14f (NewGRF control actions D/7/9/6) shipped; NewGRF stack (P14a–f) + sound parse (P17a) + lockstep core (P16a) complete; P15/P18 + transport/wiring scoped as follow-ups**
+Current phase: **P15a (AI framework + reference AI) shipped; NewGRF stack (P14a–f) + sound (P17a) + lockstep (P16a) + AI core complete; P15b quickjs sandbox, P16 transport, P17 rest, P18 render next**
 
 ## Session summary (2026-07-20 full-implementation run)
 
@@ -16,6 +16,31 @@ every phase tagged and CI-verified on GitHub.
 - P18: WebGPU pass, post-processing, PWA, perf tuning at 4096², public deploy (deploy.yml ready; **blocked on repo being private — Pages needs a public repo**, owner decision)
 
 ## Phase log
+
+### P15a — AI / GameScript framework + reference AI (2026-07-21)
+
+- `src/ai/`: deterministic AI layer outside `src/sim` (mutates state only via commands;
+  decisions are pure functions of game state → replay + lockstep hold). `api.ts` ScriptApi
+  (read-only queries: money/tileXY/stationIds/roadVehicleIds/roadVehicleHasStops + doCommand
+  emitter) + GameScriptApi over GameState/CommandQueue. `manager.ts` AiController + AiManager
+  (runs controllers in insertion order each tick, before command execution). `bus_ai.ts`
+  stateless observation-driven BusRouteAi that builds a profitable bus route entirely via
+  commands (build road/depot/stops → buy_rv → set_rv_stops). `Simulation.ai` opt-in hook
+  (null default → existing sims unaffected). Spec: docs/spec/18-ai-scripting.md.
+- Tests: 227 passing (4 new: framework command plumbing (loan via AI), reference AI builds a
+  2-stop routed vehicle, **AI-driven profit loop** (money grows with passengers), AI-driven
+  replay determinism hash-identical)
+
+**Gate checklist**
+- [x] AI commands reach the queue and execute
+- [x] Reference AI builds a working route via commands
+- [x] AI-driven route earns a profit
+- [x] AI-driven sim replay-deterministic
+- [x] 227 tests green; determinism + build green
+
+**Deferred (documented — P15b+)**: quickjs-wasm script sandbox (run JS AI strings against
+ScriptApi), full GameScript (goals/story/league) API, opcode-budget suspend/resume,
+per-company money/authorisation, town/industry-aware route finding, save/load of stateful AIs.
 
 ### P14f — NewGRF control-flow actions D/7/9/6 (2026-07-20)
 

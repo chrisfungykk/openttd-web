@@ -24,6 +24,8 @@ let commandsRegistered = false;
 export class Simulation {
   readonly state: GameState;
   readonly commands = new CommandQueue();
+  /** Optional AI driver (P15). Runs each tick before commands execute. Null = none. */
+  ai: { run(state: GameState, tick: number, commands: CommandQueue): void } | null = null;
 
   constructor(seed: number, opts: GameStateOptions = {}) {
     if (!commandsRegistered) {
@@ -56,6 +58,7 @@ export class Simulation {
   /** Advance the simulation by one tick. */
   tick(): void {
     const s = this.state;
+    if (this.ai) this.ai.run(s, s.tick, this.commands);
     this.commands.runTick(s, s.tick);
 
     s.tileLoop.run(s.tick, {
