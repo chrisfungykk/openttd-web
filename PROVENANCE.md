@@ -45,3 +45,4 @@ Clones live in `ref/` (gitignored). All `file:line` citations in this repo refer
 | 2026-07-20 | Inflation + calendar | `src/sim/industry.ts` (Economy) | `src/economy.cpp:706-736`, `src/timer/timer_game_common.h:149-151` | Exact AddInflation; 30-day months documented deviation |
 | 2026-07-20 | Ships + aircraft | `src/sim/data/water_air_engines.ts`, `src/sim/watervehicles.ts` | `src/table/engines.h:311-330,570-641`, pricebase :22,25,28,30,56,58 | Simplified airport FSM w/ runway exclusion; full FSM tables deferred |
 | 2026-07-20 | NewGRF container | `src/sim/newgrf.ts` | `src/spriteloader/sprite_file.cpp:14-38` + newgrf.openttd.org specs | P14a: container + Action 08/00 inventory |
+| 2026-07-20 | NewGRF Action 0 (trains) | `src/sim/newgrf.ts` | `src/newgrf/newgrf_act0.cpp:33-66,112-139,172-215`, `src/newgrf/newgrf_act0_trains.cpp:29-354`, `src/newgrf/newgrf_bytereader.h:56-60` | P14b: exact train property decode+apply; spec docs/spec/11-newgrf-act0.md |

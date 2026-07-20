@@ -1,6 +1,6 @@
 # Progress
 
-Current phase: **P14 (NewGRF core) shipped; P15–P18 scoped as follow-ups**
+Current phase: **P14b (NewGRF Action 0 train property VM) shipped; P14c–P18 scoped as follow-ups**
 
 ## Session summary (2026-07-20 full-implementation run)
 
@@ -8,14 +8,46 @@ Phases P0–P13 fully implemented with gates green; P14 sub-phase (a) shipped
 (GRF container v1/v2 parsing + Action 08/00/inventory). All 152 tests green,
 every phase tagged and CI-verified on GitHub.
 
-**Remaining work (P14b–P18), scoped and unblocked:**
-- P14b–d: Action 0 property application to sim entities, sprite loading + billboard retro mode, VarAction2 VM
+**Remaining work (P14c–P18), scoped and unblocked:**
+- P14c–d: sprite loading + billboard retro mode, VarAction2 VM, non-train Action 0 feature tables, new-engine creation
 - P15: quickjs-wasm script sandbox + AI/GS API surface
 - P16: Node dedicated server (src/sim is already headless + hash-verified deterministic — the hard prerequisite is done), WebSocket lockstep
 - P17: OpenSFX .cat parser + WebAudio, OpenMSX soundfont MIDI, disasters, cheats, console
 - P18: WebGPU pass, post-processing, PWA, perf tuning at 4096², public deploy (deploy.yml ready; **blocked on repo being private — Pages needs a public repo**, owner decision)
 
 ## Phase log
+
+### P14b — NewGRF Action 0 train property VM (2026-07-20)
+
+- `src/sim/newgrf.ts`: exact Action 0 (property change) decoder for feature 0x00
+  (trains). Generic header parse `FeatureChangeInfo` (feature/num-props/num-info/
+  ExtendedByte first-id, newgrf_act0.cpp:172-215); `ReadExtendedByte` (0xFF word
+  escape, newgrf_bytereader.h:56-60); full per-property exact byte consumption for
+  the complete train table 0x05–0x34 + common vehicle props 0x00–0x07
+  (newgrf_act0_trains.cpp:29-354, newgrf_act0.cpp:33-66). Properties mapped onto
+  `RailEngineSpec`: railType, maxSpeed, power, runningCostFactor, capacity, weight
+  (composed low/high bytes 0x16/0x24), costFactor, vehType (dual-head 0x13),
+  engClass (traction range map 0x19), introDate/lifeLength/baseLife/climates.
+  Unknown property → `disabled` (CIR_UNKNOWN/DisableGrf, act0.cpp:112-139) and all
+  overrides discarded. `applyTrainOverrides(base, overrides)` rebuilds a roster.
+  Spec: docs/spec/11-newgrf-act0.md (canonical).
+- Tests: 162 passing (10 new: single/multi property, composed weight, num-info
+  ranges, extended-byte id, traction map, common props, variable-length alignment
+  (0x2C), unknown-prop disable, non-train inventory-only, out-of-range id consume)
+
+**Gate checklist**
+- [x] Action 0 header + ExtendedByte parsed exactly (fixtures)
+- [x] Every train property consumes exact bytes (alignment fixture proves it)
+- [x] Overrides apply to roster with correct values (speed/power/weight/etc.)
+- [x] Unknown property disables the GRF per upstream
+- [x] 162 tests green; determinism + build green
+
+**Deferred (documented)**: 0x0E running-cost-class mapping (ConvertTTDBasePrice),
+0x15 cargo translation, 0x2A calendar-date convert, refit masks (0x1D/0x28/0x29/
+0x2C/0x2D/0x32 decoded+consumed, not applied), new-engine creation (ids past base
+roster consumed only), non-train feature tables (header parsed, props inventory-
+only), VarAction2 VM + sprite groups (P14d), real sprite decode/billboard (P14c),
+live wiring of overrides into GameState boot (needs GRF-selection config/UI).
 
 ### P14a — NewGRF container core (2026-07-20)
 

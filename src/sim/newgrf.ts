@@ -11,7 +11,12 @@
  * (parsed structurally: feature, property ids, item ranges — property
  * application to sim entities is sub-phase b), Action 0x04 (strings)
  * inventory. Real sprites (0x01), VarAction2 VM: later sub-phases.
+ *
+ * P14b adds exact Action 0x00 property decoding + application to the train roster
+ * (feature 0x00) — spec docs/spec/11-newgrf-act0.md.
  */
+
+import { EngineClass, RAIL_ENGINES, RailVehType, type RailEngineSpec } from './data/rail_engines';
 
 /** Container v2 signature after leading zero word (sprite_file.cpp:15). */
 const GRF_V2_SIG = [0x47, 0x52, 0x46, 0x82, 0x0d, 0x0a, 0x1a, 0x0a];
@@ -31,6 +36,10 @@ export interface GrfInfo {
   actionCounts: Map<number, number>;
   /** Action 0 property sets: feature → property ids seen. */
   properties: Map<number, Set<number>>;
+  /** Feature 0x00 (trains) overrides: engine id → full overridden spec. */
+  trainOverrides: Map<number, RailEngineSpec>;
+  /** True if an unknown property disabled the GRF (CIR_UNKNOWN, act0.cpp:112-139). */
+  disabled: boolean;
   records: number;
 }
 
@@ -67,6 +76,12 @@ class Reader {
 
   skip(n: number): void {
     this.pos += n;
+  }
+
+  /** ExtendedByte — newgrf_bytereader.h:56-60. Byte, or word if that byte is 0xFF. */
+  extByte(): number {
+    const b = this.u8();
+    return b === 0xff ? this.u16() : b;
   }
 }
 
@@ -136,8 +151,139 @@ function decodeLatin1(bytes: Uint8Array): string {
   return s;
 }
 
-/** Parse a GRF file into an inventory (P14a). */
-export function parseGrf(buf: Uint8Array): GrfInfo {
+/** Feature id for rail vehicles (GSF_TRAINS). */
+const GSF_TRAINS = 0x00;
+
+/** Traction-type value → EngineClass — spec 11 (prop 0x19). */
+function tractionToClass(v: number): EngineClass {
+  if (v <= 0x07) return EngineClass.Steam;
+  if (v <= 0x27) return EngineClass.Diesel;
+  if (v <= 0x2f) return EngineClass.Electric;
+  if (v <= 0x37) return EngineClass.Monorail;
+  return EngineClass.Maglev;
+}
+
+/**
+ * Read one train property item value and apply it to `draft` (if present).
+ * Consumes exactly the property's byte width regardless of mapping so decoding
+ * stays aligned. Returns false for an unknown property (→ CIR_UNKNOWN, disable
+ * the GRF). Sizes/targets per docs/spec/11-newgrf-act0.md
+ * (newgrf_act0_trains.cpp:29-354 + newgrf_act0.cpp:33-66 common).
+ */
+function readTrainProp(r: Reader, prop: number, draft: RailEngineSpec | undefined): boolean {
+  switch (prop) {
+    // --- train-specific ---
+    case 0x05: { const v = r.u8(); if (draft) draft.railType = v & 0x03; return true; }
+    case 0x08: r.u8(); return true;
+    case 0x09: { const v = r.u16(); if (draft) draft.maxSpeed = v; return true; }
+    case 0x0b: { const v = r.u16(); if (draft) draft.power = v; return true; }
+    case 0x0d: { const v = r.u8(); if (draft) draft.runningCostFactor = v; return true; }
+    case 0x0e: r.u32(); return true;
+    case 0x12: r.u8(); return true;
+    case 0x13: { const v = r.u8(); if (draft) draft.vehType = v !== 0 ? RailVehType.MultiHead : RailVehType.SingleHead; return true; }
+    case 0x14: { const v = r.u8(); if (draft) draft.capacity = v; return true; }
+    case 0x15: r.u8(); return true;
+    case 0x16: { const v = r.u8(); if (draft) draft.weight = (draft.weight & 0xff00) | v; return true; }
+    case 0x17: { const v = r.u8(); if (draft) draft.costFactor = v; return true; }
+    case 0x18: r.u8(); return true;
+    case 0x19: { const v = r.u8(); if (draft) draft.engClass = tractionToClass(v); return true; }
+    case 0x1a: r.extByte(); return true;
+    case 0x1b: r.u16(); return true;
+    case 0x1c: r.u8(); return true;
+    case 0x1d: r.u32(); return true;
+    case 0x1e: r.u8(); return true;
+    case 0x1f: r.u8(); return true;
+    case 0x20: r.u8(); return true;
+    case 0x21: r.u8(); return true;
+    case 0x22: r.u8(); return true;
+    case 0x23: r.u8(); return true;
+    case 0x24: { const v = r.u8(); if (draft) draft.weight = (draft.weight & 0x00ff) | (v << 8); return true; }
+    case 0x25: r.u8(); return true;
+    case 0x26: r.u8(); return true;
+    case 0x27: r.u8(); return true;
+    case 0x28: r.u16(); return true;
+    case 0x29: r.u16(); return true;
+    case 0x2a: r.u32(); return true;
+    case 0x2b: r.u16(); return true;
+    case 0x2c: { const n = r.u8(); r.skip(n); return true; }
+    case 0x2d: { const n = r.u8(); r.skip(n); return true; }
+    case 0x2e: r.u16(); return true;
+    case 0x2f: r.u16(); return true;
+    case 0x30: r.u32(); return true;
+    case 0x31: r.u8(); return true;
+    case 0x32: r.u16(); return true;
+    case 0x33: { const n = r.u16(); r.skip(n * 2); return true; }
+    case 0x34: { const n = r.u8(); r.skip(n); return true; }
+    // --- common vehicle (shared) ---
+    case 0x00: { const v = r.u16(); if (draft) draft.introDate = v; return true; }
+    case 0x02: r.u8(); return true;
+    case 0x03: { const v = r.u8(); if (draft) draft.lifeLength = v; return true; }
+    case 0x04: { const v = r.u8(); if (draft) draft.baseLife = v; return true; }
+    case 0x06: { const v = r.u8(); if (draft) draft.climates = v; return true; }
+    case 0x07: r.u8(); return true;
+    default: return false; // CIR_UNKNOWN → DisableGrf
+  }
+}
+
+interface Act0Decode {
+  drafts: Map<number, RailEngineSpec>;
+  disabled: boolean;
+}
+
+/**
+ * Decode one Action 0 record for the train feature into `acc`. Non-train
+ * features are inventory-only (feature-specific size tables are follow-up).
+ * The generic header is FeatureChangeInfo (newgrf_act0.cpp:172-215).
+ */
+function decodeAction0(rec: GrfRecord, base: readonly RailEngineSpec[], propsSeen: Map<number, Set<number>>, acc: Act0Decode): void {
+  const r = new Reader(rec.data);
+  r.u8(); // action id 0x00
+  if (r.remaining < 3) return;
+  const feature = r.u8();
+  const numProps = r.u8();
+  const numInfo = r.u8();
+  const firstId = r.extByte();
+
+  let set = propsSeen.get(feature);
+  if (!set) propsSeen.set(feature, (set = new Set()));
+
+  if (feature !== GSF_TRAINS) return; // inventory-only for other features in P14b
+
+  for (let p = 0; p < numProps; p++) {
+    if (r.remaining < 1) return;
+    const prop = r.u8();
+    set.add(prop);
+    for (let i = 0; i < numInfo; i++) {
+      const id = firstId + i;
+      let draft = acc.drafts.get(id);
+      if (!draft && id < base.length) {
+        draft = { ...base[id]! };
+        acc.drafts.set(id, draft);
+      }
+      // id >= base.length: consume bytes only (new-engine creation deferred).
+      const known = readTrainProp(r, prop, draft);
+      if (!known) {
+        acc.disabled = true;
+        acc.drafts.clear(); // DisableGrf discards the whole GRF's changes
+        return;
+      }
+    }
+  }
+}
+
+/**
+ * Apply decoded train overrides onto a base roster, returning a new roster with
+ * each overridden engine id replaced. Non-overridden entries are shared by ref.
+ */
+export function applyTrainOverrides(
+  base: readonly RailEngineSpec[],
+  overrides: Map<number, RailEngineSpec>,
+): RailEngineSpec[] {
+  return base.map((e) => overrides.get(e.id) ?? e);
+}
+
+/** Parse a GRF file into an inventory (P14a) + decoded train overrides (P14b). */
+export function parseGrf(buf: Uint8Array, base: readonly RailEngineSpec[] = RAIL_ENGINES): GrfInfo {
   const { version, records } = readRecords(buf);
   const info: GrfInfo = {
     containerVersion: version,
@@ -146,8 +292,12 @@ export function parseGrf(buf: Uint8Array): GrfInfo {
     description: '',
     actionCounts: new Map(),
     properties: new Map(),
+    trainOverrides: new Map(),
+    disabled: false,
     records: records.length,
   };
+
+  const acc: Act0Decode = { drafts: info.trainOverrides, disabled: false };
 
   for (const rec of records) {
     if (rec.isRealSprite || rec.data.length === 0) continue;
@@ -164,25 +314,11 @@ export function parseGrf(buf: Uint8Array): GrfInfo {
       if (nameEnd >= 0) info.description = decodeLatin1(rest.subarray(nameEnd + 1));
     }
 
-    if (action === 0x00 && rec.data.length >= 5) {
-      // Action 00: [00][feature][num-props][num-info][first-id...] then per-prop [prop][values]
-      const feature = rec.data[1]!;
-      const numProps = rec.data[2]!;
-      let set = info.properties.get(feature);
-      if (!set) info.properties.set(feature, (set = new Set()));
-      // Structural walk: property ids appear at varying strides; record the
-      // first numProps property bytes conservatively (full decode in P14b)
-      let pos = 5;
-      // extended byte for first-id
-      if (rec.data[4] === 0xff) pos += 2;
-      for (let p = 0; p < numProps && pos < rec.data.length; p++) {
-        set.add(rec.data[pos]!);
-        // Without per-property length tables we cannot advance exactly;
-        // stop after the first property id unless single-prop record.
-        break;
-      }
+    if (action === 0x00 && rec.data.length >= 5 && !acc.disabled) {
+      decodeAction0(rec, base, info.properties, acc);
     }
   }
 
+  info.disabled = acc.disabled;
   return info;
 }
