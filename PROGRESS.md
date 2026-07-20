@@ -1,6 +1,6 @@
 # Progress
 
-Current phase: **P14g (NewGRF sprite render: palette + RGBA + billboards) shipped; remaining = P18 WebGPU renderer path + post-processing + perf, live GRF-load wiring, deploy (deferred until owner flips repo public)**
+Current phase: **P18b (renderer backend detect/select + perf config) shipped; remaining = full WebGPU node-material path + post-processing, live GRF-load wiring, deploy (deferred until owner flips repo public)**
 
 ## Session summary (2026-07-20 full-implementation run)
 
@@ -16,6 +16,28 @@ every phase tagged and CI-verified on GitHub.
 - P18: WebGPU pass, post-processing, PWA, perf tuning at 4096², public deploy (deploy.yml ready; **blocked on repo being private — Pages needs a public repo**, owner decision)
 
 ## Phase log
+
+### P18b — Renderer backend detection + selection + perf config (2026-07-21)
+
+- `src/render/backend.ts`: `detectCapabilities` (WebGPU via `navigator.gpu`, WebGL2 via a probe
+  canvas; safe in Node), `pickBackend` (prefer WebGPU, fall back to WebGL2, honour explicit
+  preference), `resolvePixelRatio` (cap retina DPR for fill-rate; floor 1), `createRenderer`
+  (WebGL2 with `powerPreference: 'high-performance'` + capped pixel ratio). Wired into `main.ts`
+  (replaces the inline renderer). Keeps the stable WebGL2 render — the full WebGPU node-material
+  migration is a large follow-up.
+- Tests: 260 passing (4 new: backend preference/fallback matrix, pixel-ratio cap/floor, capability
+  probe returns booleans headlessly).
+
+**Gate checklist**
+- [x] Backend selection prefers WebGPU, falls back to WebGL2, honours preference
+- [x] Pixel-ratio cap for perf; capability detection Node-safe
+- [x] high-performance renderer wired into the app
+- [x] 260 tests green; determinism + build green
+- [ ] Real-GPU perf/backend QA — deferred (browser)
+
+**Deferred (documented)**: full WebGPU path (`three/webgpu` + TSL node materials — migrates
+terrain/vehicle/etc. materials), post-processing (bloom/FXAA EffectComposer), frustum-culling /
+LOD micro-tuning, real-GPU 4096² perf pass, on-device QA.
 
 ### P14g — NewGRF sprite render (palette + RGBA + billboards) (2026-07-21)
 

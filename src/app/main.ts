@@ -15,6 +15,7 @@ import { Toolbar } from '../ui/toolbar';
 import { OrbitIsoCamera } from '../render/camera';
 import { TilePicker } from '../render/picking';
 import { registerServiceWorker } from './pwa';
+import { createRenderer } from '../render/backend';
 
 registerServiceWorker();
 
@@ -38,8 +39,7 @@ const sim = new Simulation(seed, { mapSizeX: mapSize, mapSizeY: mapSize });
 const map = sim.state.map;
 
 // --- Renderer -------------------------------------------------------------
-const renderer = new THREE.WebGLRenderer({ antialias: true });
-renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5));
+const renderer = createRenderer();
 renderer.setSize(window.innerWidth, window.innerHeight);
 container.appendChild(renderer.domElement);
 
