@@ -1,8 +1,29 @@
 # Progress
 
-Current phase: **P13 — Persistence** (core complete)
+Current phase: **P14 (NewGRF core) shipped; P15–P18 scoped as follow-ups**
+
+## Session summary (2026-07-20 full-implementation run)
+
+Phases P0–P13 fully implemented with gates green; P14 sub-phase (a) shipped
+(GRF container v1/v2 parsing + Action 08/00/inventory). All 152 tests green,
+every phase tagged and CI-verified on GitHub.
+
+**Remaining work (P14b–P18), scoped and unblocked:**
+- P14b–d: Action 0 property application to sim entities, sprite loading + billboard retro mode, VarAction2 VM
+- P15: quickjs-wasm script sandbox + AI/GS API surface
+- P16: Node dedicated server (src/sim is already headless + hash-verified deterministic — the hard prerequisite is done), WebSocket lockstep
+- P17: OpenSFX .cat parser + WebAudio, OpenMSX soundfont MIDI, disasters, cheats, console
+- P18: WebGPU pass, post-processing, PWA, perf tuning at 4096², public deploy (deploy.yml ready; **blocked on repo being private — Pages needs a public repo**, owner decision)
 
 ## Phase log
+
+### P14a — NewGRF container core (2026-07-20)
+
+- `src/sim/newgrf.ts`: container v1/v2 detection (exact signature per sprite_file.cpp:14-38), record iteration for both formats, pseudo-sprite extraction, Action 08 metadata (GRF ID/name/description), Action 00 structural inventory, action census
+- Deploy workflow (manual trigger; blocked on private repo for Pages)
+- Tests: 152 passing (4 new: version detection incl. corrupt, v1 record framing, Action 08 metadata, v2 records)
+
+### P13 — Persistence (2026-07-20)
 
 ### P13 — Persistence (2026-07-20)
 
