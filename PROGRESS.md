@@ -1,6 +1,6 @@
 # Progress
 
-Current phase: **P15b (quickjs AI sandbox) shipped; NewGRF (P14a–f) + sound (P17a) + lockstep (P16a) + AI framework+sandbox (P15) complete; P16 transport, P17 rest, P18 render next**
+Current phase: **P16b (MP transport + lockstep client + relay server) shipped; NewGRF (P14a–f) + sound (P17a) + AI (P15) + multiplayer (P16) complete; P17 rest, P18 render, NewGRF wiring next**
 
 ## Session summary (2026-07-20 full-implementation run)
 
@@ -16,6 +16,32 @@ every phase tagged and CI-verified on GitHub.
 - P18: WebGPU pass, post-processing, PWA, perf tuning at 4096², public deploy (deploy.yml ready; **blocked on repo being private — Pages needs a public repo**, owner decision)
 
 ## Phase log
+
+### P16b — Multiplayer transport + lockstep client + relay server (2026-07-21)
+
+- `src/net/`: `protocol.ts` (FrameMessage — a client's commands for a future frame; receipt
+  = that client's commit), `transport.ts` (Transport interface; in-process `Hub` broadcast
+  for tests/single-process; `WebSocketTransport` adapter over global WebSocket), `client.ts`
+  (`LockstepClient` wrapping Simulation + LockstepBuffer: pre-seeds frames `[0,delay)`,
+  `issue`/`sendFrame`/`canAdvance`/`advance`, drains each frame in canonical order and ticks
+  once). Every client sends one FrameMessage per tick, so peers derive identical per-tick
+  command sequences over the deterministic sim → byte-identical state.
+- `server/index.mjs`: Node `ws` dedicated relay (assigns client ids, rebroadcasts frames).
+  Outside `src`/`test` — not bundled, not gated. `npm run server`. Spec: docs/spec/19-mp-transport.md.
+- Tests: 233 passing (3 new: two clients over a Hub stay hash-identical with order-dependent
+  commands from both peers; a single peer's command applies identically on both; barrier —
+  a peer cannot advance a frame a participant hasn't committed)
+
+**Gate checklist**
+- [x] Two clients converge byte-identically (order-dependent commands)
+- [x] Command from one peer applies on all
+- [x] Lockstep barrier blocks advance until all participants commit
+- [x] Dedicated relay server (Node ws, out of bundle/gate); `vite build` clean
+- [x] 233 tests green; determinism + build green
+
+**Deferred (documented)**: join-in-progress (P13 save snapshot), desync detection + resync
+(periodic hash exchange), lag/timeout + pause-on-not-ready, auth + company assignment, chat,
+browser WebSocket wiring/UI.
 
 ### P15b — quickjs-wasm AI script sandbox (2026-07-21)
 

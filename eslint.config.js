@@ -3,7 +3,7 @@ import tsPlugin from '@typescript-eslint/eslint-plugin';
 
 export default [
   {
-    ignores: ['dist/**', 'node_modules/**', 'ref/**', '*.config.js', '*.config.ts'],
+    ignores: ['dist/**', 'node_modules/**', 'ref/**', 'server/**', '*.config.js', '*.config.ts'],
   },
   {
     files: ['src/**/*.ts', 'test/**/*.ts'],
