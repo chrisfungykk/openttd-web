@@ -14,6 +14,7 @@ import { TileLoop } from './tileloop';
 import { RailBuilder } from './rail';
 import { TunnelBridgeBuilder } from './tunnelbridge';
 import { TrainManager } from './train';
+import { SignalManager } from './signals';
 import type { LandscapeType } from './tgp';
 
 export interface GameStateOptions {
@@ -40,6 +41,7 @@ export class GameState {
   readonly rail: RailBuilder;
   readonly tunnelBridge: TunnelBridgeBuilder;
   readonly trainManager: TrainManager;
+  readonly signals: SignalManager;
 
   /** Company money (single company until P6 finances). */
   money = 100000;
@@ -58,5 +60,6 @@ export class GameState {
     this.rail = new RailBuilder(this.map, this.prices);
     this.tunnelBridge = new TunnelBridgeBuilder(this.map, this.prices, this.terraformer);
     this.trainManager = new TrainManager(this.map, this.prices);
+    this.signals = new SignalManager(this.map, this.prices);
   }
 }

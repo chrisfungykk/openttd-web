@@ -1,8 +1,27 @@
 # Progress
 
-Current phase: **P4 — Trains** (core complete)
+Current phase: **P5 — Signals** (core complete)
 
 ## Phase log
+
+### P5 — Signals (2026-07-20)
+
+- `src/sim/signals.ts`: exact tile encoding (m2 type/variant groups, m3 present bits, m4 state bits per rail_map.h:292-400), verbatim signal_data.h bit tables, all 6 signal types, build/remove commands (PR_BUILD_SIGNALS 65 / PR_CLEAR_SIGNALS 10), exact reservation encoding (m2 Track+1 + bit 11 pair flag, rail_map.h:194-232), TryReserveTrack crossing rejection
+- Block signal evaluation: segment flood-fill (signals/depots/ends as boundaries), occupancy from live train positions, green/red state updates on dirty flag
+- PBS: trains reserve path segments through PBS signals atomically; release behind tail and on arrival; failed reservation → brake and retry
+- Train integration: mayAdvance gate at piece boundaries — block signals obeyed by state, PBS by reservation ownership; brake-to-stop before red
+- Signal rendering: green/red emissive posts beside signalled pieces
+- Tests: 100 passing (7 new: encoding round-trips incl. parallel-pair reservation, crossing-reservation refusal, two-train follow scenario with observed signal hold, PBS reservation lifecycle with post-arrival cleanup, block state red↔green transitions)
+
+**Gate checklist**
+- [x] Signals hold following trains (observed held-at-red in test corpus)
+- [x] No false deadlocks: both trains complete their runs after holds
+- [x] PBS reservations grant/release correctly; no leaks after arrival
+- [x] Full suite green
+
+**Deferred (documented)**: presignal ENTRY/EXIT/COMBO inter-block logic (types + encoding present; entry-red-iff-all-exits-red logic with P6 station approach patterns where presignals matter), signal GUI/drag/convert (P12 UI), crash-on-violation (needs same-tile collision model — P6 with station stopping), YAPF red-signal penalties (P6 with station routing).
+
+### P4 — Trains (2026-07-20)
 
 ### P4 — Trains (2026-07-20)
 

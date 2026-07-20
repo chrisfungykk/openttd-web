@@ -12,6 +12,7 @@ import {
   TrackBits, RailType, getTrackBits, getRailTileType, RailTileType,
   getDepotDirection, getRailType, isPlainRail,
 } from '../sim/rail';
+import { hasSignals, hasSignalOnTrack, getSignalStateByTrackdir } from '../sim/signals';
 import { isBridgeHead, isTunnelHead, getTunnelBridgeDirection, hasBridgeAbove } from '../sim/tunnelbridge';
 import { HEIGHT_STEP } from './terrain';
 
@@ -60,6 +61,8 @@ export class RailRenderer {
     const depotMatrices: THREE.Matrix4[] = [];
     const portalMatrices: THREE.Matrix4[] = [];
     const deckMatrices: THREE.Matrix4[] = [];
+    const signalGreen: THREE.Matrix4[] = [];
+    const signalRed: THREE.Matrix4[] = [];
 
     const dummy = new THREE.Object3D();
 
@@ -88,6 +91,21 @@ export class RailRenderer {
             let arr = matrices.get(rt);
             if (!arr) matrices.set(rt, (arr = []));
             arr.push(dummy.matrix.clone());
+          }
+          // Signal posts beside the track
+          if (hasSignals(map, t)) {
+            for (const piece of PIECES) {
+              if (!(bits & piece.bit)) continue;
+              const track = 31 - Math.clz32(piece.bit);
+              if (!hasSignalOnTrack(map, t, track)) continue;
+              const green = getSignalStateByTrackdir(map, t, track + 8);
+              const [fx2, fz2] = piece.from;
+              dummy.position.set(x + fx2 * 0.8 + 0.1, h + 0.12, y + fz2 * 0.8 + 0.1);
+              dummy.rotation.set(0, 0, 0);
+              dummy.scale.setScalar(1);
+              dummy.updateMatrix();
+              (green ? signalGreen : signalRed).push(dummy.matrix.clone());
+            }
           }
         } else if (getRailTileType(map, t) === RailTileType.Depot) {
           const h = this.tileBaseHeight(t);
@@ -172,6 +190,24 @@ export class RailRenderer {
         deckMatrices.length,
       );
       deckMatrices.forEach((m, i) => mesh.setMatrixAt(i, m));
+      mesh.instanceMatrix.needsUpdate = true;
+      this.group.add(mesh);
+      this.meshes.push(mesh);
+    }
+
+    for (const [mats, color] of [
+      [signalGreen, 0x22cc44],
+      [signalRed, 0xdd2222],
+    ] as Array<[THREE.Matrix4[], number]>) {
+      if (mats.length === 0) continue;
+      const geo = new THREE.BoxGeometry(0.06, 0.24, 0.06);
+      geo.translate(0, 0.12, 0);
+      const mesh = new THREE.InstancedMesh(
+        geo,
+        new THREE.MeshStandardMaterial({ color, emissive: color, emissiveIntensity: 0.5 }),
+        mats.length,
+      );
+      mats.forEach((m, i) => mesh.setMatrixAt(i, m));
       mesh.instanceMatrix.needsUpdate = true;
       this.group.add(mesh);
       this.meshes.push(mesh);

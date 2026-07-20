@@ -21,6 +21,11 @@ import { Prices } from './prices';
 import { RailType, getRailTileType, RailTileType, getDepotDirection, getTrackBits } from './rail';
 import { RailPathfinder } from './pathfind';
 import {
+  hasSignalOnTrackdir, getSignalStateByTrackdir, getSignalType, isPbsSignal,
+  reservePath, unreservePath, BlockSignalUpdater, hasSignals,
+} from './signals';
+import { trackdirToTrack as tdToTrack } from './trackdir';
+import {
   Trackdir, TRACKDIR_TO_DIRECTION, pieceAdvanceCost, reverseTrackdir,
   trackdirToTrack, TRACKDIR_TO_EXITDIR, DIAGDIR_DELTAS, EXITDIR_REACHES_TRACKDIRS,
 } from './trackdir';
@@ -76,6 +81,9 @@ export class Train {
 
   breakdownFlag = false;
 
+  /** PBS: path index up to which the train holds reservations. */
+  reservedTo = 0;
+
   constructor(depotTile: number) {
     this.id = nextTrainId++;
     this.depotTile = depotTile;
@@ -110,6 +118,9 @@ export class Train {
 export class TrainManager {
   trains = new Map<number, Train>();
   private pf: RailPathfinder;
+  readonly blockUpdater: BlockSignalUpdater;
+  /** Signals need re-evaluation (set by track/signal/train changes). */
+  signalsDirty = true;
 
   constructor(
     private map: GameMap,
@@ -117,6 +128,21 @@ export class TrainManager {
     private accelModel: AccelModel = AccelModel.Realistic,
   ) {
     this.pf = new RailPathfinder(map);
+    this.blockUpdater = new BlockSignalUpdater(map, (tile, track) => this.isOccupied(tile, track));
+  }
+
+  /** True if any train part occupies (tile, track). */
+  isOccupied(tile: number, track: number): boolean {
+    for (const train of this.trains.values()) {
+      if (train.state !== TrainState.Moving) continue;
+      for (let p = 0; p < train.parts.length; p++) {
+        const idx = train.headPiece - p;
+        if (idx < 0) break;
+        const piece = train.path[idx];
+        if (piece && piece.tile === tile && tdToTrack(piece.td) === track) return true;
+      }
+    }
+    return false;
   }
 
   /** Buy an engine/wagon into a train stationed at a depot. */
@@ -237,24 +263,64 @@ export class TrainManager {
 
   /** Per-tick update of all trains. */
   tick(): void {
+    if (this.signalsDirty) {
+      this.blockUpdater.updateAll();
+      this.signalsDirty = false;
+    }
     for (const train of this.trains.values()) {
       if (train.state !== TrainState.Moving) continue;
       this.moveTrain(train);
     }
   }
 
+  /**
+   * Signal check ahead: returns true if the train may advance onto the next
+   * piece. Red block signal or unreservable PBS path → hold.
+   */
+  private mayAdvance(train: Train): boolean {
+    const nextIdx = train.headPiece + 1;
+    const next = train.path[nextIdx];
+    if (!next) return true; // arrival handled by caller
+    const map = this.map;
+    if (!hasSignals(map, next.tile)) return true;
+    if (!hasSignalOnTrackdir(map, next.tile, next.td)) return true;
+
+    const type = getSignalType(map, next.tile, tdToTrack(next.td));
+    if (isPbsSignal(type)) {
+      if (train.reservedTo > nextIdx) return true;
+      // Try to reserve from the signal to the next signal/end of path
+      let end = nextIdx + 1;
+      while (end < train.path.length) {
+        const p = train.path[end]!;
+        if (hasSignals(map, p.tile) && hasSignalOnTrackdir(map, p.tile, p.td)) break;
+        end++;
+      }
+      const segment = train.path.slice(nextIdx, end);
+      if (reservePath(map, segment)) {
+        train.reservedTo = end;
+        this.signalsDirty = true;
+        return true;
+      }
+      return false;
+    }
+
+    // Block-style signal: obey its current state
+    return getSignalStateByTrackdir(map, next.tile, next.td);
+  }
+
   private moveTrain(train: Train): void {
     this.updateSlopes(train);
 
+    const canGo = this.mayAdvance(train);
     const maxSpeed = this.currentMaxSpeed(train);
     const advance = updateTrainSpeed(
       train.speed,
       train.cache,
       train.parts,
       this.accelModel,
-      AccelStatus.Accel,
+      canGo ? AccelStatus.Accel : AccelStatus.Brake,
       train.engClass,
-      maxSpeed,
+      canGo ? maxSpeed : 0,
     );
 
     let remaining = advance;
@@ -267,11 +333,27 @@ export class TrainManager {
         train.pieceProgress += remaining;
         remaining = 0;
       } else {
+        // Piece boundary: re-check signal before crossing
+        if (!this.mayAdvance(train)) {
+          // Halt at the end of the current piece
+          train.pieceProgress = cost - 1;
+          train.speed.curSpeed = 0;
+          train.speed.progress = 0;
+          return;
+        }
         remaining -= left;
         train.pieceProgress = 0;
+        // Release reservation + occupancy of the piece the tail leaves
+        const tailIdx = train.headPiece - train.parts.length;
+        if (tailIdx >= 0) {
+          const tail = train.path[tailIdx];
+          if (tail && this.mapHasReservableTile(tail.tile)) {
+            unreservePath(this.map, [tail]);
+          }
+          this.signalsDirty = true;
+        }
         train.headPiece++;
         if (train.headPiece >= train.path.length) {
-          // Arrived at destination (depot)
           this.arrive(train);
           return;
         }
@@ -280,7 +362,15 @@ export class TrainManager {
     train.speed.progress = remaining;
   }
 
+  private mapHasReservableTile(tile: number): boolean {
+    return this.map.getTileType(tile) === 1; // TileType.Railway
+  }
+
   private arrive(train: Train): void {
+    // Release all remaining reservations
+    unreservePath(this.map, train.path);
+    this.signalsDirty = true;
+
     const dest = train.orders[train.currentOrder];
     if (dest && getRailTileType(this.map, dest.tile) === RailTileType.Depot) {
       train.state = TrainState.InDepot;
@@ -288,6 +378,7 @@ export class TrainManager {
       train.path = [];
       train.headPiece = 0;
       train.pieceProgress = 0;
+      train.reservedTo = 0;
       train.speed = { curSpeed: 0, subspeed: 0, progress: 0 };
       // Next order (loop)
       train.currentOrder = (train.currentOrder + 1) % Math.max(1, train.orders.length);

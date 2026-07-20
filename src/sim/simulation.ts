@@ -13,6 +13,7 @@ import { clearTileLoop } from './tileloop';
 import { registerLandscapeCommands } from './commands/landscape';
 import { registerRailCommands } from './commands/rail';
 import { registerTrainCommands } from './commands/train';
+import { registerSignalCommands } from './commands/signal';
 import { TgpGenerator, DEFAULT_TGP, TgpSettings } from './tgp';
 
 let commandsRegistered = false;
@@ -26,6 +27,7 @@ export class Simulation {
       registerLandscapeCommands();
       registerRailCommands();
       registerTrainCommands();
+      registerSignalCommands();
       commandsRegistered = true;
     }
     this.state = new GameState(seed, opts);

@@ -36,3 +36,7 @@ export {
   computeConsistCache, getAcceleration, updateTrainSpeed, curveSpeedLimit,
   AccelModel, AccelStatus,
 } from './train_physics';
+export {
+  SignalManager, SignalType, SignalVariant, hasSignals, hasSignalOnTrack,
+  getSignalType, getSignalStateByTrackdir, getReservedTrackBits,
+} from './signals';

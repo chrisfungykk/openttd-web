@@ -32,3 +32,4 @@ Clones live in `ref/` (gitignored). All `file:line` citations in this repo refer
 | 2026-07-20 | Trackdirs | `src/sim/trackdir.ts` | `src/track_type.h:66-86`, `src/table/track_data.h` (verbatim), `src/vehicle_base.h:28-29,400-415` | |
 | 2026-07-20 | Pathfinder (P4 core) | `src/sim/pathfind.ts` | `src/pathfinder/pathfinder_type.h:16-19`, YAPF cost model basis | Signal costs P5 |
 | 2026-07-20 | Trains | `src/sim/train.ts` | `src/train_cmd.cpp` (movement model), `src/vehicle_base.h` | Orders v0; breakdowns deferred P6 |
+| 2026-07-20 | Signals | `src/sim/signals.ts` | `src/signal_type.h:16-33`, `src/rail_map.h:194-232,292-400`, `src/table/signal_data.h` (verbatim), `src/table/pricebase.h:14,39` | Block+PBS; presignal inter-block logic P6; spec docs/spec/07-signals.md |
