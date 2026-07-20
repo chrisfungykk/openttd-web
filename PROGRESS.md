@@ -1,6 +1,6 @@
 # Progress
 
-Current phase: **P16b (MP transport + lockstep client + relay server) shipped; NewGRF (P14a–f) + sound (P17a) + AI (P15) + multiplayer (P16) complete; P17 rest, P18 render, NewGRF wiring next**
+Current phase: **P17b (cheats + console) shipped; NewGRF (P14a–f) + sound (P17a) + AI (P15) + multiplayer (P16) + cheats/console complete; P17 disasters/audio, P18 render, NewGRF wiring next**
 
 ## Session summary (2026-07-20 full-implementation run)
 
@@ -16,6 +16,28 @@ every phase tagged and CI-verified on GitHub.
 - P18: WebGPU pass, post-processing, PWA, perf tuning at 4096², public deploy (deploy.yml ready; **blocked on repo being private — Pages needs a public repo**, owner decision)
 
 ## Phase log
+
+### P17b — Cheats + game console (2026-07-21)
+
+- `src/sim/cheats.ts`: the nine upstream cheats (cheat_type.h:26-37) — five boolean toggles
+  (`magicBulldozer/crossingTunnels/noJetcrash/setupProd/stationRating`) + `beenUsed` set;
+  `MONEY_CHEAT_AMOUNT = 10_000_000` (cheat_gui.cpp:52). `src/sim/commands/cheats.ts`:
+  `money_cheat { amount }` command (misc_cmd.cpp:222) — runs through the command system so
+  it is replay/lockstep-consistent (wired into Simulation's registration). `src/sim/console.ts`:
+  deterministic text interpreter (`register`/`exec` → output lines) with builtins help/echo/
+  money/cheat. Spec: docs/spec/20-cheats-console.md.
+- Tests: 239 passing (6 new: money_cheat via sim (explicit + default amount), flag toggle +
+  beenUsed, console help/echo/unknown, money query+apply, cheat flag set/toggle/invalid)
+
+**Gate checklist**
+- [x] money_cheat raises the balance through the deterministic command system
+- [x] Cheat flags toggle + record beenUsed
+- [x] Console builtins produce expected output
+- [x] 239 tests green; determinism + build green
+
+**Deferred (documented)**: gating behaviours by flag (magic bulldozer/no-jetcrash/station-
+rating) as those systems mature, change-date/edit-max-hl/switch-company actions, cheats in
+save state, full upstream console command set (variables/aliases/history).
 
 ### P16b — Multiplayer transport + lockstep client + relay server (2026-07-21)
 

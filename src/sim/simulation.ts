@@ -17,6 +17,7 @@ import { registerSignalCommands } from './commands/signal';
 import { registerStationCommands } from './commands/station';
 import { registerRoadCommands } from './commands/road';
 import { registerWaterAirCommands } from './commands/waterair';
+import { registerCheatCommands } from './commands/cheats';
 import { TgpGenerator, DEFAULT_TGP, TgpSettings } from './tgp';
 
 let commandsRegistered = false;
@@ -36,6 +37,7 @@ export class Simulation {
       registerStationCommands();
       registerRoadCommands();
       registerWaterAirCommands();
+      registerCheatCommands();
       commandsRegistered = true;
     }
     this.state = new GameState(seed, opts);
