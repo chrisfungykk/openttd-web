@@ -1,0 +1,29 @@
+# Roadmap
+
+19 phases to literal full parity. Sizes: S <1 session, M ≈1, L ≈2–3, XL ≈4+.
+**Every phase gate: run checks → update PROGRESS.md → commit + push + tag → STOP for user review.**
+MVP profit loop lands at P6; always-playable from P1 on.
+
+| # | Phase | Size | Content → Exit gate |
+|---|---|---|---|
+| 0 | Foundation | M | Scaffold (Vite+TS strict+vitest+eslint boundaries), CI (typecheck/lint/test/build + determinism job), clone `ref/openttd`+`ref/openloco` pinned, docs, LICENSE, first push. Gate: CI green on GitHub, `npm run dev` shows canvas, docs complete. |
+| 1 | World & terrain | L | Tile array (exact upstream bit layout), heights/slopes/water class, TGP terrain generator port + original generator, map sizes 64²–4096², chunked 3D terrain mesh, orbit/iso camera, tile picking. Gate: 1024² gen <5s, 60fps pan, gen deterministic (hash stable across runs). |
+| 2 | Landscape tools | M | Terraform (raise/lower/level + exact costs), clear/bulldoze, trees (per-climate types, growth), sea/rivers, rocks/fields. Gate: terraform replay-deterministic; costs match upstream fixtures. |
+| 3 | Rail construction | L | All track pieces incl. slopes/foundations, junctions, depots, 4 railtypes, bridges, tunnels, catenary, ghost preview, drag-build. Gate: everything rail-buildable in OpenTTD is buildable; costs exact. |
+| 4 | Trains | XL | Full default rosters (all 4 climates), buy/depot GUI, consists, movement (tile progress, curves, reversing), YAPF port, both acceleration models (slope/curve physics), breakdowns/servicing, orders v0, basic crash. Gate: 100-train 10-game-year soak, no stuck trains, replay-deterministic; accel fixtures match spec. |
+| 5 | Signals | L | Block/pre/exit/combo, one/two-way, path signals (PBS) + reservations, YAPF signal costs, crashes on violation, signal GUI/drag/convert. Gate: classic junction patterns work; no false deadlocks in test corpus. |
+| 6 | Stations, cargo, money | L | Rail stations (multi-tile platforms), catchment, cargo generation, loading, exact payment formula, station ratings, orders v1, finances+loan. **First profit loop.** Gate: payment matches upstream fixture table exactly. |
+| 7 | Roads & road vehicles | L | Road pieces/slopes/bridges, road+tram types, RV depots, bay+drive-through stops, full RV rosters, movement (overtaking, articulated, trams), one-way roads. Gate: city bus+tram networks function. |
+| 8 | Towns | L | Town gen (names, 4 layouts), full per-climate house sets, growth algorithm exact, town authority (all actions incl. bribe), noise, town road building. Gate: 100-year growth soak within spec envelope. |
+| 9 | Industries & economy | L | All default industries ×4 climates, chains, production/closure/opening logic, funding/prospecting, inflation, company value, performance rating, subsidies. Gate: industry lifecycle soak correct; subsidies award+pay correctly. |
+| 10 | Ships & aircraft | L | Docks, buoys, canals/locks/aqueducts, water pathfinding; all default airports, airport state machines ported, planes/helis, hangars, crashes. Gate: 10-plane congestion at intl airport without lock. |
+| 11 | Fleet mgmt & cargodist | L | Timetables + auto-separation, conditional orders, shared orders, groups, autoreplace/renew, cargodist (link graph + MCF solver, async deterministic join), graphs windows. Gate: cargodist distributes per demand mode on demo network. |
+| 12 | Full UI parity + G2 pass | L | Every remaining window, localization framework + full English strings, graphics pass G2 (lighting/shadows/asset upgrades). Gate: window checklist vs upstream 100%. |
+| 13 | Persistence & editor | L | Versioned compressed save format, autosave, original `.sav` importer (modern version range), scenario editor, PNG heightmap import, full world-gen GUI. Gate: save→load round-trip hash-identical; 3 reference `.sav` files load. |
+| 14 | NewGRF | XL | (a) GRF container + action parser, (b) property import affecting sim, (c) sprite loading → billboard retro mode, (d) VarAction2/callback VM. Gate: 3 popular GRFs load with correct stats+behavior. |
+| 15 | Script API (AI+GS) | L | Sandboxed deterministic JS runtime (quickjs-wasm), OpenTTD Script API surface, events, one reference AI, GameScript goals demo. Gate: AI builds profitable network unassisted; fuzz can't break sandbox. |
+| 16 | Multiplayer | XL | Node dedicated server (headless `src/sim`), WebSocket lockstep + command delay, state-hash desync detection + resync, companies/chat/admin. Gate: 3-client 2-hour soak zero undetected desyncs; mid-game join <10s on 1024². |
+| 17 | Audio & parity sweep | M | OpenSFX `.cat` parser + positional WebAudio, OpenMSX MIDI via soundfont synth, jukebox, disasters, cheats, console, parity burn-down. Gate: all event sounds fire; disasters reproduce; burn-down empty or deferred explicitly. |
+| 18 | SOTA graphics (G3) + perf + ship | L | WebGPU solid, post-processing (SSAO/bloom/AA), day-night + seasons, water/shore shaders, LOD, PWA offline, touch, perf tuning (4096² + 5k vehicles), deploy (GitHub Pages), final QA. Gate: full playthrough QA; perf budgets green; deployed URL playable. |
+
+**Graphics track**: G0=P1 (terrain look v1) → G1 after P6 (first beauty pass) → G2 in P12 → G3 in P18. Rule: each content phase ships real models from asset packs at introduction — no placeholder cubes past its own gate.
