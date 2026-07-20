@@ -47,3 +47,4 @@ Clones live in `ref/` (gitignored). All `file:line` citations in this repo refer
 | 2026-07-20 | NewGRF container | `src/sim/newgrf.ts` | `src/spriteloader/sprite_file.cpp:14-38` + newgrf.openttd.org specs | P14a: container + Action 08/00 inventory |
 | 2026-07-20 | NewGRF Action 0 (trains) | `src/sim/newgrf.ts` | `src/newgrf/newgrf_act0.cpp:33-66,112-139,172-215`, `src/newgrf/newgrf_act0_trains.cpp:29-354`, `src/newgrf/newgrf_bytereader.h:56-60` | P14b: exact train property decode+apply; spec docs/spec/11-newgrf-act0.md |
 | 2026-07-20 | NewGRF VarAction2 VM | `src/sim/newgrf_var2.ts` | `src/newgrf_spritegroup.cpp:137-246`, `src/newgrf_spritegroup.h:93-142` | P14c: DeterministicSpriteGroup eval engine; spec docs/spec/12-varaction2.md |
+| 2026-07-20 | NewGRF real sprite decode | `src/sim/newgrf_sprite.ts` | `src/spriteloader/grf.cpp:57-213`, `src/spriteloader/spriteloader.hpp:22-28,48-54` | P14d: LZ + chunked/plain pixel decode; spec docs/spec/13-sprite-decode.md |

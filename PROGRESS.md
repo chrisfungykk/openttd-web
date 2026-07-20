@@ -1,6 +1,6 @@
 # Progress
 
-Current phase: **P14c (NewGRF VarAction2 VM) shipped; P14d–P18 scoped as follow-ups**
+Current phase: **P14d (NewGRF real sprite decode) shipped; P15–P18 scoped as follow-ups**
 
 ## Session summary (2026-07-20 full-implementation run)
 
@@ -8,14 +8,42 @@ Phases P0–P13 fully implemented with gates green; P14 sub-phase (a) shipped
 (GRF container v1/v2 parsing + Action 08/00/inventory). All 152 tests green,
 every phase tagged and CI-verified on GitHub.
 
-**Remaining work (P14d–P18), scoped and unblocked:**
-- P14d: real sprite decode (RLE/tile) + billboard retro render, Action 1/2/3 sprite-group linkage + real variable bindings, non-train Action 0 feature tables, new-engine creation
+**Remaining work (P15–P18 + NewGRF wiring), scoped and unblocked:**
+- NewGRF wiring: three.js billboard render consuming decoded sprites, Action 1/2/3 sprite-group linkage + real per-feature variable bindings, non-train Action 0 feature tables, new-engine creation, GRF-selection config so the (tested) override/VM/decoder layers affect live play
 - P15: quickjs-wasm script sandbox + AI/GS API surface
 - P16: Node dedicated server (src/sim is already headless + hash-verified deterministic — the hard prerequisite is done), WebSocket lockstep
 - P17: OpenSFX .cat parser + WebAudio, OpenMSX soundfont MIDI, disasters, cheats, console
 - P18: WebGPU pass, post-processing, PWA, perf tuning at 4096², public deploy (deploy.yml ready; **blocked on repo being private — Pages needs a public repo**, owner decision)
 
 ## Phase log
+
+### P14d — NewGRF real sprite decode (2026-07-20)
+
+- `src/sim/newgrf_sprite.ts`: exact port of `DecodeSingleSprite` (grf.cpp:57-213).
+  Pass 1 = custom LZ decompression (11-bit back-ref offset, 5-bit length, signed
+  control byte, code 0 = 128-byte run). Pass 2 = two interpretations: chunked/
+  tile-transparency format (`type & 0x08`) with the per-row offset table (2- or
+  4-byte entries by container+size) and narrow (2-byte) / wide (4-byte, container
+  v2 & width>256) chunk headers, transparent gaps; and the plain row-major format.
+  Per-pixel read across all component combos (8bpp palette, RGB, RGBA, RGBA+mask)
+  with magic-blue (palette index 0 → alpha 0). Output SoA `CommonPixel` channels
+  (r,g,b,a,m). Bounds-checked (`SpriteDecodeError`). Spec: docs/spec/13-sprite-decode.md.
+- Pure deterministic byte→pixel transform; the container file framing + three.js
+  billboard render that consumes these buffers are the wiring layers on top.
+- Tests: 189 passing (10 new: LZ literal runs, 128-byte code-0 run, back-reference
+  copy, bpp table, plain 8bpp magic-blue, plain 32bpp RGBA, chunked single-chunk
+  gaps, chunked two-chunk row, wide-form 4-byte header, too-small guard)
+
+**Gate checklist**
+- [x] LZ decompression exact (literal + back-reference fixtures)
+- [x] Chunked format: offset table + narrow/wide headers + transparent gaps
+- [x] Plain format + all colour-depth pixel layouts + magic blue
+- [x] 189 tests green; determinism + build green
+
+**Deferred (documented)**: Windows→DOS palette remap (`_palmap_w2d`; GRF sprites
+decode raw), SpriteType::Font m-clamp, zoom-level collection selection, container
+v1/v2 *file* framing (decoder takes a split header+stream), three.js billboard
+render (render tier).
 
 ### P14c — NewGRF VarAction2 VM (2026-07-20)
 
