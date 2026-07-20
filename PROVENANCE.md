@@ -20,3 +20,8 @@ Clones live in `ref/` (gitignored). All `file:line` citations in this repo refer
 | 2026-07-20 | Tick constants | `src/sim/tick.ts` | `src/timer/timer_game_tick.h:75`, `src/gfx_type.h:370` | DAY_TICKS=74, MILLISECONDS_PER_TICK=27 |
 | 2026-07-20 | Tile array + slopes | `src/sim/map.ts` | `src/map_func.h:32-52`, `src/map_type.h:37-40`, `src/tile_type.h:15-59`, `src/map.cpp:37-61`, `src/tile_map.cpp:23-48` | Exact bit layout (SoA); spec docs/spec/01-map.md |
 | 2026-07-20 | TGP terrain generator | `src/sim/tgp.ts` | `src/tgp.cpp` (entire), `src/water_cmd.cpp:1324-1352`, `src/landscape_type.h:29-38`, settings ini defaults | Full port incl. amplitudes/curves/coasts; int_noise uses 64-bit long semantics (Linux upstream); spec docs/spec/02-tgp.md |
+| 2026-07-20 | Prices | `src/sim/prices.ts` | `src/table/pricebase.h`, `src/economy.cpp:742-800` | RecomputePrices; spec docs/spec/03-terraform.md |
+| 2026-07-20 | Terraform | `src/sim/terraform.ts` | `src/terraform_cmd.cpp` (entire) | CmdTerraformLand/CmdLevelLand; bridges/tunnels deferred P3, limits P6 |
+| 2026-07-20 | Clear land | `src/sim/clear.ts` | `src/clear_map.h`, `src/clear_cmd.cpp:26-51` | Ground encoding + clear costs |
+| 2026-07-20 | Trees | `src/sim/trees.ts` | `src/tree_cmd.cpp`, `src/tree_map.h` | Worldgen/plant/growth/spread; snow/desert grounds deferred P8; spec docs/spec/04-trees-tileloop.md |
+| 2026-07-20 | Tile loop | `src/sim/tileloop.ts` | `src/landscape.cpp:89-90,798-836` | Galois LFSR, exact feedback table |

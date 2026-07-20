@@ -4,9 +4,9 @@
  */
 
 import * as THREE from 'three';
-import { Simulation, DAY_TICKS, MILLISECONDS_PER_TICK, GameMap, TgpGenerator, DEFAULT_TGP } from '../sim';
-import { Randomizer } from '../sim/random';
+import { Simulation, DAY_TICKS, MILLISECONDS_PER_TICK } from '../sim';
 import { TerrainRenderer } from '../render/terrain';
+import { TreeRenderer } from '../render/trees';
 import { OrbitIsoCamera } from '../render/camera';
 import { TilePicker } from '../render/picking';
 
@@ -19,14 +19,13 @@ const params = new URLSearchParams(location.search);
 const mapSize = Number(params.get('size') ?? 256);
 const seed = Number(params.get('seed') ?? 0x1234567) >>> 0;
 
-const map = new GameMap(mapSize, mapSize);
+const sim = new Simulation(seed, { mapSizeX: mapSize, mapSizeY: mapSize });
 {
-  const genRng = new Randomizer();
-  genRng.setSeed(seed);
   const t0 = performance.now();
-  new TgpGenerator(map, { ...DEFAULT_TGP, seed }, genRng).generate();
+  sim.generateWorld();
   console.log(`worldgen ${mapSize}² seed ${seed.toString(16)}: ${(performance.now() - t0).toFixed(0)} ms`);
 }
+const map = sim.state.map;
 
 // --- Renderer -------------------------------------------------------------
 const renderer = new THREE.WebGLRenderer({ antialias: true });
@@ -40,6 +39,11 @@ scene.fog = new THREE.Fog(0x87a7c4, mapSize * 1.2, mapSize * 4);
 
 const terrain = new TerrainRenderer(map);
 scene.add(terrain.group);
+
+const treeRenderer = new TreeRenderer(map);
+scene.add(treeRenderer.group);
+// Trees change from growth/spread — refresh instances once per game day
+let lastTreeRefreshDay = 0;
 
 scene.add(new THREE.AmbientLight(0xdfeaff, 0.55));
 const sun = new THREE.DirectionalLight(0xfff4e0, 1.6);
@@ -56,13 +60,38 @@ renderer.domElement.addEventListener('mousemove', (e) => {
   picked = picker.pick(e.clientX, e.clientY, renderer.domElement, cam.camera, terrain.group);
 });
 
+// --- Terraform tools: T raise, G lower, B plant tree, X clear ------------
+// Rebuilds are queued and flushed after sim ticks run (commands execute
+// on tick, not on submit).
+const pendingRebuilds: Array<{ x: number; y: number }> = [];
+import('../sim/map').then(({ Slope }) => {
+  window.addEventListener('keydown', (e) => {
+    if (!picked) return;
+    const tile = map.tileXY(picked.x, picked.y);
+    const k = e.key.toLowerCase();
+    if (k === 't' || k === 'g') {
+      sim.commands.submit({
+        tick: sim.state.tick,
+        type: 'terraform',
+        payload: { tile, slope: Slope.N | Slope.W | Slope.E | Slope.S, up: k === 't' ? 1 : 0 },
+      });
+    } else if (k === 'b') {
+      sim.commands.submit({ tick: sim.state.tick, type: 'plant_tree', payload: { tile } });
+    } else if (k === 'x') {
+      sim.commands.submit({ tick: sim.state.tick, type: 'clear_land', payload: { tile } });
+    } else {
+      return;
+    }
+    pendingRebuilds.push({ ...picked });
+  });
+});
+
 window.addEventListener('resize', () => {
   cam.setAspect(window.innerWidth / window.innerHeight);
   renderer.setSize(window.innerWidth, window.innerHeight);
 });
 
 // --- Sim + render loop ----------------------------------------------------
-const sim = new Simulation(seed);
 let accumulator = 0;
 let last = performance.now();
 let frames = 0;
@@ -87,6 +116,28 @@ function frame(now: number): void {
     accumulator -= MILLISECONDS_PER_TICK;
   }
 
+  // Flush terrain rebuilds for tiles changed by executed commands
+  if (pendingRebuilds.length > 0) {
+    while (pendingRebuilds.length > 0) {
+      const p = pendingRebuilds.pop()!;
+      for (let dy = -1; dy <= 1; dy++) {
+        for (let dx = -1; dx <= 1; dx++) {
+          const cx = p.x + dx * 8;
+          const cy = p.y + dy * 8;
+          if (map.isValidXY(cx, cy)) terrain.rebuildChunkAt(cx, cy);
+        }
+      }
+    }
+    treeRenderer.rebuild();
+  }
+
+  // Periodic tree refresh (growth/spread)
+  const curDay = Math.floor(sim.state.tick / DAY_TICKS);
+  if (curDay !== lastTreeRefreshDay) {
+    lastTreeRefreshDay = curDay;
+    treeRenderer.rebuild();
+  }
+
   cam.tick(dt / 1000);
   renderer.render(scene, cam.camera);
 
@@ -96,7 +147,7 @@ function frame(now: number): void {
       ? ` | tile ${picked.x},${picked.y} h${map.height[map.tileXY(picked.x, picked.y)]}`
       : '';
     status.textContent =
-      `openttd-web p1 | ${mapSize}² seed ${seed.toString(16)} | day ${day} | ` +
+      `openttd-web p2 | ${mapSize}² seed ${seed.toString(16)} | day ${day} | £${sim.state.money} | ` +
       `${fps} fps | ${cam.isoLocked ? 'iso' : 'orbit'} (I toggles)${tileInfo}`;
   }
 

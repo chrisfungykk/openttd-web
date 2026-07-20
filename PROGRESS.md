@@ -1,8 +1,30 @@
 # Progress
 
-Current phase: **P1 — World & terrain** (complete)
+Current phase: **P2 — Landscape tools** (complete)
 
 ## Phase log
+
+### P2 — Landscape tools (2026-07-20)
+
+- `src/sim/prices.ts`: RecomputePrices port (economy.cpp:742-800) — default prices = trunc(base×0.75); oracle fixtures for all P2 prices
+- `src/sim/terraform.ts`: CmdTerraformLand + CmdLevelLand port (terraform_cmd.cpp) — corner staging, neighbor cascade recursion (exact DiagDir order), per-corner PR_TERRAFORM cost, clear-cost integration, estimate/execute split
+- `src/sim/clear.ts`: clear-ground encoding (m5 ground/density) + ClearTile_Clear cost fixtures (snow surcharge exact)
+- `src/sim/trees.ts`: full trees port (tree_cmd.cpp) — MakeTree encoding, GetRandomTreeType per climate, worldgen (groups w/ star polygons + random + height clustering, TP_IMPROVED), CmdPlantTree, TileLoop growth/spread/death (choice via GB(Random(),0,3), exact)
+- `src/sim/tileloop.ts`: RunTileLoop Galois LFSR port (landscape.cpp:798-836) — exact feedback table, 256-tick cadence, test proves every-tile-once-per-256-ticks
+- Commands: terraform / level_land / plant_tree / clear_land registered; money deducted (single company pre-P6)
+- Sim hash now covers full map arrays
+- `src/render/trees.ts`: instanced low-poly trees (trunk+canopy), growth-scaled, per-day refresh
+- Interactive tools: hover + T raise / G lower / B plant / X clear (verified in browser: terrain edit live)
+- Tests: 47 passing (18 new)
+
+**Deferred (documented)**: rocks worldgen (needs upstream mapgen sprite templates → P14 GRF loader; rocky ground type + costs already work), fields (farm-driven → P9), arctic snow/tropic desert ground transitions (→ P8 climate pass), rivers (upstream optional feature → P13 world-gen GUI pass).
+
+**Gate checklist**
+- [x] Terraform replay-deterministic (integrated 1000-tick test w/ commands, pinned snapshot)
+- [x] Costs match upstream fixtures (price table + clear costs + cascade cost tests)
+- [x] Raise/lower/level + clear + plant work interactively in browser
+
+### P1 — World & terrain (2026-07-20)
 
 ### P1 — World & terrain (2026-07-20)
 

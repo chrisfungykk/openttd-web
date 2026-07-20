@@ -14,3 +14,8 @@ export {
   type TileIndex,
 } from './map';
 export { TgpGenerator, DEFAULT_TGP, BORDERS_ALL, type TgpSettings, type LandscapeType } from './tgp';
+export { Prices, PRICE_BASE, type PriceKey } from './prices';
+export { Terraformer } from './terraform';
+export { ClearGround, getClearGround, getClearDensity, makeClear, clearTileClearCost } from './clear';
+export { TreeManager, TreeGrowth, TreeGround, getTreeCount, getTreeGrowth, getTreeType } from './trees';
+export { TileLoop, TILE_UPDATE_FREQUENCY } from './tileloop';
