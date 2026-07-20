@@ -1,6 +1,6 @@
 # Progress
 
-Current phase: **P16a (lockstep networking core) shipped; NewGRF stack (P14a–e) + sound parse (P17a) complete; P15/P18 + transport/wiring scoped as follow-ups**
+Current phase: **P14f (NewGRF control actions D/7/9/6) shipped; NewGRF stack (P14a–f) + sound parse (P17a) + lockstep core (P16a) complete; P15/P18 + transport/wiring scoped as follow-ups**
 
 ## Session summary (2026-07-20 full-implementation run)
 
@@ -16,6 +16,33 @@ every phase tagged and CI-verified on GitHub.
 - P18: WebGPU pass, post-processing, PWA, perf tuning at 4096², public deploy (deploy.yml ready; **blocked on repo being private — Pages needs a public repo**, owner decision)
 
 ## Phase log
+
+### P14f — NewGRF control-flow actions D/7/9/6 (2026-07-20)
+
+- `src/sim/newgrf_control.ts`: exact port of the GRF control-flow actions.
+  **Action D (ParamSet, actd.cpp:182-483)**: full 13-operation calculator (assign/add/
+  sub/unsigned+signed mul/unsigned+signed shift with negative-src2=right/AND/OR/unsigned+
+  signed div+mod, div-by-zero→src1) with uint32 discipline (imul/>>>0/int32), source
+  resolution (param index / 0xFF constant), conditional apply (oper bit 7 = only-if-
+  undefined), param[target<0x80] write (globals/GRM/cross-GRF/special-source deferred).
+  **Action 7/9 (SkipIf, act7_9.cpp:162-338)**: value/mask parse by paramsize (1/2/4/8,
+  forced 1 for bit tests), condition eval 0x00-0x05 (bit set/clear, ==/!=/</> unsigned;
+  GRFID/cargo/rail-road-type deferred). **Action 6 (CfgApply, act6.cpp:63-111)**: record
+  parse ({paramNum, size, add-with-carry, offset} until 0xFF). Spec: docs/spec/17-action-d79.md.
+- Tests: 223 passing (10 new: every ParamSet op incl. signed/unsigned shift+div+mod and
+  wrap, parse+apply constant/param chains, conditional-apply skip, deferred source/target,
+  SkipIf value/mask sizing + bit-test force, conditions incl. unsigned compare, Action 6 records)
+
+**Gate checklist**
+- [x] All 13 ParamSet ops match upstream (signed/unsigned, wrap, div-by-zero)
+- [x] Conditional apply + deferred-source handling
+- [x] SkipIf parse + condition eval 0x00-0x05
+- [x] Action 6 record parse
+- [x] 223 tests green; determinism + build green
+
+**Deferred (documented)**: patch/global-var reads+writes, GRM, cross-GRF params, GRFID/
+cargo/rail-road-type SkipIf conditions, and skip-execution + Action 6 sprite mutation
+(need whole-GRF load context).
 
 ### P16a — Lockstep networking core (2026-07-20)
 
