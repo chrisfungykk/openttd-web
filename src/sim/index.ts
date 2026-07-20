@@ -41,4 +41,9 @@ export {
   getSignalType, getSignalStateByTrackdir, getReservedTrackBits,
 } from './signals';
 export { StationManager, Station, isStationTile, getStationId, INITIAL_STATION_RATING } from './station';
+export {
+  RoadBits, RoadBuilder, RoadTileType, RoadVehicleManager, RvState,
+  getRoadBits, getRoadTileType, isRoadTile, isBayStop, resetRvIds,
+} from './road';
+export { ROAD_ENGINES, roadEngineBuyCost } from './data/road_engines';
 export { CARGO_SPECS, transportedGoodsIncome, CARGO_AGING_TICKS } from './data/cargo';

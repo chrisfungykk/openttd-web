@@ -16,6 +16,7 @@ import { TunnelBridgeBuilder } from './tunnelbridge';
 import { TrainManager } from './train';
 import { SignalManager } from './signals';
 import { StationManager } from './station';
+import { RoadBuilder, RoadVehicleManager } from './road';
 import { CARGO_SPECS, CARGO_AGING_TICKS, transportedGoodsIncome } from './data/cargo';
 import type { LandscapeType } from './tgp';
 
@@ -45,6 +46,8 @@ export class GameState {
   readonly trainManager: TrainManager;
   readonly signals: SignalManager;
   readonly stationManager: StationManager;
+  readonly roadBuilder: RoadBuilder;
+  readonly roadVehicles: RoadVehicleManager;
 
   /**
    * Finances (company_cmd.cpp:617-619): start money = loan = INITIAL_LOAN
@@ -77,6 +80,8 @@ export class GameState {
     this.trainManager = new TrainManager(this.map, this.prices);
     this.signals = new SignalManager(this.map, this.prices);
     this.stationManager = new StationManager(this.map, this.prices, this.rng.random);
+    this.roadBuilder = new RoadBuilder(this.map, this.prices);
+    this.roadVehicles = new RoadVehicleManager(this.map, this.prices);
     this.wireTrainHooks();
   }
 
@@ -89,7 +94,7 @@ export class GameState {
     tm.hooks = {
       currentTick: () => this.tick,
       stationAt: (tile) => sm.stationAt(tile)?.id,
-      takeCargo: (stationId, type, maxAmount, _tick) => {
+      takeCargo: (stationId, type, maxAmount, tick) => {
         const st = sm.stations.get(stationId);
         const ge = st?.goods.get(type);
         if (!st || !ge || ge.waiting === 0) return { amount: 0, enqueueTick: 0 };
@@ -97,7 +102,10 @@ export class GameState {
         ge.waiting -= amount;
         ge.timeSincePickup = 0;
         ge.hasRating = true;
-        return { amount, enqueueTick: ge.enqueueTick };
+        const enqueueTick = ge.enqueueTick;
+        // Remaining cargo ages from now (oldest batch just left)
+        ge.enqueueTick = tick;
+        return { amount, enqueueTick };
       },
       deliver: (cargoType, amount, sourceStation, destStation, loadTick, tick) => {
         const src = sm.stations.get(sourceStation);
@@ -116,6 +124,17 @@ export class GameState {
           ge.lastAge = 0;
         }
       },
+      onIncome: (income) => {
+        this.money += income;
+      },
+    };
+
+    // RVs share the same station cargo hooks
+    this.roadVehicles.hooks = {
+      currentTick: () => this.tick,
+      stationIdAt: (tile) => sm.stationAt(tile)?.id,
+      takeCargo: tm.hooks.takeCargo!,
+      deliver: tm.hooks.deliver!,
       onIncome: (income) => {
         this.money += income;
       },

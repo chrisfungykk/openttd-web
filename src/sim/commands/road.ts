@@ -1,0 +1,59 @@
+/**
+ * Road commands: build/remove road, depot, bay stop, RV buy/orders.
+ */
+
+import { registerCommand } from '../command';
+import { RoadBits, makeBayStop } from '../road';
+
+export function registerRoadCommands(): void {
+  registerCommand('build_road', (state, cmd) => {
+    const res = state.roadBuilder.build(
+      Number(cmd.payload['tile']),
+      Number(cmd.payload['bits']) as RoadBits,
+      true,
+    );
+    if (res.ok) state.money -= res.cost;
+  });
+
+  registerCommand('remove_road', (state, cmd) => {
+    const res = state.roadBuilder.remove(
+      Number(cmd.payload['tile']),
+      Number(cmd.payload['bits']) as RoadBits,
+      true,
+    );
+    if (res.ok) state.money -= res.cost;
+  });
+
+  registerCommand('build_road_depot', (state, cmd) => {
+    const res = state.roadBuilder.buildDepot(
+      Number(cmd.payload['tile']),
+      Number(cmd.payload['dir']),
+      state.nextDepotId++,
+      true,
+    );
+    if (res.ok) state.money -= res.cost;
+  });
+
+  registerCommand('build_bay_stop', (state, cmd) => {
+    const tile = Number(cmd.payload['tile']);
+    const isTruck = cmd.payload['truck'] === 1;
+    const dir = Number(cmd.payload['dir'] ?? 0);
+    // Bay stop cost: PR_BUILD_STATION_BUS/TRUCK 200 → 150
+    const st = state.stationManager.register([tile]);
+    makeBayStop(state.map, tile, st.id, isTruck, dir);
+    state.money -= state.prices.computeBase(200);
+  });
+
+  registerCommand('buy_rv', (state, cmd) => {
+    const res = state.roadVehicles.buy(Number(cmd.payload['depot']), Number(cmd.payload['engine']));
+    if (res.ok) state.money -= res.cost;
+  });
+
+  registerCommand('set_rv_stops', (state, cmd) => {
+    const stops = String(cmd.payload['stops'] ?? '')
+      .split(';')
+      .filter((s) => s.length > 0)
+      .map(Number);
+    state.roadVehicles.setStops(Number(cmd.payload['rv']), stops);
+  });
+}

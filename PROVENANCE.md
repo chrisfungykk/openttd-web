@@ -36,3 +36,5 @@ Clones live in `ref/` (gitignored). All `file:line` citations in this repo refer
 | 2026-07-20 | Cargo + payment | `src/sim/data/cargo.ts` | `src/table/cargo_const.h:58-100`, `src/economy.cpp:81-84,965-1025`, `src/timer/timer_game_tick.h:81` | Exact income formula; spec docs/spec/08-stations-cargo.md |
 | 2026-07-20 | Stations + ratings | `src/sim/station.ts` | `src/station_map.h:717-748`, `src/station_cmd.cpp:3969-4110`, `src/station_base.h:23-24`, `src/station_type.h:117`, pricebase :20-21 | Exact rating port |
 | 2026-07-20 | Finances | `src/sim/state.ts` | `src/company_cmd.cpp:617-619`, `src/economy_type.h:211-213` | Loan model |
+| 2026-07-20 | Roads | `src/sim/road.ts` | `src/road_type.h:56-68`, `src/road_map.h:620-693`, `src/road.h:240-244`, pricebase :13,17,23-24,52 | Trams/crossings deferred; spec docs/spec/09-roads.md |
+| 2026-07-20 | RV roster | `src/sim/data/road_engines.ts` | `src/table/engines.h:223-311,673-767`, pricebase :29,57 | Toyland rows P8 |

@@ -1,0 +1,35 @@
+# Spec 09 — Roads & road vehicles
+
+Upstream: ref/openttd @ 15.3. Canonical after write.
+
+## RoadBits (road_type.h:56-68)
+
+NW=1, SW=2, SE=4, NE=8. X = SW|NE (10), Y = NW|SE (5). Full = 15.
+Piece = half-tile stub from center to an edge; RV path curves through combos.
+
+## Road tile encoding (road_map.h:620-693)
+
+- Normal: MP_ROAD; m2=town id; m3 = tram bits; m5 = road bits | RoadTileType::Normal(0)<<6; m8 roadtype bits (SetRoadTypes: m4 road_rt, m8 bits 6..11 tram_rt — port: m4 = road type, m8 high bits tram type).
+- Depot: m5 = Depot(2? RoadTileType: Normal=0, Crossing=1, Depot=2)<<6 | dir; m2 = depot id.
+- Crossing: P3 deferred item — MP_ROAD Crossing type with rail axis in m5 bit 0. **P7 implements level crossings** (rail_cmd MP_ROAD case + crossing encoding).
+
+RoadTileType (road_map.h): Normal=0, Crossing=1, Depot=2 (m5 bits 7..6).
+
+## Costs
+
+PR_BUILD_ROAD=95 (pricebase.h:13) → default 71/piece-pair? RoadBuildCost = _price[PR_BUILD_ROAD] × roadtype cost mult /16? — upstream RoadBuildCost(rt) = (_price[PR_BUILD_ROAD] * GetRoadTypeInfo(rt)->cost_multiplier) >> 4; road cost mult 8, tram 16 (table/roadtypes.h — verify at implementation). PR_BUILD_DEPOT_ROAD=500→375. PR_BUILD_STATION_BUS/TRUCK=200→150. PR_CLEAR_ROAD=40→30.
+
+## Road vehicles (engines.h:673-767 + MR rows 116-203)
+
+88 RVs: id 0-6 buses, 7-87 trucks (3 generations per cargo). ROV(image, cost_factor, running_cost, sfx, max_speed, capacity, weight(0.25t units? weight in 1/4 t — upstream GetWeight()/4?), power). Note: RV weight is in units of 1/4 ton (roadveh cached weight sums raw); speed unit same km/h-ish as trains halved? — RV max_speed stored ×2 (roadveh speed unit = 0.5 km/h-ish; GetDisplaySpeed /2). Port: keep raw values, movement divides by 2.
+MR: intro/life/base_life/cargo/climates rows 116-203 (engine ids offset: RV engine id = row − 116).
+Buy cost: PR_BUILD_VEHICLE_ROAD (5000? pricebase — verify: PR_BUILD_VEHICLE_ROAD row) × cost_factor >> 8. Running: PR_RUNNING_ROADVEH (base — verify).
+
+## Movement (P7 model)
+
+Same advance-unit model as trains on the road graph: piece = half-tile edge-to-center segments; trackdir equivalent = (entry edge, exit edge) pairs within a tile. RV speed halved vs displayed (upstream cur_speed /2 semantics). Simplified-but-faithful: reuse train piece model with X/Y/corner pieces derived from road bits; one-way roads restrict trackdirs (m3 disallowed directions on normal road: GetDisallowedRoadDirections m5 bits... DRD in m5? upstream: one-way state in m5 bits 4..5 for straight X/Y roads).
+Overtaking/articulated/trams deferred within P7 to "documented deferrals" if session budget forces; core: road build + RV drives route between two bay stops.
+
+## Stops (station_map)
+
+Bay stop: StationType Truck(3)/Bus(4)... verify enum — station part of MP_STATION with gfx = direction; drive-through gfx ≥ 4. Catchment: CA_BUS 3, CA_TRUCK 3.

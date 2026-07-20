@@ -165,6 +165,15 @@ export class StationManager {
     return this.stations.get(getStationId(this.map, t));
   }
 
+  /** Register a station entity for externally-built tiles (bay stops etc.). */
+  register(tiles: number[]): Station {
+    const sid = this.nextId++;
+    const st = new Station(sid, tiles[0]!);
+    st.platformTiles = tiles;
+    this.stations.set(sid, st);
+    return st;
+  }
+
   /** Manhattan distance between station signs (payment distance). */
   distance(a: Station, b: Station): number {
     const m = this.map;

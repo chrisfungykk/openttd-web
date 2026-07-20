@@ -1,0 +1,3 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`bus network profit loop > road network is replay-deterministic 1`] = `"d544f4bd"`;

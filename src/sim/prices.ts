@@ -26,6 +26,9 @@ export const PRICE_BASE = {
   buildDepotTrain: 600, // :16
   buildTunnel: 450, // :19
   buildFoundation: 250, // :68
+  buildRoad: 95, // :13
+  clearRoadPiece: 40, // :52 PR_CLEAR_ROAD
+  buildDepotRoad: 500, // :17
 } as const;
 
 export type PriceKey = keyof typeof PRICE_BASE;

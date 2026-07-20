@@ -1,0 +1,395 @@
+/**
+ * Roads — build/remove, depots, bay stops, road vehicles.
+ *
+ * Upstream: ref/openttd @ 15.3
+ *   src/road_type.h:56-68 (RoadBits)
+ *   src/road_map.h:620-693 (tile encoding; RoadTileType Normal=0,
+ *   Crossing=1, Depot=2 in m5 bits 7..6)
+ *   src/road.h:240-244 (RoadBuildCost = price(95) × mult >> 3; road mult 8)
+ *   src/table/pricebase.h:13,17,23-24,52
+ * Spec: docs/spec/09-roads.md
+ *
+ * P7 scope: road type only (trams P8+ deferral documented), bay stops,
+ * simple RV movement between stops sharing the train advance-unit model.
+ */
+
+import { GameMap, Slope, TileType } from './map';
+import { Prices } from './prices';
+import { clearTileClearCost, makeClear, ClearGround } from './clear';
+import { ROAD_ENGINES, RoadEngineSpec, roadEngineBuyCost, PR_BUILD_VEHICLE_ROAD } from './data/road_engines';
+
+export enum RoadBits {
+  None = 0,
+  NW = 1,
+  SW = 2,
+  SE = 4,
+  NE = 8,
+  X = 10, // SW|NE
+  Y = 5, // NW|SE
+  All = 15,
+}
+
+export enum RoadTileType {
+  Normal = 0,
+  Crossing = 1,
+  Depot = 2,
+}
+
+export function isRoadTile(map: GameMap, t: number): boolean {
+  return map.getTileType(t) === TileType.Road;
+}
+
+export function getRoadTileType(map: GameMap, t: number): RoadTileType {
+  return ((map.m5[t]! >> 6) & 0x3) as RoadTileType;
+}
+
+export function getRoadBits(map: GameMap, t: number): RoadBits {
+  if (!isRoadTile(map, t) || getRoadTileType(map, t) !== RoadTileType.Normal) return RoadBits.None;
+  return (map.m5[t]! & 0xf) as RoadBits;
+}
+
+/** MakeRoadNormal — road_map.h:620-632 (road type only, no tram). */
+export function makeRoadNormal(map: GameMap, t: number, bits: RoadBits, owner = 1): void {
+  map.setTileType(t, TileType.Road);
+  map.m1[t] = owner;
+  map.m2[t] = 0;
+  map.m3[t] = 0;
+  map.m4[t] = 0;
+  map.m5[t] = bits | (RoadTileType.Normal << 6);
+  map.m6[t] = 0;
+  map.m7[t] = 0;
+  map.m8[t] = 0;
+}
+
+/** MakeRoadDepot — road_map.h:680-693. */
+export function makeRoadDepot(map: GameMap, t: number, depotId: number, dir: number, owner = 1): void {
+  map.setTileType(t, TileType.Road);
+  map.m1[t] = owner;
+  map.m2[t] = depotId;
+  map.m3[t] = 0;
+  map.m4[t] = 0;
+  map.m5[t] = (RoadTileType.Depot << 6) | dir;
+  map.m6[t] = 0;
+  map.m7[t] = 0;
+  map.m8[t] = 0;
+}
+
+export function getRoadDepotDirection(map: GameMap, t: number): number {
+  return map.m5[t]! & 0x3;
+}
+
+/** Bay road stop on MP_STATION: StationType Truck=3 / Bus=4, gfx = entrance dir. */
+export const STATION_TYPE_TRUCK = 3;
+export const STATION_TYPE_BUS = 4;
+
+export function makeBayStop(
+  map: GameMap, t: number, sid: number, isTruck: boolean, dir: number, owner = 1,
+): void {
+  map.setTileType(t, TileType.Station);
+  map.m1[t] = owner;
+  map.m2[t] = sid;
+  map.m3[t] = 0;
+  map.m4[t] = 0;
+  map.m5[t] = dir; // gfx < 4 = bay with entrance direction
+  map.m6[t] = (isTruck ? STATION_TYPE_TRUCK : STATION_TYPE_BUS) << 3;
+  map.m7[t] = 0;
+  map.m8[t] = 0;
+}
+
+export function isBayStop(map: GameMap, t: number): boolean {
+  if (map.getTileType(t) !== TileType.Station) return false;
+  const st = (map.m6[t]! >> 3) & 0xf;
+  return st === STATION_TYPE_TRUCK || st === STATION_TYPE_BUS;
+}
+
+export interface RoadResult {
+  ok: boolean;
+  cost: number;
+  error?: string | undefined;
+}
+
+export class RoadBuilder {
+  constructor(
+    private map: GameMap,
+    private prices: Prices,
+  ) {}
+
+  /** RoadBuildCost — road.h:240-244; road cost_multiplier = 8 → price(95)>>0... ×8>>3 = ×1. */
+  pieceCost(): number {
+    return Math.trunc((this.prices.computeBase(95) * 8) / 8);
+  }
+
+  /** Build road bits on a tile (adds to existing road). */
+  build(t: number, bits: RoadBits, execute: boolean): RoadResult {
+    const map = this.map;
+    const type = map.getTileType(t);
+    let cost = 0;
+
+    const { slope } = map.tileSlope(t);
+    // P7: flat or gentle inclines only (X on NE/SW incline, Y on NW/SE)
+    if (slope !== Slope.Flat) {
+      const okX = (slope === (Slope.N | Slope.E) || slope === (Slope.S | Slope.W)) && (bits === RoadBits.X);
+      const okY = (slope === (Slope.N | Slope.W) || slope === (Slope.S | Slope.E)) && (bits === RoadBits.Y);
+      if (!okX && !okY) return { ok: false, cost: 0, error: 'land sloped in wrong direction' };
+    }
+
+    if (type === TileType.Road && getRoadTileType(map, t) === RoadTileType.Normal) {
+      const existing = getRoadBits(map, t);
+      const newBits = bits & ~existing;
+      if (newBits === 0) return { ok: false, cost: 0, error: 'already built' };
+      cost += this.countBits(newBits) * this.pieceCost();
+      if (execute) map.m5[t] = (existing | bits) | (RoadTileType.Normal << 6);
+      return { ok: true, cost };
+    }
+
+    if (type === TileType.Clear || type === TileType.Trees) {
+      cost += type === TileType.Trees ? this.prices.get('clearTrees') : clearTileClearCost(map, t, this.prices);
+      cost += this.countBits(bits) * this.pieceCost();
+      if (execute) makeRoadNormal(map, t, bits);
+      return { ok: true, cost };
+    }
+
+    return { ok: false, cost: 0, error: 'tile occupied' };
+  }
+
+  remove(t: number, bits: RoadBits, execute: boolean): RoadResult {
+    const map = this.map;
+    if (!isRoadTile(map, t) || getRoadTileType(map, t) !== RoadTileType.Normal) {
+      return { ok: false, cost: 0, error: 'no road' };
+    }
+    const existing = getRoadBits(map, t);
+    const removed = bits & existing;
+    if (removed === 0) return { ok: false, cost: 0, error: 'no road piece' };
+    const cost = this.countBits(removed) * this.prices.get('clearRoadPiece');
+
+    if (execute) {
+      const left = existing & ~removed;
+      if (left === RoadBits.None) {
+        makeClear(map, t, ClearGround.Grass, 0);
+      } else {
+        map.m5[t] = left | (RoadTileType.Normal << 6);
+      }
+    }
+    return { ok: true, cost };
+  }
+
+  buildDepot(t: number, dir: number, depotId: number, execute: boolean): RoadResult {
+    const map = this.map;
+    const { slope } = map.tileSlope(t);
+    if (slope !== Slope.Flat) return { ok: false, cost: 0, error: 'flat land required' };
+    const type = map.getTileType(t);
+    let cost = 0;
+    if (type === TileType.Clear) cost += clearTileClearCost(map, t, this.prices);
+    else if (type === TileType.Trees) cost += this.prices.get('clearTrees');
+    else return { ok: false, cost: 0, error: 'tile occupied' };
+    cost += this.prices.computeBase(500); // PR_BUILD_DEPOT_ROAD
+
+    if (execute) makeRoadDepot(map, t, depotId, dir);
+    return { ok: true, cost };
+  }
+
+  private countBits(b: number): number {
+    let n = 0;
+    while (b) {
+      n += b & 1;
+      b >>= 1;
+    }
+    return n;
+  }
+}
+
+// --- Road vehicles --------------------------------------------------------
+
+export enum RvState {
+  InDepot = 0,
+  Moving = 1,
+  AtStop = 2,
+}
+
+let nextRvId = 1;
+export function resetRvIds(): void {
+  nextRvId = 1;
+}
+
+export class RoadVehicle {
+  readonly id: number;
+  spec: RoadEngineSpec;
+  state = RvState.InDepot;
+  depotTile: number;
+  /** Path of tiles (RV moves tile-center to tile-center in P7). */
+  path: number[] = [];
+  pathIdx = 0;
+  progress = 0;
+  curSpeed = 0;
+  subspeed = 0;
+  cargoAmount = 0;
+  cargoSource = 0;
+  cargoLoadTick = 0;
+  /** Stop station ids to loop. */
+  stops: number[] = [];
+  currentStop = 0;
+  loadCycle = 0;
+
+  constructor(spec: RoadEngineSpec, depotTile: number) {
+    this.id = nextRvId++;
+    this.spec = spec;
+    this.depotTile = depotTile;
+  }
+}
+
+export interface RvHooks {
+  stationIdAt?: (tile: number) => number | undefined;
+  takeCargo?: (stationId: number, type: string, maxAmount: number, tick: number) => { amount: number; enqueueTick: number };
+  deliver?: (cargoType: string, amount: number, src: number, dst: number, loadTick: number, tick: number) => number;
+  onIncome?: (income: number) => void;
+  currentTick?: () => number;
+}
+
+export class RoadVehicleManager {
+  vehicles = new Map<number, RoadVehicle>();
+  hooks: RvHooks = {};
+
+  constructor(
+    private map: GameMap,
+    private prices: Prices,
+  ) {}
+
+  buy(depotTile: number, engineId: number): { ok: boolean; cost: number; rvId?: number } {
+    if (getRoadTileType(this.map, depotTile) !== RoadTileType.Depot) return { ok: false, cost: 0 };
+    const spec = ROAD_ENGINES.find((e) => e.id === engineId);
+    if (!spec) return { ok: false, cost: 0 };
+    const cost = roadEngineBuyCost(spec, (b) => this.prices.computeBase(b === PR_BUILD_VEHICLE_ROAD ? PR_BUILD_VEHICLE_ROAD : b));
+    const rv = new RoadVehicle(spec, depotTile);
+    this.vehicles.set(rv.id, rv);
+    return { ok: true, cost, rvId: rv.id };
+  }
+
+  /** BFS route over road tiles + bay stops (P7: unweighted shortest). */
+  private route(from: number, toStation: number): number[] | null {
+    const map = this.map;
+    const prev = new Map<number, number>();
+    const queue: number[] = [from];
+    prev.set(from, -1);
+
+    const passable = (t: number): boolean =>
+      (isRoadTile(map, t) && getRoadTileType(map, t) !== RoadTileType.Crossing) || isBayStop(map, t);
+
+    while (queue.length > 0) {
+      const cur = queue.shift()!;
+      if (this.hooks.stationIdAt?.(cur) === toStation && isBayStop(map, cur)) {
+        const path: number[] = [];
+        let c = cur;
+        while (c !== -1) {
+          path.push(c);
+          c = prev.get(c)!;
+        }
+        path.reverse();
+        return path;
+      }
+      const x = map.tileX(cur);
+      const y = map.tileY(cur);
+      for (const [dx, dy] of [[-1, 0], [1, 0], [0, -1], [0, 1]] as const) {
+        const nx = x + dx;
+        const ny = y + dy;
+        if (!map.isValidXY(nx, ny)) continue;
+        const nt = map.tileXY(nx, ny);
+        if (prev.has(nt)) continue;
+        if (!passable(nt)) continue;
+        prev.set(nt, cur);
+        queue.push(nt);
+      }
+    }
+    return null;
+  }
+
+  setStops(rvId: number, stops: number[]): boolean {
+    const rv = this.vehicles.get(rvId);
+    if (!rv || stops.length === 0) return false;
+    rv.stops = stops;
+    rv.currentStop = 0;
+    if (rv.state === RvState.InDepot) {
+      const path = this.route(rv.depotTile, stops[0]!);
+      if (!path) return false;
+      rv.path = path;
+      rv.pathIdx = 0;
+      rv.state = RvState.Moving;
+    }
+    return true;
+  }
+
+  private static readonly LOAD_CYCLE = 40;
+
+  tick(): void {
+    const tick = this.hooks.currentTick?.() ?? 0;
+    for (const rv of this.vehicles.values()) {
+      if (rv.state === RvState.Moving) {
+        this.move(rv);
+      } else if (rv.state === RvState.AtStop) {
+        rv.loadCycle++;
+        if (rv.loadCycle < RoadVehicleManager.LOAD_CYCLE) continue;
+        rv.loadCycle = 0;
+        this.loadUnload(rv, tick);
+      }
+    }
+  }
+
+  private move(rv: RoadVehicle): void {
+    // DoUpdateSpeed-style: accel 256 subspeed units/tick (RV original model
+    // roadveh_cmd.cpp:744: accel 256, overtaking 512)
+    const spd = rv.subspeed + 256;
+    rv.subspeed = spd & 0xff;
+    const maxSpeed = rv.spec.maxSpeed;
+    rv.curSpeed = Math.min(rv.curSpeed + (spd >> 8), maxSpeed);
+
+    // Advance: RV speed unit is half train unit → advance = speed*3/4 /2
+    let advance = Math.trunc((rv.curSpeed * 3) / 8) + rv.progress;
+    const TILE_COST = 192 * 16;
+
+    while (advance >= TILE_COST) {
+      advance -= TILE_COST;
+      rv.pathIdx++;
+      if (rv.pathIdx >= rv.path.length - 1) {
+        rv.state = RvState.AtStop;
+        rv.curSpeed = 0;
+        rv.progress = 0;
+        rv.loadCycle = 0;
+        return;
+      }
+    }
+    rv.progress = advance;
+  }
+
+  private loadUnload(rv: RoadVehicle, tick: number): void {
+    const stopStation = rv.stops[rv.currentStop]!;
+
+    // Unload + pay
+    if (rv.cargoAmount > 0 && rv.cargoSource !== stopStation) {
+      const income = this.hooks.deliver?.(rv.spec.cargo, rv.cargoAmount, rv.cargoSource, stopStation, rv.cargoLoadTick, tick) ?? 0;
+      this.hooks.onIncome?.(income);
+      rv.cargoAmount = 0;
+      return;
+    }
+
+    // Load
+    if (rv.cargoAmount < rv.spec.capacity) {
+      const res = this.hooks.takeCargo?.(stopStation, rv.spec.cargo, rv.spec.capacity - rv.cargoAmount, tick);
+      if (res && res.amount > 0) {
+        if (rv.cargoAmount === 0) rv.cargoLoadTick = res.enqueueTick;
+        rv.cargoAmount += res.amount;
+        rv.cargoSource = stopStation;
+        return;
+      }
+    }
+
+    // Depart to next stop
+    rv.currentStop = (rv.currentStop + 1) % rv.stops.length;
+    const from = rv.path[rv.path.length - 1]!;
+    const path = this.route(from, rv.stops[rv.currentStop]!);
+    if (path) {
+      rv.path = path;
+      rv.pathIdx = 0;
+      rv.progress = 0;
+      rv.state = RvState.Moving;
+    }
+  }
+}

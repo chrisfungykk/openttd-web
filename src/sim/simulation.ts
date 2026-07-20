@@ -15,6 +15,7 @@ import { registerRailCommands } from './commands/rail';
 import { registerTrainCommands } from './commands/train';
 import { registerSignalCommands } from './commands/signal';
 import { registerStationCommands } from './commands/station';
+import { registerRoadCommands } from './commands/road';
 import { TgpGenerator, DEFAULT_TGP, TgpSettings } from './tgp';
 
 let commandsRegistered = false;
@@ -30,6 +31,7 @@ export class Simulation {
       registerTrainCommands();
       registerSignalCommands();
       registerStationCommands();
+      registerRoadCommands();
       commandsRegistered = true;
     }
     this.state = new GameState(seed, opts);
@@ -58,6 +60,7 @@ export class Simulation {
     });
 
     s.trainManager.tick();
+    s.roadVehicles.tick();
     s.stationManager.tick(s.tick);
 
     // P6 cargo generation stub (replaced by houses P8 / industries P9):
@@ -87,6 +90,14 @@ export class Simulation {
     h.u32(s.rng.interactiveRandom.state[0]).u32(s.rng.interactiveRandom.state[1]);
     h.u32(s.money >>> 0);
     h.u32(s.loan >>> 0);
+    for (const rv of s.roadVehicles.vehicles.values()) {
+      h.u32(rv.id);
+      h.u32(rv.state);
+      h.u32(rv.pathIdx);
+      h.u32(rv.progress);
+      h.u32(rv.curSpeed);
+      h.u32(rv.cargoAmount);
+    }
     for (const st of s.stationManager.stations.values()) {
       h.u32(st.id);
       h.u32(st.signTile);

@@ -9,6 +9,7 @@ import { TerrainRenderer } from '../render/terrain';
 import { TreeRenderer } from '../render/trees';
 import { RailRenderer } from '../render/rail';
 import { TrainRenderer } from '../render/trains';
+import { RoadRenderer } from '../render/road';
 import { OrbitIsoCamera } from '../render/camera';
 import { TilePicker } from '../render/picking';
 
@@ -54,6 +55,9 @@ scene.add(railRenderer.group);
 
 const trainRenderer = new TrainRenderer(map, sim.state.trainManager);
 scene.add(trainRenderer.group);
+
+const roadRenderer = new RoadRenderer(map, sim.state.roadVehicles);
+scene.add(roadRenderer.group);
 
 // Demo line: press 5 to build depots+track and run a train (first flat row found)
 let demoDepots: { d1: number; d2: number } | null = null;
@@ -183,6 +187,7 @@ function frame(now: number): void {
     }
     treeRenderer.rebuild();
     railRenderer.rebuild();
+    roadRenderer.rebuild();
   }
 
   // Periodic tree refresh (growth/spread)
@@ -194,6 +199,7 @@ function frame(now: number): void {
 
   cam.tick(dt / 1000);
   trainRenderer.update();
+  roadRenderer.update();
   renderer.render(scene, cam.camera);
 
   if (status) {

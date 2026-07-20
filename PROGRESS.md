@@ -1,8 +1,26 @@
 # Progress
 
-Current phase: **P6 — Stations, cargo, money** (complete — FIRST PROFIT LOOP)
+Current phase: **P7 — Roads & road vehicles** (core complete)
 
 ## Phase log
+
+### P7 — Roads & road vehicles (2026-07-20)
+
+- `src/sim/road.ts`: RoadBits model (road_type.h:56-68), exact tile encodings (MakeRoadNormal/MakeRoadDepot, road_map.h:620-693), build/remove with per-piece RoadBuildCost (price(95)×8>>3), road depots (500→375), bay stops on MP_STATION (Truck=3/Bus=4 in m6), slope rules for inclined X/Y roads
+- `src/sim/data/road_engines.ts`: temperate/arctic/tropic RV roster (buses + 11 cargo truck families ×3 generations) with exact ROV+MR properties; buy cost via PR_BUILD_VEHICLE_ROAD(14000)
+- Road vehicles: depot buy, BFS routing over road network + bay stops, RV movement (half-speed advance units, 256-accel original model), 40-tick load/unload cycles sharing station cargo hooks with trains, stop loops
+- Commands: build_road / remove_road / build_road_depot / build_bay_stop / buy_rv / set_rv_stops; RV state hashed
+- `src/render/road.ts`: instanced road pieces per RoadBits, depots, stops, moving RVs
+- Tests: 115 passing (5 new: piece-cost fixture, incremental bits + revert, depot cost, bus profit loop end-to-end with money strictly increasing, road network replay determinism + pinned hash)
+
+**Gate checklist**
+- [x] City bus network functions: bus loops two stops, hauls passengers, earns money
+- [x] Costs exact (piece/depot/stop fixtures)
+- [x] Replay-deterministic + pinned snapshot
+
+**Deferred (documented)**: trams (road_type infra ready; tram bits m3 unused until P8+), drive-through stops, overtaking, articulated RVs, one-way roads, level crossings (encoding specced; needs rail-road tile interaction pass), curve-following RV movement (tile-center model in P7; smooth pieces with P12 polish).
+
+### P6 — Stations, cargo, money (2026-07-20)
 
 ### P6 — Stations, cargo, money (2026-07-20)
 
