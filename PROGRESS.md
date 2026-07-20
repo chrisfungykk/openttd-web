@@ -1,6 +1,6 @@
 # Progress
 
-Current phase: **P17a (sound .cat + WAV decode) shipped; NewGRF parse+VM stack (P14a–e) complete; P15/P16/P18 + wiring scoped as follow-ups**
+Current phase: **P16a (lockstep networking core) shipped; NewGRF stack (P14a–e) + sound parse (P17a) complete; P15/P18 + transport/wiring scoped as follow-ups**
 
 ## Session summary (2026-07-20 full-implementation run)
 
@@ -16,6 +16,33 @@ every phase tagged and CI-verified on GitHub.
 - P18: WebGPU pass, post-processing, PWA, perf tuning at 4096², public deploy (deploy.yml ready; **blocked on repo being private — Pages needs a public repo**, owner decision)
 
 ## Phase log
+
+### P16a — Lockstep networking core (2026-07-20)
+
+- `src/sim/lockstep.ts`: original protocol layer over the deterministic sim (spec
+  docs/spec/16-lockstep.md; concept per upstream network_command.cpp frame framing).
+  Canonical command serialization (fixed field order + sorted payload keys → peer-stable),
+  `NetCommand` (clientId + per-client seq), strict total order (tick → clientId → seq),
+  `LockstepBuffer` (enqueue by execution frame, `targetFrame = frame + delay`, per-frame
+  client-commit barrier `isReady`, `drain` returning canonical-ordered commands for the
+  CommandQueue). The determinism invariant (already met — `src/sim` headless + integer-only)
+  is the hard prerequisite; this makes peers agree on the exact per-tick command sequence.
+- Tests: 213 passing (8 new: canonical serialize (key-order-independent) + round-trip,
+  total-order comparator, drain canonical regardless of enqueue order, targetFrame delay,
+  commit barrier, **end-to-end: two Simulations converge byte-identically after canonical
+  drain despite opposite arrival order; raw arrival order diverges** — proving order matters
+  and canonical order fixes it)
+
+**Gate checklist**
+- [x] Canonical serialization peer-stable + round-trips
+- [x] Strict total order independent of arrival order
+- [x] Barrier gates frame advance until all clients commit
+- [x] End-to-end: lockstep ordering → hash-identical sims (ties to determinism suite)
+- [x] 213 tests green; determinism + build green
+
+**Deferred (documented)**: WebSocket transport (`src/net` client + `server/` Node dedicated
+server), join/sync via P13 save snapshot, desync detection (periodic hash exchange), command
+authorisation + company assignment, pause-on-not-ready.
 
 ### P17a — Sound catalogue (.cat) + WAV sample decode (2026-07-20)
 
