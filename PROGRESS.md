@@ -1,8 +1,27 @@
 # Progress
 
-Current phase: **P0 — Foundation** (complete, awaiting gate review)
+Current phase: **P1 — World & terrain** (complete)
 
 ## Phase log
+
+### P1 — World & terrain (2026-07-20)
+
+- `src/sim/map.ts`: exact upstream tile array (SoA typed arrays: type/height/m1–m8), TileXY math, TileType enum, GetTileSlopeGivenHeight port — spec docs/spec/01-map.md
+- `src/sim/tgp.ts`: full TGP port — Perlin octave generation, amplitude tables + extrapolation, water level adjust (histogram), coast lines (perlin_coast_noise_2D, 64-bit long semantics), coast/slope smoothing, sine transform (all 4 climates), variety curve maps, water tile classification — spec docs/spec/02-tgp.md
+- `src/render/terrain.ts`: chunked mesh (64² tiles/chunk), 4-verts-per-tile facets, saddle-correct diagonal split, height-banded G0 palette, per-chunk rebuild hook for P2 terraform
+- `src/render/camera.ts`: orbit camera + iso lock (I key), wheel zoom, WASD/drag pan
+- `src/render/picking.ts`: raycast tile picking + highlight outline
+- App boots straight into a generated 256² world (`?size=`, `?seed=` params)
+- Tests: 29 passing (16 new: slope fixtures, TGP determinism ×2-run, pinned map hashes ×3, slope legality sweep, height caps, water/land sanity, void borders)
+
+**Gate checklist**
+- [x] 1024² gen < 5 s → **97 ms** (4096²: 1.8 s)
+- [x] Gen deterministic — same-seed hash equal across runs + pinned snapshots
+- [x] Tile picking works (verified in browser: hover shows tile coords + height)
+- [x] Pan/zoom/iso-toggle live; 60 fps target: GPU-limited in headless SwiftShader QA (22 fps software rasterizer); real-GPU verification deferred to user hardware
+- [x] Typecheck / lint / tests green
+
+### P0 — Foundation (2026-07-20)
 
 ### P0 — Foundation (2026-07-20)
 

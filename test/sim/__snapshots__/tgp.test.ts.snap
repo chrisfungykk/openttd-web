@@ -1,0 +1,7 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`TgpGenerator > pinned hash snapshot (cross-run drift detector) 1`] = `"24925756"`;
+
+exports[`TgpGenerator > pinned hash snapshot (cross-run drift detector) 2`] = `"7bb52870"`;
+
+exports[`TgpGenerator > pinned hash snapshot (cross-run drift detector) 3`] = `"340c185f"`;

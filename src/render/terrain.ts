@@ -1,0 +1,159 @@
+/**
+ * Chunked terrain mesh built from tile-corner heights.
+ *
+ * World mapping: tile (x, y) → world (x, height * HEIGHT_STEP, y).
+ * 1 tile = 1 world unit; HEIGHT_STEP relates upstream TILE_HEIGHT (8 units
+ * per level vs 16 per tile) → 0.5 world units per height level.
+ *
+ * Each chunk is CHUNK_SIZE² tiles as an indexed non-shared-vertex grid
+ * (4 verts per tile) so slopes render with crisp OpenTTD-style facets and
+ * per-tile coloring stays possible. Chunks rebuild independently on change.
+ */
+
+import * as THREE from 'three';
+import { GameMap, TileType } from '../sim/map';
+
+export const HEIGHT_STEP = 0.5;
+export const CHUNK_SIZE = 64;
+
+/** Per-climate palette v1 (G0 pass) — height-banded grass, sand, rock, snow. */
+function tileColor(map: GameMap, t: number, minH: number): [number, number, number] {
+  const type = map.getTileType(t);
+  if (type === TileType.Water) {
+    return [0.13, 0.3, 0.42];
+  }
+  if (type === TileType.Void) {
+    return [0.05, 0.06, 0.07];
+  }
+  // Height-banded land colors
+  if (minH === 0) return [0.76, 0.7, 0.5]; // beach sand
+  if (minH < 4) return [0.24, 0.42, 0.2]; // lowland grass
+  if (minH < 8) return [0.3, 0.44, 0.22]; // upland
+  if (minH < 12) return [0.42, 0.4, 0.32]; // rocky
+  return [0.88, 0.9, 0.92]; // snow
+}
+
+export class TerrainRenderer {
+  readonly group = new THREE.Group();
+  private readonly map: GameMap;
+  private readonly chunks = new Map<number, THREE.Mesh>();
+  private readonly material: THREE.MeshStandardMaterial;
+
+  constructor(map: GameMap) {
+    this.map = map;
+    this.material = new THREE.MeshStandardMaterial({
+      vertexColors: true,
+      roughness: 0.95,
+      metalness: 0.0,
+      flatShading: true,
+    });
+    this.buildAll();
+  }
+
+  private cornerHeight(x: number, y: number): number {
+    const cx = Math.min(x, this.map.sizeX - 1);
+    const cy = Math.min(y, this.map.sizeY - 1);
+    return this.map.height[this.map.tileXY(cx, cy)]!;
+  }
+
+  buildAll(): void {
+    const chunksX = Math.ceil(this.map.sizeX / CHUNK_SIZE);
+    const chunksY = Math.ceil(this.map.sizeY / CHUNK_SIZE);
+    for (let cy = 0; cy < chunksY; cy++) {
+      for (let cx = 0; cx < chunksX; cx++) {
+        this.buildChunk(cx, cy);
+      }
+    }
+  }
+
+  rebuildChunkAt(tileX: number, tileY: number): void {
+    this.buildChunk(Math.floor(tileX / CHUNK_SIZE), Math.floor(tileY / CHUNK_SIZE));
+  }
+
+  private buildChunk(cx: number, cy: number): void {
+    const key = cy * 4096 + cx;
+    const old = this.chunks.get(key);
+    if (old) {
+      this.group.remove(old);
+      old.geometry.dispose();
+    }
+
+    const x0 = cx * CHUNK_SIZE;
+    const y0 = cy * CHUNK_SIZE;
+    const w = Math.min(CHUNK_SIZE, this.map.sizeX - x0);
+    const h = Math.min(CHUNK_SIZE, this.map.sizeY - y0);
+
+    const positions = new Float32Array(w * h * 4 * 3);
+    const colors = new Float32Array(w * h * 4 * 3);
+    const indices = new Uint32Array(w * h * 6);
+
+    let vi = 0;
+    let ii = 0;
+    for (let ty = 0; ty < h; ty++) {
+      for (let tx = 0; tx < w; tx++) {
+        const gx = x0 + tx;
+        const gy = y0 + ty;
+        const t = this.map.tileXY(gx, gy);
+
+        // Corners: N=(x,y) W=(x+1,y) E=(x,y+1) S=(x+1,y+1)
+        const hN = this.cornerHeight(gx, gy);
+        const hW = this.cornerHeight(gx + 1, gy);
+        const hE = this.cornerHeight(gx, gy + 1);
+        const hS = this.cornerHeight(gx + 1, gy + 1);
+        const minH = Math.min(hN, hW, hE, hS);
+
+        // Water renders as a flat plane at sea level
+        const isWater = this.map.getTileType(t) === TileType.Water;
+        const yN = isWater ? 0 : hN * HEIGHT_STEP;
+        const yW = isWater ? 0 : hW * HEIGHT_STEP;
+        const yE = isWater ? 0 : hE * HEIGHT_STEP;
+        const yS = isWater ? 0 : hS * HEIGHT_STEP;
+
+        const base = vi / 3;
+        // vertex order: N, W, E, S → world (gx, y, gy), (gx+1, y, gy), (gx, y, gy+1), (gx+1, y, gy+1)
+        positions[vi] = gx; positions[vi + 1] = yN; positions[vi + 2] = gy;
+        positions[vi + 3] = gx + 1; positions[vi + 4] = yW; positions[vi + 5] = gy;
+        positions[vi + 6] = gx; positions[vi + 7] = yE; positions[vi + 8] = gy + 1;
+        positions[vi + 9] = gx + 1; positions[vi + 10] = yS; positions[vi + 11] = gy + 1;
+
+        const [r, g, b] = tileColor(this.map, t, minH);
+        for (let c = 0; c < 4; c++) {
+          colors[vi + c * 3] = r;
+          colors[vi + c * 3 + 1] = g;
+          colors[vi + c * 3 + 2] = b;
+        }
+        vi += 12;
+
+        // Split quad along the diagonal that keeps saddle tiles correct:
+        // upstream halftile split N-S (N,W,S / N,S,E in our corner naming)
+        if (Math.abs(hN - hS) <= Math.abs(hW - hE)) {
+          indices[ii++] = base; indices[ii++] = base + 2; indices[ii++] = base + 3;
+          indices[ii++] = base; indices[ii++] = base + 3; indices[ii++] = base + 1;
+        } else {
+          indices[ii++] = base; indices[ii++] = base + 2; indices[ii++] = base + 1;
+          indices[ii++] = base + 1; indices[ii++] = base + 2; indices[ii++] = base + 3;
+        }
+      }
+    }
+
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+    geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+    geo.setIndex(new THREE.BufferAttribute(indices, 1));
+    geo.computeVertexNormals();
+
+    const mesh = new THREE.Mesh(geo, this.material);
+    mesh.frustumCulled = true;
+    this.chunks.set(key, mesh);
+    this.group.add(mesh);
+  }
+
+  dispose(): void {
+    for (const mesh of this.chunks.values()) {
+      this.group.remove(mesh);
+      mesh.geometry.dispose();
+    }
+    this.chunks.clear();
+    this.material.dispose();
+  }
+}
