@@ -8,6 +8,7 @@ import { Simulation, DAY_TICKS, MILLISECONDS_PER_TICK } from '../sim';
 import { TerrainRenderer } from '../render/terrain';
 import { TreeRenderer } from '../render/trees';
 import { RailRenderer } from '../render/rail';
+import { TrainRenderer } from '../render/trains';
 import { OrbitIsoCamera } from '../render/camera';
 import { TilePicker } from '../render/picking';
 
@@ -21,6 +22,8 @@ const mapSize = Number(params.get('size') ?? 256);
 const seed = Number(params.get('seed') ?? 0x1234567) >>> 0;
 
 const sim = new Simulation(seed, { mapSizeX: mapSize, mapSizeY: mapSize });
+// Debug/QA access
+(window as unknown as Record<string, unknown>)['sim'] = sim;
 {
   const t0 = performance.now();
   sim.generateWorld();
@@ -48,6 +51,41 @@ let lastTreeRefreshDay = 0;
 
 const railRenderer = new RailRenderer(map);
 scene.add(railRenderer.group);
+
+const trainRenderer = new TrainRenderer(map, sim.state.trainManager);
+scene.add(trainRenderer.group);
+
+// Demo line: press 5 to build depots+track and run a train (first flat row found)
+let demoDepots: { d1: number; d2: number } | null = null;
+window.addEventListener('keydown', (e) => {
+  if (e.key !== '5') return;
+  if (!demoDepots) {
+    // find a flat 14-tile row
+    outer: for (let y = 2; y < mapSize - 2; y++) {
+      for (let x = 2; x < mapSize - 16; x++) {
+        let ok = true;
+        for (let i = -1; i <= 14; i++) {
+          const t = map.tileXY(x + i, y);
+          const { slope, minH } = map.tileSlope(t);
+          if (slope !== 0 || minH === 0 || map.getTileType(t) > 4) { ok = false; break; }
+        }
+        if (!ok) continue;
+        const d1 = map.tileXY(x, y);
+        const d2 = map.tileXY(x + 13, y);
+        sim.commands.submit({ tick: sim.state.tick, type: 'build_rail_depot', payload: { tile: d1, railtype: 0, dir: 2 } });
+        sim.commands.submit({ tick: sim.state.tick, type: 'build_rail_depot', payload: { tile: d2, railtype: 0, dir: 0 } });
+        for (let i = 1; i <= 12; i++) {
+          sim.commands.submit({ tick: sim.state.tick, type: 'build_rail', payload: { tile: map.tileXY(x + i, y), railtype: 0, track: 0 } });
+        }
+        sim.commands.submit({ tick: sim.state.tick + 1, type: 'buy_vehicle', payload: { depot: d1, engine: 9 } });
+        sim.commands.submit({ tick: sim.state.tick + 2, type: 'start_train', payload: { train: 1, dest: d2 } });
+        demoDepots = { d1, d2 };
+        pendingRebuilds.push({ x: x + 6, y });
+        break outer;
+      }
+    }
+  }
+});
 
 scene.add(new THREE.AmbientLight(0xdfeaff, 0.55));
 const sun = new THREE.DirectionalLight(0xfff4e0, 1.6);
@@ -155,6 +193,7 @@ function frame(now: number): void {
   }
 
   cam.tick(dt / 1000);
+  trainRenderer.update();
   renderer.render(scene, cam.camera);
 
   if (status) {

@@ -61,4 +61,19 @@ export class Prices {
   get(key: PriceKey): number {
     return this.computed.get(key)!;
   }
+
+  /**
+   * Compute a price from a raw base value (for bases not in PRICE_BASE,
+   * e.g. vehicle purchase/running bases). Same pipeline as recompute().
+   * @param category 'construction' (difficulty ×6/8/9) or 'running'
+   *   (vehicle_costs ×6/8/9 — same default table).
+   */
+  computeBase(base: number, _category: 'construction' | 'running' = 'construction'): number {
+    const mod = [6, 8, 9][this.constructionCost]!;
+    let price = base * mod;
+    price = price * this.inflationPrices;
+    price = Math.floor(price / (1 << 19));
+    if (price === 0) price = Math.min(Math.max(base, -1), 1);
+    return price;
+  }
 }

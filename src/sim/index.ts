@@ -29,3 +29,10 @@ export {
   TunnelBridgeBuilder, BRIDGE_SPECS, calcBridgeLenCostFactor,
   isBridgeHead, isTunnelHead, getTunnelBridgeDirection, getBridgeType, hasBridgeAbove,
 } from './tunnelbridge';
+export { Train, TrainManager, TrainState, resetTrainIds } from './train';
+export { RAIL_ENGINES, RailVehType, EngineClass, engineBuyCost, engineRunningCost } from './data/rail_engines';
+export { RailPathfinder } from './pathfind';
+export {
+  computeConsistCache, getAcceleration, updateTrainSpeed, curveSpeedLimit,
+  AccelModel, AccelStatus,
+} from './train_physics';

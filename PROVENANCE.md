@@ -27,3 +27,8 @@ Clones live in `ref/` (gitignored). All `file:line` citations in this repo refer
 | 2026-07-20 | Tile loop | `src/sim/tileloop.ts` | `src/landscape.cpp:89-90,798-836` | Galois LFSR, exact feedback table |
 | 2026-07-20 | Rail | `src/sim/rail.ts` | `src/track_type.h`, `src/rail_map.h`, `src/rail.h:428-470`, `src/table/railtypes.h`, `src/rail_cmd.cpp:258-1035` | Tracks/foundations/depots/costs; spec docs/spec/05-rail.md |
 | 2026-07-20 | Tunnels & bridges | `src/sim/tunnelbridge.ts` | `src/tunnelbridge_cmd.cpp:94-800`, `src/table/bridge_land.h:785+`, `src/tunnel_map.h:73-85`, `src/bridge_map.h:128-174` | Rail transport; road variants P7 |
+| 2026-07-20 | Rail vehicle roster | `src/sim/data/rail_engines.ts` | `src/table/engines.h:102-224,413-538`, `src/table/pricebase.h:26-27,53-55`, `src/engine.cpp:317-350`, `src/economy.cpp:949-963` | All 116 default rail vehicles |
+| 2026-07-20 | Train physics | `src/sim/train_physics.ts` | `src/ground_vehicle.cpp:18-183`, `src/ground_vehicle.hpp:365-389`, `src/train.h:255-330`, `src/train_cmd.cpp:307-370,430-438,3019-3029`, `src/vehicle_type.h:19` | Both accel models, curve limits; spec docs/spec/06-trains.md |
+| 2026-07-20 | Trackdirs | `src/sim/trackdir.ts` | `src/track_type.h:66-86`, `src/table/track_data.h` (verbatim), `src/vehicle_base.h:28-29,400-415` | |
+| 2026-07-20 | Pathfinder (P4 core) | `src/sim/pathfind.ts` | `src/pathfinder/pathfinder_type.h:16-19`, YAPF cost model basis | Signal costs P5 |
+| 2026-07-20 | Trains | `src/sim/train.ts` | `src/train_cmd.cpp` (movement model), `src/vehicle_base.h` | Orders v0; breakdowns deferred P6 |

@@ -1,8 +1,30 @@
 # Progress
 
-Current phase: **P3 — Rail construction** (complete)
+Current phase: **P4 — Trains** (core complete)
 
 ## Phase log
+
+### P4 — Trains (2026-07-20)
+
+- `src/sim/data/rail_engines.ts`: all 116 default rail vehicles ported exactly (engines.h RVI+MT/MM/MW merged rows — cost/speed/power/weight/running cost/capacity/railtype/class/intro/life/cargo/climates), buy-cost formula (GetPrice >>8 pipeline) with oracle fixtures
+- `src/sim/train_physics.ts`: exact realistic acceleration port (ground_vehicle.cpp:100-183 — axle/rolling/air/slope resistances, force curves, maglev branch), consist caches (PowerChanged/CargoChanged), original accel model, DoUpdateSpeed with subspeed accumulator, curve speed limit (train_cmd.cpp:307-370 incl. S-curve exemption + adjacency cap)
+- `src/sim/trackdir.ts`: Trackdir model + verbatim track_data.h tables (exitdir maps, reaches-trackdirs, uphill trackdirs per slope)
+- `src/sim/pathfind.ts`: A* over (tile,trackdir) with YAPF base costs (100/71), optional 90°-ban, depot destinations
+- `src/sim/train.ts`: TrainManager — buy/sell in depot (MultiHead two-part spawning), consists, movement along piece paths with exact advance-unit arithmetic (192×16 axial / 256×8 corner), depot exit/arrive, reversing, orders v0 (goto-depot), path validation
+- Commands: buy_vehicle / sell_train / start_train; train state in sim hash
+- `src/render/trains.ts`: instanced engines/wagons positioned on track pieces, live per-frame update
+- Demo: key 5 builds a two-depot line + running train (verified in browser: train advances, 80 km/h-ish readout)
+- Tests: 93 passing (26 new: cache/accel/brake/slope/maglev oracle fixtures incl. hand-computed exact accel values, DoUpdateSpeed semantics, curve-limit fixtures, buy-cost oracles, depot-to-depot drive, corner routing, no-path handling, straight-path YAPF cost)
+
+**Gate checklist**
+- [x] 100-train soak (10 lines × 10 trains, 2 game years): all arrived, zero stuck, replay-deterministic (hash-identical 2 runs) — `test/perf/train-soak.ts`
+- [x] Accel fixtures match spec formulas exactly (hand-derived oracle values)
+- [x] Both acceleration models implemented + tested
+- [x] Browser QA: train drives, renders, speed readout live
+
+**Deferred (documented)**: breakdowns/servicing + reliability aging (needs P6 date/economy model — flag exists), full station orders (P6), signals (P5), YAPF signal/reserve costs (P5), crash-on-collision beyond stop (P5 with signals), curve-limit railtype advantage active (uses rail default 0 until railtype prop wired in P5).
+
+### P3 — Rail construction (2026-07-20)
 
 ### P3 — Rail construction (2026-07-20)
 
