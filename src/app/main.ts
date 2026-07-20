@@ -11,6 +11,7 @@ import { RailRenderer } from '../render/rail';
 import { TrainRenderer } from '../render/trains';
 import { RoadRenderer } from '../render/road';
 import { HouseRenderer } from '../render/houses';
+import { Toolbar } from '../ui/toolbar';
 import { OrbitIsoCamera } from '../render/camera';
 import { TilePicker } from '../render/picking';
 
@@ -70,6 +71,8 @@ scene.add(houseRenderer.group);
   houseRenderer.rebuild();
   roadRenderer.rebuild();
 }
+
+const toolbar = new Toolbar(container, sim);
 
 // Demo line: press 5 to build depots+track and run a train (first flat row found)
 let demoDepots: { d1: number; d2: number } | null = null;
@@ -209,6 +212,7 @@ function frame(now: number): void {
     treeRenderer.rebuild();
     houseRenderer.rebuild();
     roadRenderer.rebuild();
+    toolbar.refresh();
   }
 
   cam.tick(dt / 1000);

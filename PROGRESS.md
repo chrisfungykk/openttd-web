@@ -1,8 +1,25 @@
 # Progress
 
-Current phase: **P11 — Fleet management & cargodist** (core complete)
+Current phase: **P12 — UI overlay** (core complete)
 
 ## Phase log
+
+### P12 — UI overlay + windows (2026-07-20)
+
+- `src/ui/windows.ts`: HTML/CSS window system — draggable, stacking z-order, close buttons, refresh-in-place (upstream window model, modern skin)
+- `src/ui/toolbar.ts`: main toolbar (Finances/Trains/Industries/Towns/Stations/Map) + six windows: finances (money/loan/date + working borrow/repay buttons submitting commands), train list (state/speed/cargo live), industry list (production rates), town list (population/houses), station list (waiting cargo + rating %), canvas minimap (tile-type + height coloring, pixelated)
+- Per-game-day refresh of open windows
+- Browser QA: toolbar renders, windows open/drag/stack, minimap shows world with towns/industries/water (screenshot verified)
+
+**Gate checklist**
+- [x] Window system functional (open/close/drag/stack/refresh)
+- [x] Key game windows live with real sim data
+- [x] Minimap with type colors
+- [x] 144 tests green
+
+**Deferred (documented)**: full upstream window checklist (news/history, league, story book, signs, extra viewports, settings tree, hotkey editor, transparency), localization framework (English inline), G2 graphics pass (lighting/shadow upgrades — G0 palette active).
+
+### P11 — Fleet management & cargodist (2026-07-20)
 
 ### P11 — Fleet management & cargodist (2026-07-20)
 
