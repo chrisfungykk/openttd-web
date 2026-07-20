@@ -1,6 +1,6 @@
 # Progress
 
-Current phase: **P18b (renderer backend detect/select + perf config) shipped; remaining = full WebGPU node-material path + post-processing, live GRF-load wiring, deploy (deferred until owner flips repo public)**
+Current phase: **P14h (NewGRF live wiring — GRF overrides affect gameplay) shipped. All headlessly-verifiable planned phases complete. Remaining = GPU/asset/browser-gated items (full WebGPU node materials, post-processing, on-device QA) + deploy (deferred until owner flips repo public)**
 
 ## Session summary (2026-07-20 full-implementation run)
 
@@ -16,6 +16,27 @@ every phase tagged and CI-verified on GitHub.
 - P18: WebGPU pass, post-processing, PWA, perf tuning at 4096², public deploy (deploy.yml ready; **blocked on repo being private — Pages needs a public repo**, owner decision)
 
 ## Phase log
+
+### P14h — NewGRF live wiring (GRF overrides affect gameplay) (2026-07-21)
+
+- `src/sim/train.ts`: `TrainManager.roster` (default `RAIL_ENGINES`) — `buyVehicle` now reads the
+  active roster instead of the module const (behaviour unchanged by default). `src/sim/newgrf_apply.ts`:
+  `applyGrfToState(state, grfBuf)` parses a GRF and, unless it disabled itself, swaps the sim's train
+  roster to one with the Action 0 overrides applied (`applyTrainOverrides`). Ties the whole P14a-f
+  NewGRF stack into running gameplay.
+- Tests: 263 passing (3 new: GRF override reaches `trainManager.roster`; **buying an engine end-to-end
+  uses the overridden spec** (built depot → load GRF → buy engine 0 → part.spec.maxSpeed = override);
+  a self-disabled GRF leaves the roster untouched)
+
+**Gate checklist**
+- [x] Loaded GRF changes the roster the sim buys from
+- [x] A bought engine uses the GRF-overridden spec (end-to-end)
+- [x] Disabled GRF is a no-op; default roster unchanged (existing fixtures green)
+- [x] 263 tests green; determinism + build green
+
+**Deferred (documented)**: non-train feature overrides into their subsystems, sprite/VarAction2
+graphics selection onto vehicles/houses (needs sprite-group resolution wired to render), GRF-aware
+save/load (record loaded GRF), GRF-selection UI.
 
 ### P18b — Renderer backend detection + selection + perf config (2026-07-21)
 

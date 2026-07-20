@@ -143,6 +143,8 @@ export class TrainManager {
   /** Signals need re-evaluation (set by track/signal/train changes). */
   signalsDirty = true;
   hooks: TrainHooks = {};
+  /** Active engine roster — swapped by NewGRF Action 0 overrides (P14h). */
+  roster: readonly RailEngineSpec[] = RAIL_ENGINES;
 
   constructor(
     private map: GameMap,
@@ -172,7 +174,7 @@ export class TrainManager {
     if (getRailTileType(this.map, depotTile) !== RailTileType.Depot) {
       return { ok: false, cost: 0 };
     }
-    const spec = RAIL_ENGINES[engineId];
+    const spec = this.roster[engineId];
     if (!spec) return { ok: false, cost: 0 };
 
     const cost = engineBuyCost(spec, (base) =>

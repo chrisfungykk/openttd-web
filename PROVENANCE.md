@@ -61,3 +61,4 @@ Clones live in `ref/` (gitignored). All `file:line` citations in this repo refer
 | 2026-07-21 | PWA | `public/manifest.webmanifest`, `public/sw.js`, `public/icon.svg`, `src/app/pwa.ts` | Web App Manifest + Service Worker APIs | P18a: installable + offline app shell |
 | 2026-07-21 | Sprite render + palette | `src/render/palette.ts`, `src/render/sprite.ts`, `src/render/sprite_billboard.ts` | `src/table/palettes.h:13-108` (DOS palette) | P14g: 8bpp→RGBA via palette + three.js billboards |
 | 2026-07-21 | Renderer backend + perf | `src/render/backend.ts` | three.js WebGL/WebGPU capabilities | P18b: backend detect/select + perf-tuned renderer |
+| 2026-07-21 | NewGRF live wiring | `src/sim/newgrf_apply.ts`, `src/sim/train.ts` (roster) | ties P14a-f into the running sim | P14h: GRF Action 0 overrides applied to the live engine roster |
