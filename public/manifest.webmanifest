@@ -1,0 +1,14 @@
+{
+  "name": "OpenTTD Web",
+  "short_name": "OpenTTD",
+  "description": "A faithful from-scratch TypeScript reimplementation of OpenTTD for the web.",
+  "start_url": ".",
+  "scope": ".",
+  "display": "standalone",
+  "orientation": "landscape",
+  "background_color": "#101418",
+  "theme_color": "#101418",
+  "icons": [
+    { "src": "icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }
+  ]
+}

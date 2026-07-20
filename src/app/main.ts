@@ -14,6 +14,9 @@ import { HouseRenderer } from '../render/houses';
 import { Toolbar } from '../ui/toolbar';
 import { OrbitIsoCamera } from '../render/camera';
 import { TilePicker } from '../render/picking';
+import { registerServiceWorker } from './pwa';
+
+registerServiceWorker();
 
 const container = document.getElementById('app');
 if (!container) throw new Error('missing #app container');

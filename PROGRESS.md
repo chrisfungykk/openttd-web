@@ -1,6 +1,6 @@
 # Progress
 
-Current phase: **P17d (WebAudio playback) shipped; P17 complete (sound parse+playback, cheats, console, disasters); remaining = render/browser wiring — NewGRF sprite billboards, P18 WebGPU/PWA/perf, deploy (deferred)**
+Current phase: **P18a (PWA — installable + offline) shipped; P17 complete; remaining = render wiring (NewGRF sprite billboards), P18 WebGPU renderer path + perf, deploy (deferred until owner flips repo public)**
 
 ## Session summary (2026-07-20 full-implementation run)
 
@@ -16,6 +16,28 @@ every phase tagged and CI-verified on GitHub.
 - P18: WebGPU pass, post-processing, PWA, perf tuning at 4096², public deploy (deploy.yml ready; **blocked on repo being private — Pages needs a public repo**, owner decision)
 
 ## Phase log
+
+### P18a — PWA (installable + offline) (2026-07-21)
+
+- `public/manifest.webmanifest` (standalone, landscape, SVG icon, relative start_url/scope for
+  subpath deploy), `public/icon.svg` (app icon), `public/sw.js` (runtime cache-first service
+  worker: same-origin GET cache-first + network-fill, navigation offline fallback to the cached
+  shell, versioned cache), `src/app/pwa.ts` (`registerServiceWorker` — SW path resolved against
+  `document.baseURI` so it works under a subpath). Manifest + icon linked in `index.html`;
+  registration called from `main.ts`.
+- Tests: 251 passing (2 new: manifest installability fields valid; SW declares a versioned cache +
+  install/activate/fetch handlers — via Vite `?raw` imports, no node types). Build verified to emit
+  `dist/{manifest.webmanifest, sw.js, icon.svg}`.
+
+**Gate checklist**
+- [x] Valid installable manifest + icon
+- [x] Offline service worker (cache-first + navigation fallback)
+- [x] Registered from the app; subpath-safe paths
+- [x] 251 tests green; build emits PWA assets to dist
+- [ ] Real-device install/offline QA — deferred (browser)
+
+**Deferred (documented)**: precache manifest for the hashed build assets (currently runtime-cached
+on first visit), update-available prompt, push/periodic-sync, real-device QA.
 
 ### P17d — WebAudio sound playback (2026-07-21)
 

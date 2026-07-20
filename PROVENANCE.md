@@ -58,3 +58,4 @@ Clones live in `ref/` (gitignored). All `file:line` citations in this repo refer
 | 2026-07-21 | Cheats + console | `src/sim/cheats.ts`, `src/sim/commands/cheats.ts`, `src/sim/console.ts` | `src/cheat_type.h:26-37`, `src/cheat_gui.cpp:52`, `src/misc_cmd.cpp:220-223` | P17b: cheat flags + money cheat command + console; spec docs/spec/20-cheats-console.md |
 | 2026-07-21 | Disasters | `src/sim/disasters.ts` | `src/disaster_vehicle.cpp:883-954` | P17c: deterministic scheduler + year-gated types + subsidence; spec docs/spec/21-disasters.md |
 | 2026-07-21 | WebAudio playback | `src/audio/pcm.ts`, `src/audio/player.ts` | consumes P17a SoundEntry; WebAudio API | P17d: PCM→float + SoundPlayer |
+| 2026-07-21 | PWA | `public/manifest.webmanifest`, `public/sw.js`, `public/icon.svg`, `src/app/pwa.ts` | Web App Manifest + Service Worker APIs | P18a: installable + offline app shell |
