@@ -1,6 +1,6 @@
 # Progress
 
-Current phase: **P15a (AI framework + reference AI) shipped; NewGRF stack (P14a–f) + sound (P17a) + lockstep (P16a) + AI core complete; P15b quickjs sandbox, P16 transport, P17 rest, P18 render next**
+Current phase: **P15b (quickjs AI sandbox) shipped; NewGRF (P14a–f) + sound (P17a) + lockstep (P16a) + AI framework+sandbox (P15) complete; P16 transport, P17 rest, P18 render next**
 
 ## Session summary (2026-07-20 full-implementation run)
 
@@ -16,6 +16,31 @@ every phase tagged and CI-verified on GitHub.
 - P18: WebGPU pass, post-processing, PWA, perf tuning at 4096², public deploy (deploy.yml ready; **blocked on repo being private — Pages needs a public repo**, owner decision)
 
 ## Phase log
+
+### P15b — quickjs-wasm AI script sandbox (2026-07-21)
+
+- `src/ai/sandbox.ts`: `ScriptSandbox` over `quickjs-emscripten` (added dep). Runs an
+  untrusted JS AI script in an isolated QuickJS context; the deterministic `ScriptApi` is
+  exposed as host functions (`__tick/__money/__tileXY/__stationIds/__roadVehicleIds/
+  __rvHasStops/__doCommand`) wrapped into a JS `api` global. The script defines `tick()`,
+  called synchronously each game tick — deterministic (no Date/Math.random exposed), so
+  script AIs are replay/lockstep-safe like native ones. Handle lifecycle managed (all host
+  handles freed before runtime teardown, incl. error paths). **Kept out of the app entry
+  graph** — quickjs is loaded on demand, so `vite build` stays free of the wasm asset
+  (verified: bundle unchanged). Spec: docs/spec/18-ai-scripting.md.
+- Tests: 230 passing (3 new: rejects a script without `tick()`, a script reads state +
+  issues a command, a **JS bus-route AI builds a route and earns a profit** — same outcome
+  as the native controller)
+
+**Gate checklist**
+- [x] JS script runs in an isolated VM against the host API
+- [x] Script AI builds a working, profitable route via commands
+- [x] Malformed script rejected; no handle leaks
+- [x] `vite build` unaffected (quickjs out of entry graph)
+- [x] 230 tests green; determinism + build green
+
+**Deferred (documented)**: opcode-budget suspend/resume, full GameScript (goals/story/
+league) API, browser lazy-load wiring + AI-selection UI, per-company authorisation.
 
 ### P15a — AI / GameScript framework + reference AI (2026-07-21)
 
