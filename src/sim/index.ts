@@ -19,3 +19,13 @@ export { Terraformer } from './terraform';
 export { ClearGround, getClearGround, getClearDensity, makeClear, clearTileClearCost } from './clear';
 export { TreeManager, TreeGrowth, TreeGround, getTreeCount, getTreeGrowth, getTreeType } from './trees';
 export { TileLoop, TILE_UPDATE_FREQUENCY } from './tileloop';
+export {
+  Track, TrackBits, RailType, RailTileType, Foundation, RailBuilder,
+  getTrackBits, getRailType, getRailTileType, isPlainRail, isRailTile,
+  getDepotDirection, railBuildCost, railClearCost, railConvertCost,
+  getRailFoundation, tracksOverlap,
+} from './rail';
+export {
+  TunnelBridgeBuilder, BRIDGE_SPECS, calcBridgeLenCostFactor,
+  isBridgeHead, isTunnelHead, getTunnelBridgeDirection, getBridgeType, hasBridgeAbove,
+} from './tunnelbridge';

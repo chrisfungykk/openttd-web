@@ -11,6 +11,8 @@ import { Prices } from './prices';
 import { Terraformer } from './terraform';
 import { TreeManager } from './trees';
 import { TileLoop } from './tileloop';
+import { RailBuilder } from './rail';
+import { TunnelBridgeBuilder } from './tunnelbridge';
 import type { LandscapeType } from './tgp';
 
 export interface GameStateOptions {
@@ -34,9 +36,14 @@ export class GameState {
   readonly terraformer: Terraformer;
   readonly trees: TreeManager;
   readonly tileLoop: TileLoop;
+  readonly rail: RailBuilder;
+  readonly tunnelBridge: TunnelBridgeBuilder;
 
   /** Company money (single company until P6 finances). */
   money = 100000;
+
+  /** Depot ID allocator (upstream Depot pool). */
+  nextDepotId = 1;
 
   constructor(seed: number, opts: GameStateOptions = {}) {
     this.seed = seed >>> 0;
@@ -46,5 +53,7 @@ export class GameState {
     this.terraformer = new Terraformer(this.map, this.prices);
     this.trees = new TreeManager(this.map, this.rng.random, this.landscape);
     this.tileLoop = new TileLoop(this.map);
+    this.rail = new RailBuilder(this.map, this.prices);
+    this.tunnelBridge = new TunnelBridgeBuilder(this.map, this.prices, this.terraformer);
   }
 }

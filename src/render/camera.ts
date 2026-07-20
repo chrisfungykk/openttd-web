@@ -20,7 +20,7 @@ export class OrbitIsoCamera {
   polar = ISO_POLAR;
   isoLocked = true;
 
-  private minDistance = 4;
+  private minDistance = 10;
   private maxDistance = 3000;
   private keys = new Set<string>();
   private dragging: 'rotate' | 'pan' | null = null;

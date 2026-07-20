@@ -25,3 +25,5 @@ Clones live in `ref/` (gitignored). All `file:line` citations in this repo refer
 | 2026-07-20 | Clear land | `src/sim/clear.ts` | `src/clear_map.h`, `src/clear_cmd.cpp:26-51` | Ground encoding + clear costs |
 | 2026-07-20 | Trees | `src/sim/trees.ts` | `src/tree_cmd.cpp`, `src/tree_map.h` | Worldgen/plant/growth/spread; snow/desert grounds deferred P8; spec docs/spec/04-trees-tileloop.md |
 | 2026-07-20 | Tile loop | `src/sim/tileloop.ts` | `src/landscape.cpp:89-90,798-836` | Galois LFSR, exact feedback table |
+| 2026-07-20 | Rail | `src/sim/rail.ts` | `src/track_type.h`, `src/rail_map.h`, `src/rail.h:428-470`, `src/table/railtypes.h`, `src/rail_cmd.cpp:258-1035` | Tracks/foundations/depots/costs; spec docs/spec/05-rail.md |
+| 2026-07-20 | Tunnels & bridges | `src/sim/tunnelbridge.ts` | `src/tunnelbridge_cmd.cpp:94-800`, `src/table/bridge_land.h:785+`, `src/tunnel_map.h:73-85`, `src/bridge_map.h:128-174` | Rail transport; road variants P7 |

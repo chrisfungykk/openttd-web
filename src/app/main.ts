@@ -7,6 +7,7 @@ import * as THREE from 'three';
 import { Simulation, DAY_TICKS, MILLISECONDS_PER_TICK } from '../sim';
 import { TerrainRenderer } from '../render/terrain';
 import { TreeRenderer } from '../render/trees';
+import { RailRenderer } from '../render/rail';
 import { OrbitIsoCamera } from '../render/camera';
 import { TilePicker } from '../render/picking';
 
@@ -45,6 +46,9 @@ scene.add(treeRenderer.group);
 // Trees change from growth/spread — refresh instances once per game day
 let lastTreeRefreshDay = 0;
 
+const railRenderer = new RailRenderer(map);
+scene.add(railRenderer.group);
+
 scene.add(new THREE.AmbientLight(0xdfeaff, 0.55));
 const sun = new THREE.DirectionalLight(0xfff4e0, 1.6);
 sun.position.set(1, 1.6, 0.7).multiplyScalar(mapSize);
@@ -52,6 +56,9 @@ scene.add(sun);
 
 const cam = new OrbitIsoCamera(window.innerWidth / window.innerHeight, renderer.domElement);
 cam.centerOn(mapSize / 2, mapSize / 2, mapSize * 0.55);
+// Aim at terrain surface, not sea level, so close zoom stays above ground
+cam.target.y = map.tileHeight(map.tileXY(mapSize >> 1, mapSize >> 1)) * 0.5;
+cam.update();
 
 const picker = new TilePicker(map);
 scene.add(picker.highlight);
@@ -79,6 +86,14 @@ import('../sim/map').then(({ Slope }) => {
       sim.commands.submit({ tick: sim.state.tick, type: 'plant_tree', payload: { tile } });
     } else if (k === 'x') {
       sim.commands.submit({ tick: sim.state.tick, type: 'clear_land', payload: { tile } });
+    } else if (k === '1') {
+      sim.commands.submit({ tick: sim.state.tick, type: 'build_rail', payload: { tile, railtype: 0, track: 0 } });
+    } else if (k === '2') {
+      sim.commands.submit({ tick: sim.state.tick, type: 'build_rail', payload: { tile, railtype: 0, track: 1 } });
+    } else if (k === '3') {
+      sim.commands.submit({ tick: sim.state.tick, type: 'build_rail_depot', payload: { tile, railtype: 0, dir: 2 } });
+    } else if (k === '4') {
+      sim.commands.submit({ tick: sim.state.tick, type: 'remove_rail', payload: { tile, track: 0 } });
     } else {
       return;
     }
@@ -129,6 +144,7 @@ function frame(now: number): void {
       }
     }
     treeRenderer.rebuild();
+    railRenderer.rebuild();
   }
 
   // Periodic tree refresh (growth/spread)

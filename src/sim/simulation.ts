@@ -11,6 +11,7 @@ import { GameState, GameStateOptions } from './state';
 import { TileType } from './map';
 import { clearTileLoop } from './tileloop';
 import { registerLandscapeCommands } from './commands/landscape';
+import { registerRailCommands } from './commands/rail';
 import { TgpGenerator, DEFAULT_TGP, TgpSettings } from './tgp';
 
 let commandsRegistered = false;
@@ -22,6 +23,7 @@ export class Simulation {
   constructor(seed: number, opts: GameStateOptions = {}) {
     if (!commandsRegistered) {
       registerLandscapeCommands();
+      registerRailCommands();
       commandsRegistered = true;
     }
     this.state = new GameState(seed, opts);

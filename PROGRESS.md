@@ -1,8 +1,24 @@
 # Progress
 
-Current phase: **P2 — Landscape tools** (complete)
+Current phase: **P3 — Rail construction** (complete)
 
 ## Phase log
+
+### P3 — Rail construction (2026-07-20)
+
+- `src/sim/rail.ts`: Track/TrackBits model, exact foundation tables (`_valid_tracks_without_foundation` + leveled variants, rail_cmd.cpp:258-300), GetRailFoundation incl. steep/halftile/inclined, CheckRailSlope with foundation-delta costs, CmdBuildSingleRail / CmdRemoveSingleRail / CmdBuildTrainDepot ports, 4 railtypes with exact cost multipliers (8/12/16/24 >>3), compatibility + conversion cost formulas
+- `src/sim/tunnelbridge.ts`: CmdBuildTunnel (superlinear length cost, complement-slope excavation, exact dig loop), CmdBuildBridge (12-type spec table from bridge_land.h, CalcBridgeLenCostFactor, head slope checks, clearance/height validation, bridge-above marker bits), tile encodings exact
+- Commands: build_rail / remove_rail / build_rail_depot / build_tunnel / build_bridge
+- `src/render/rail.ts`: instanced track pieces per railtype (correct edge-midpoint geometry per upstream orientation), depots, portals, bridge decks (G0)
+- Interactive: 1=rail X, 2=rail Y, 3=depot, 4=remove (verified in browser: tracks+depot render, money deducted, trees cleared under rail)
+- Tests: 67 passing (20 new: cost oracles incl. RailBuildCost/ClearCost/ConvertCost, foundation table fixtures, TracksOverlap semantics, build/remove/depot round-trips, CalcBridgeLenCostFactor sequence, bridge-over-valley + tunnel-through-ridge integration)
+
+**Deferred (documented)**: level crossings (P7 roads), signal interaction (P5), drag-build UI + ghost preview (P12 UI parity; single-tile interactive tools now), catenary visuals (G1), company terraform/clear limits (P6), 90°-turn setting (P4 YAPF).
+
+**Gate checklist**
+- [x] Rail/depot/tunnel/bridge buildable with exact upstream cost formulas (oracle fixtures)
+- [x] Foundation rules exact (table fixtures vs rail_cmd.cpp)
+- [x] Browser QA: build works interactively, renders, charges money
 
 ### P2 — Landscape tools (2026-07-20)
 

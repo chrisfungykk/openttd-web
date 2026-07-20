@@ -20,6 +20,12 @@ export const PRICE_BASE = {
   clearTrees: 20, // :37
   clearWater: 10000, // :45
   buildTrees: 20, // :31
+  buildRail: 100, // :12
+  clearRail: -70, // :38
+  buildBridge: 275, // :15
+  buildDepotTrain: 600, // :16
+  buildTunnel: 450, // :19
+  buildFoundation: 250, // :68
 } as const;
 
 export type PriceKey = keyof typeof PRICE_BASE;
@@ -44,9 +50,9 @@ export class Prices {
       let price = base * mod;
       price = price * this.inflationPrices;
       // shift = price_base_multiplier(0) - 16 - 3 = -19 → price >>= 19.
-      // Exceeds f64 bit-op range? price ≤ 10000*9*2^16*inflation — use
-      // division+trunc which matches >> for positive values.
-      price = Math.trunc(price / (1 << 19));
+      // C++ >> on int64 is arithmetic (floors); result exceeds 32-bit range
+      // so emulate with floor division (exact for |price| < 2^53).
+      price = Math.floor(price / (1 << 19));
       if (price === 0) price = Math.min(Math.max(base, -1), 1);
       this.computed.set(key, price);
     }
