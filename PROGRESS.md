@@ -1,6 +1,6 @@
 # Progress
 
-Current phase: **P17b (cheats + console) shipped; NewGRF (P14a–f) + sound (P17a) + AI (P15) + multiplayer (P16) + cheats/console complete; P17 disasters/audio, P18 render, NewGRF wiring next**
+Current phase: **P17c (disasters) shipped; NewGRF (P14a–f) + sound-parse (P17a) + AI (P15) + multiplayer (P16) + cheats/console/disasters complete; P17 audio playback, P18 render, NewGRF wiring next**
 
 ## Session summary (2026-07-20 full-implementation run)
 
@@ -16,6 +16,29 @@ every phase tagged and CI-verified on GitHub.
 - P18: WebGPU pass, post-processing, PWA, perf tuning at 4096², public deploy (deploy.yml ready; **blocked on repo being private — Pages needs a public repo**, owner decision)
 
 ## Phase log
+
+### P17c — Disasters (2026-07-21)
+
+- `src/sim/disasters.ts`: deterministic disaster scheduler + year-gated type selection
+  (disaster_vehicle.cpp:883-954). `DISASTER_TYPES` (8, with year windows), `availableDisasters`,
+  `DisasterManager` (own Randomizer seeded from the game seed; `rollDelay = (Random()&0x1FF)+730`;
+  `dailyLoop` decrements, rerolls + fires a year-appropriate type via RandomRange), `pickSubsidence`
+  (coal-mine index + diagonal draws). **Opt-in** (owns a dedicated RNG, not run in Simulation.tick)
+  so it can't perturb the shared game RNG / existing fixtures. Spec: docs/spec/21-disasters.md.
+- Tests: 246 passing (7 new: year gating (empty/only-zeppeliner/1980 set), delay range + per-seed
+  determinism, countdown + fire-on-expiry, disabled/no-type no-fire, fired-type always in the
+  year's available set + replay-deterministic sequence, subsidence pick deterministic + empty→null)
+
+**Gate checklist**
+- [x] Delay roll matches (Random&0x1FF)+730; fire cadence correct
+- [x] Year gating + selection stays within available set
+- [x] Same-seed managers produce identical fire sequences
+- [x] Opt-in — existing determinism fixtures untouched
+- [x] 246 tests green; determinism + build green
+
+**Deferred (documented)**: per-disaster moving-vehicle FSMs (zeppelin/UFO/planes/subs), the
+30-tile subsidence crater clear, live wiring behind the `disasters` setting with a dedicated
+RNG stream + save state, news messages.
 
 ### P17b — Cheats + game console (2026-07-21)
 
