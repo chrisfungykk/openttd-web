@@ -1,6 +1,6 @@
 # Progress
 
-Current phase: **P14b (NewGRF Action 0 train property VM) shipped; P14c–P18 scoped as follow-ups**
+Current phase: **P14c (NewGRF VarAction2 VM) shipped; P14d–P18 scoped as follow-ups**
 
 ## Session summary (2026-07-20 full-implementation run)
 
@@ -8,14 +8,44 @@ Phases P0–P13 fully implemented with gates green; P14 sub-phase (a) shipped
 (GRF container v1/v2 parsing + Action 08/00/inventory). All 152 tests green,
 every phase tagged and CI-verified on GitHub.
 
-**Remaining work (P14c–P18), scoped and unblocked:**
-- P14c–d: sprite loading + billboard retro mode, VarAction2 VM, non-train Action 0 feature tables, new-engine creation
+**Remaining work (P14d–P18), scoped and unblocked:**
+- P14d: real sprite decode (RLE/tile) + billboard retro render, Action 1/2/3 sprite-group linkage + real variable bindings, non-train Action 0 feature tables, new-engine creation
 - P15: quickjs-wasm script sandbox + AI/GS API surface
 - P16: Node dedicated server (src/sim is already headless + hash-verified deterministic — the hard prerequisite is done), WebSocket lockstep
 - P17: OpenSFX .cat parser + WebAudio, OpenMSX soundfont MIDI, disasters, cheats, console
 - P18: WebGPU pass, post-processing, PWA, perf tuning at 4096², public deploy (deploy.yml ready; **blocked on repo being private — Pages needs a public repo**, owner decision)
 
 ## Phase log
+
+### P14c — NewGRF VarAction2 VM (2026-07-20)
+
+- `src/sim/newgrf_var2.ts`: exact port of the deterministic sprite group evaluation
+  engine (`EvalAdjustT` + `DeterministicSpriteGroup::Resolve`,
+  newgrf_spritegroup.cpp:137-246). Full 23-operator table (ADD/SUB/SMIN/SMAX/UMIN/
+  UMAX/SDIV/SMOD/UDIV/UMOD/MUL/AND/OR/XOR/STO/RST/STOP/ROR/SCMP/UCMP/SHL/SHR/SAR),
+  operand pipeline (shift → and-mask → DSGA_TYPE div/mod with signed add), per-width
+  (byte/word/dword) signed/unsigned truncation via `>>>0`/`Math.imul`/sign-extend,
+  0x110 temp registers (STO) + persistent store (STOP), variable indirection 0x7B
+  and subroutine 0x7E, range→group selection (inclusive, default fallback) and
+  `calculatedResult` callback (`value & 0x7FFF`). Variable reads via a caller
+  `VariableProvider`; range payloads generic — pure deterministic, testable in
+  isolation. Spec: docs/spec/12-varaction2.md (canonical).
+- Tests: 179 passing (17 new: operand pipeline shift/and/div/mod, every operator
+  class with hand-computed signed/unsigned/wrap values (e.g. -10/3→-3, ROR 1→0x80000000,
+  33&0x1F shift mask), range selection + default, calculated callback, error group,
+  STO register write, 0x7B indirection routing lastValue, 0x7E subroutine, multi-adjust chain)
+
+**Gate checklist**
+- [x] Every operator matches upstream expression (oracle fixtures, signed+unsigned)
+- [x] Operand pipeline + width truncation exact (byte/word/dword)
+- [x] Temp/persistent registers + variable indirection + subroutine
+- [x] Range selection + calculated-result callback
+- [x] 179 tests green; determinism + build green
+
+**Deferred (documented)**: real per-feature `GetVariable` bindings, Action 1/2/3
+sprite-group tree linkage + RealSpriteGroup, RandomizedSpriteGroup (Action 2 variant),
+per-range `calculated_result` flag (group-level flag modelled), callback dispatch —
+all wiring on top of this exact VM.
 
 ### P14b — NewGRF Action 0 train property VM (2026-07-20)
 
