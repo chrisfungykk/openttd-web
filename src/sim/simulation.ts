@@ -75,6 +75,8 @@ export class Simulation {
       s.prices.recompute();
       s.industryManager.monthlyUpdate();
       s.townManager.currentYear = s.economy.year;
+      // Cargodist recalc: monthly deterministic join (upstream async interval)
+      s.linkGraph.recalc();
     }
 
     s.trainManager.tick();

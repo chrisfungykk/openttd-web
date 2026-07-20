@@ -1,8 +1,24 @@
 # Progress
 
-Current phase: **P10 — Ships & aircraft** (core complete)
+Current phase: **P11 — Fleet management & cargodist** (core complete)
 
 ## Phase log
+
+### P11 — Fleet management & cargodist (2026-07-20)
+
+- `src/sim/linkgraph.ts`: per-cargo link graphs built from live vehicle deliveries (edges recorded in the shared deliver hook), monthly deterministic recalculation (upstream async solver → deterministic join at recalc interval), asymmetric + symmetric demand modes, multi-hop reachability with capacity-proportional flow shares (‰), pickDestination distribution; FleetManager shared-order groups with propagating stop updates
+- Payment inflation wired: deliveries now pay `initial_payment × inflation_payment >> 16` (economy.cpp:798)
+- Tests: 144 passing (7 new: share computation exact (250/750‰), destination distribution exact, symmetric averaging, multi-hop flows, live-play link recording integration, shared groups, snapshot refresh)
+
+**Gate checklist**
+- [x] Cargodist distributes per demand mode (asymmetric + symmetric fixtures)
+- [x] Links form from actual deliveries in play
+- [x] Deterministic (synchronous monthly recalc)
+- [x] 144 tests green
+
+**Deferred (documented)**: exact MCF cost tuning (simplified capacity-proportional allocation preserves feasible-flow semantics), timetables + auto-separation, conditional orders, autoreplace/renew, per-destination cargo packets at stations (flows plan destinations; station-side packet tracking with P13 save model), graphs windows (P12 UI).
+
+### P10 — Ships & aircraft (2026-07-20)
 
 ### P10 — Ships & aircraft (2026-07-20)
 

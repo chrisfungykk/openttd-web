@@ -20,6 +20,7 @@ import { RoadBuilder, RoadVehicleManager } from './road';
 import { TownManager } from './town';
 import { Economy, IndustryManager } from './industry';
 import { WaterAirManager } from './watervehicles';
+import { LinkGraph, FleetManager } from './linkgraph';
 import { CARGO_SPECS, CARGO_AGING_TICKS, transportedGoodsIncome } from './data/cargo';
 import type { LandscapeType } from './tgp';
 
@@ -55,6 +56,8 @@ export class GameState {
   readonly industryManager: IndustryManager;
   readonly economy = new Economy();
   readonly waterAir: WaterAirManager;
+  readonly linkGraph: LinkGraph;
+  readonly fleet = new FleetManager();
 
   /**
    * Finances (company_cmd.cpp:617-619): start money = loan = INITIAL_LOAN
@@ -92,6 +95,7 @@ export class GameState {
     this.townManager = new TownManager(this.map, this.rng.random, this.prices, this.stationManager);
     this.industryManager = new IndustryManager(this.map, this.rng.random, this.stationManager);
     this.waterAir = new WaterAirManager(this.map, this.prices, this.stationManager);
+    this.linkGraph = new LinkGraph(this.stationManager);
     this.wireTrainHooks();
   }
 
@@ -122,9 +126,13 @@ export class GameState {
         const dst = sm.stations.get(destStation);
         const spec = CARGO_SPECS[cargoType];
         if (!src || !dst || !spec) return 0;
+        // Record the link for cargodist
+        this.linkGraph.recordLink(cargoType, sourceStation, destStation, amount);
         const dist = sm.distance(src, dst);
         const transit = Math.trunc((tick - loadTick) / CARGO_AGING_TICKS);
-        return transportedGoodsIncome(amount, dist, transit, spec);
+        // Payment inflation applies (economy.cpp:798)
+        const payment = Math.floor((spec.initialPayment * this.economy.inflationPayment) / 65536);
+        return transportedGoodsIncome(amount, dist, transit, spec, payment);
       },
       visited: (stationId, speed) => {
         const st = sm.stations.get(stationId);
