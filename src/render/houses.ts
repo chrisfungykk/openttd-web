@@ -2,7 +2,7 @@
  * House rendering — instanced boxes sized/colored by house type (G0).
  */
 
-import * as THREE from 'three';
+import * as THREE from 'three/webgpu';
 import { GameMap } from '../sim/map';
 import { isHouseTile, getHouseType } from '../sim/town';
 import { isIndustryTile } from '../sim/industry';
@@ -26,9 +26,9 @@ export class HouseRenderer {
     indGeo.translate(0, 0.25, 0);
 
     // R1.3: pools start at 1024 and grow with the town/industry footprint.
-    this.small = new InstancePool(smallGeo, new THREE.MeshStandardMaterial({ color: 0xb08968, roughness: 0.8 }), this.group, 1024);
-    this.tall = new InstancePool(tallGeo, new THREE.MeshStandardMaterial({ color: 0x8899aa, roughness: 0.6 }), this.group, 1024);
-    this.industry = new InstancePool(indGeo, new THREE.MeshStandardMaterial({ color: 0x776644, roughness: 0.7, metalness: 0.2 }), this.group, 512);
+    this.small = new InstancePool(smallGeo, new THREE.MeshStandardNodeMaterial({ color: 0xb08968, roughness: 0.8 }), this.group, 1024);
+    this.tall = new InstancePool(tallGeo, new THREE.MeshStandardNodeMaterial({ color: 0x8899aa, roughness: 0.6 }), this.group, 1024);
+    this.industry = new InstancePool(indGeo, new THREE.MeshStandardNodeMaterial({ color: 0x776644, roughness: 0.7, metalness: 0.2 }), this.group, 512);
     this.rebuild();
   }
 

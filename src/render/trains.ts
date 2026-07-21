@@ -3,7 +3,7 @@
  * train's piece path (G0; models arrive G1).
  */
 
-import * as THREE from 'three';
+import * as THREE from 'three/webgpu';
 import { GameMap } from '../sim/map';
 import { TrainManager, TrainState } from '../sim/train';
 import { pieceAdvanceCost, trackdirToTrack } from '../sim/trackdir';
@@ -37,8 +37,8 @@ export class TrainRenderer {
     wagonGeo.translate(0, 0.11, 0);
 
     // R1.3: start at 256 parts, grow with the fleet.
-    this.engines = new InstancePool(engineGeo, new THREE.MeshStandardMaterial({ color: 0x27408b, roughness: 0.5, metalness: 0.3 }), this.group, 256);
-    this.wagons = new InstancePool(wagonGeo, new THREE.MeshStandardMaterial({ color: 0x8b5a2b, roughness: 0.7 }), this.group, 256);
+    this.engines = new InstancePool(engineGeo, new THREE.MeshStandardNodeMaterial({ color: 0x27408b, roughness: 0.5, metalness: 0.3 }), this.group, 256);
+    this.wagons = new InstancePool(wagonGeo, new THREE.MeshStandardNodeMaterial({ color: 0x8b5a2b, roughness: 0.7 }), this.group, 256);
   }
 
   /** Position along a piece at fraction f (0..1), respecting trackdir orientation. */

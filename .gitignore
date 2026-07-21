@@ -21,3 +21,6 @@ npm-debug.log*
 .env
 .env.local
 .gstack/
+
+# Smoke-test screenshot artifact (tools/smoke.mjs)
+tools/smoke.png

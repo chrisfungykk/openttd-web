@@ -1,6 +1,13 @@
 # Progress
 
-Current phase: **Camera/perf/towns run (v0.20.x→v0.21.x, 4 STOP-gated phases). C1 (camera: bounded zoom + free-orbit/90° snap rotation + 512² disabled) + R1 (perf/memory: rail+road GPU-leak fix, buildVersion-gated rebuilds replacing the per-day full-map scans, InstancePool buffer right-sizing, picking throttle, accumulator clamp, HOUSE_BY_ID, terrain Uint16, Perf HUD) shipped 2026-07-21 — 395 tests green, zero determinism-snapshot churn. 512 sim soak: 0.017 ms/tick (sim was never the bottleneck; render causes fixed); real-GPU fps flip owner-gated so 512 stays disabled. T1 (towns vanilla completeness) + T2+D1 (New Towns opt-in fan-design layer — tiers + cargo-service growth, zero RNG + roadmap v2 + README refresh + version 0.21.1) shipped 2026-07-21. **Camera/perf/towns run COMPLETE (all 4 phases C1/R1/T1/T2 gated + pushed + tagged): 409 tests green, zero determinism-snapshot churn.** Remaining backlog consolidated in docs/ROADMAP.md v2 (owner-gated: real-GPU 512²/WebGPU, real .grf/MIDI assets, Pages deploy; + unblocked sim/UI depth). Prior: Missing-mechanics + UI run — 382 tests, all green. U1 landing + in-game UI redesign (transit-console theme, OpenTTD layout, on-device verified). Mechanics run shipped 13 phases: P9d level crossings, P8b trams (infrastructure), P7c canals + locks, P17e news system, P4e road-vehicle breakdowns, P10b town local authority (rating + actions), P13c save RV/ship/aircraft (real bug fix), P6c transfer/feeder orders, P11f autorenew-on-age, P4d train crashes/collisions, P13b save-state completeness, P12c rating live-wiring, P11e timetables + auto-separation. Entire named-mechanics + breadth backlog now cleared; remaining deferrals are asset/GPU/deploy-gated or documented sub-refinements. Shipped 12+ phases: timetables (P11e), autoreplace (P11d), GRF save/load (P14i), sprite resolver (P14j), WebGPU verify+fix (P18c), desync detection (P16c), industry processing chains (P9b), breakdown engine + train wiring (P4b/P4c), performance rating + value (P12b), order flags (P6b), subsidies (P9c), conditional orders (P11c). Only non-GPU blockers = real .grf/MIDI assets + deploy (owner). Remaining mechanics backlog: timetables + auto-separation, autoreplace/autorenew, P12c rating live-wiring (needs quarterly economy ledger), breakdowns for RVs/ships/aircraft, transfer/feeder orders, save-state for opt-in subsystems (breakdowns/subsidies/disasters), + breadth (trams, canals/locks, vehicle crashes, town-authority actions, news, level crossings). GPU/asset/deploy items unchanged (three/webgpu migration, 4096² perf, live sprite billboards, MIDI, Pages deploy).**
+Current phase: **Graphics re-port run (plan `i-have-a-graphical-encapsulated-meteor.md`, G-P1…G-P5).
+G-P1 (WebGPU/TSL pipeline migration) shipped 2026-07-21 — three r178→r185, `WebGPURenderer`
+(WebGL2 fallback via `forceWebGL`), all `MeshStandardMaterial`→`MeshStandardNodeMaterial`,
+camera-following directional-sun shadow maps, gradient equirect sky, `RenderPipeline` bloom post-fx
+(toggle `O`, default off). 409 tests green, zero determinism churn (render-only). On-device (headless
+Chrome/SwiftShader CDP smoke, `tools/smoke.mjs`): landing + game boot, 3D scene + sky render, bloom
+compiles on the WebGL2 backend, zero JS errors. Real-GPU WebGPU/shadow/bloom fps owner-gated (SwiftShader
+~2 fps). Prior: Camera/perf/towns run (v0.20.x→v0.21.x, 4 STOP-gated phases). C1 (camera: bounded zoom + free-orbit/90° snap rotation + 512² disabled) + R1 (perf/memory: rail+road GPU-leak fix, buildVersion-gated rebuilds replacing the per-day full-map scans, InstancePool buffer right-sizing, picking throttle, accumulator clamp, HOUSE_BY_ID, terrain Uint16, Perf HUD) shipped 2026-07-21 — 395 tests green, zero determinism-snapshot churn. 512 sim soak: 0.017 ms/tick (sim was never the bottleneck; render causes fixed); real-GPU fps flip owner-gated so 512 stays disabled. T1 (towns vanilla completeness) + T2+D1 (New Towns opt-in fan-design layer — tiers + cargo-service growth, zero RNG + roadmap v2 + README refresh + version 0.21.1) shipped 2026-07-21. **Camera/perf/towns run COMPLETE (all 4 phases C1/R1/T1/T2 gated + pushed + tagged): 409 tests green, zero determinism-snapshot churn.** Remaining backlog consolidated in docs/ROADMAP.md v2 (owner-gated: real-GPU 512²/WebGPU, real .grf/MIDI assets, Pages deploy; + unblocked sim/UI depth). Prior: Missing-mechanics + UI run — 382 tests, all green. U1 landing + in-game UI redesign (transit-console theme, OpenTTD layout, on-device verified). Mechanics run shipped 13 phases: P9d level crossings, P8b trams (infrastructure), P7c canals + locks, P17e news system, P4e road-vehicle breakdowns, P10b town local authority (rating + actions), P13c save RV/ship/aircraft (real bug fix), P6c transfer/feeder orders, P11f autorenew-on-age, P4d train crashes/collisions, P13b save-state completeness, P12c rating live-wiring, P11e timetables + auto-separation. Entire named-mechanics + breadth backlog now cleared; remaining deferrals are asset/GPU/deploy-gated or documented sub-refinements. Shipped 12+ phases: timetables (P11e), autoreplace (P11d), GRF save/load (P14i), sprite resolver (P14j), WebGPU verify+fix (P18c), desync detection (P16c), industry processing chains (P9b), breakdown engine + train wiring (P4b/P4c), performance rating + value (P12b), order flags (P6b), subsidies (P9c), conditional orders (P11c). Only non-GPU blockers = real .grf/MIDI assets + deploy (owner). Remaining mechanics backlog: timetables + auto-separation, autoreplace/autorenew, P12c rating live-wiring (needs quarterly economy ledger), breakdowns for RVs/ships/aircraft, transfer/feeder orders, save-state for opt-in subsystems (breakdowns/subsidies/disasters), + breadth (trams, canals/locks, vehicle crashes, town-authority actions, news, level crossings). GPU/asset/deploy items unchanged (three/webgpu migration, 4096² perf, live sprite billboards, MIDI, Pages deploy).**
 
 ## Session summary (2026-07-20 full-implementation run)
 
@@ -16,6 +23,57 @@ every phase tagged and CI-verified on GitHub.
 - P18: WebGPU pass, post-processing, PWA, perf tuning at 4096², public deploy (deploy.yml ready; **blocked on repo being private — Pages needs a public repo**, owner decision)
 
 ## Phase log
+
+### G-P1 — WebGPU/TSL pipeline migration (2026-07-21)
+
+First phase of the graphics re-port run (plan `i-have-a-graphical-encapsulated-meteor.md`). Presentation-
+layer only — zero `src/sim` changes, so all determinism fixtures + pinned hashes are byte-identical
+(409 tests, unchanged). Moves the renderer onto the 2026 SOTA stack so all later visual work is built once
+on the new pipeline.
+
+- **three r178 → r185.1** (`package.json`; `npm install`). Verified `three/webgpu` imports node-safe and
+  re-exports core + `WebGPURenderer` + node materials + `RenderPipeline`, so a single
+  `import * as THREE from 'three/webgpu'` replaces `'three'` across every render/app file — no
+  dual-three-instance hazard, and the test-imported files (`instances.ts`, `camera.ts`) stay node-safe.
+- **`src/render/backend.ts`** — `createRenderer()` is now async, returns `{ renderer, backend }`. It builds a
+  `WebGPURenderer` and drives `forceWebGL` off the existing truthful `resolveBackend()` probe, so a
+  false-positive `navigator.gpu` (headless, no adapter) correctly renders on the WebGL2 backend (GLSL). The
+  renderer compiles TSL node materials to WGSL on a real adapter and to GLSL otherwise — so shadows +
+  post-fx run on this box's SwiftShader too. `renderer.shadowMap` enabled (`PCFSoftShadowMap`). Pure
+  detection/pixel-ratio fns unchanged (backend unit tests still green).
+- **Node materials** — every `MeshStandardMaterial` → `MeshStandardNodeMaterial` (terrain vertex-color +
+  flat-shading, houses/trees/trains/road/rail instanced pools, rail signals' emissive). Drop-in (same
+  constructor params). `InstancePool` gained cast/receive-shadow flags that survive pool reallocation;
+  rail/road instanced meshes + terrain chunks set cast/receive directly.
+- **`src/app/main.ts`** — awaits the async renderer; **camera-following directional sun** (2048² shadow
+  map, ±44-unit ortho frustum tracking `cam.target` each frame → crisp nearby shadows without a
+  whole-map map; CSM/TileShadowNode deferred to G-P5); **gradient equirectangular sky** (2×256 canvas
+  texture, zenith→horizon) replacing the flat clear color, fog retinted to the horizon haze; hemisphere
+  fill light. Perf HUD reads WebGPU-shaped `info.render.drawCalls` (per-frame) + shows the live backend +
+  post-fx state.
+- **`src/render/postfx.ts`** (new) — `RenderPipeline` (r185 rename of `PostProcessing`) with a scene `pass`
+  → `bloom` node on emissive/bright pixels. **Toggle `O`, default off** so the base
+  `renderer.render(scene, camera)` path always produces a correct image if the node graph fails to compile
+  on a backend. MSAA AA is always on via `antialias: true`; GTAO deferred to G-P5.
+- **`tools/smoke.mjs`** (new) — headless-Chrome CDP smoke (SwiftShader WebGL2 = this box's fallback path):
+  launches the app, clicks into a new game, toggles bloom, probes the live sim + canvas, screenshots,
+  and fails on any console error / uncaught exception. The reusable on-device gate now that gstack
+  `/browse` isn't wired. (`tools/smoke.png` gitignored.)
+
+**Gate checklist**
+- [x] `WebGPURenderer` (WebGL2 fallback via `forceWebGL`) — one `three/webgpu` bundle, no dual-instance
+- [x] All materials → node materials; shadows (cast/receive) on every layer; gradient sky; fog kept
+- [x] `RenderPipeline` bloom post-fx scaffold, toggleable (`O`), default off; MSAA on
+- [x] typecheck + lint + build green; **409 tests, zero determinism-snapshot churn** (render-only)
+- [x] On-device (headless Chrome/SwiftShader CDP): landing + game boot, 3D scene + sky render, bloom
+      compiles on the WebGL2 backend, **zero JS errors** (only benign "No available adapters" fallback)
+
+**Deferred (documented → G-P5)**: real-adapter WebGPU (WGSL) + crisp-shadow + bloom fps verification
+(owner GPU — SwiftShader ~2 fps headless); CSM / `TileShadowNode` cascades for whole-map sun shadows;
+GTAO ambient occlusion; day-night/season TSL sun-angle uniforms + water shader; LOD; toolbar/HUD buttons
+for the post-fx toggles (hotkey `O` + HUD readout only for now). Missing-entity coverage (ships, aircraft,
+docks/airports, trams, level crossings, canals, per-type industry/house models) is **G-P2/G-P3**, not this
+phase.
 
 ### T2+D1 — "New Towns" opt-in layer + roadmap v2 (2026-07-21)
 

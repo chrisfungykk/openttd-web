@@ -10,7 +10,7 @@
  * per-tile coloring stays possible. Chunks rebuild independently on change.
  */
 
-import * as THREE from 'three';
+import * as THREE from 'three/webgpu';
 import { GameMap, TileType } from '../sim/map';
 
 export const HEIGHT_STEP = 0.5;
@@ -37,11 +37,11 @@ export class TerrainRenderer {
   readonly group = new THREE.Group();
   private readonly map: GameMap;
   private readonly chunks = new Map<number, THREE.Mesh>();
-  private readonly material: THREE.MeshStandardMaterial;
+  private readonly material: THREE.MeshStandardNodeMaterial;
 
   constructor(map: GameMap) {
     this.map = map;
-    this.material = new THREE.MeshStandardMaterial({
+    this.material = new THREE.MeshStandardNodeMaterial({
       vertexColors: true,
       roughness: 0.95,
       metalness: 0.0,
@@ -147,6 +147,8 @@ export class TerrainRenderer {
 
     const mesh = new THREE.Mesh(geo, this.material);
     mesh.frustumCulled = true;
+    mesh.receiveShadow = true; // hills + buildings cast onto the ground
+    mesh.castShadow = true;
     this.chunks.set(key, mesh);
     this.group.add(mesh);
   }

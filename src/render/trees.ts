@@ -5,7 +5,7 @@
  * deterministic in-tile offsets.
  */
 
-import * as THREE from 'three';
+import * as THREE from 'three/webgpu';
 import { GameMap, TileType } from '../sim/map';
 import { getTreeCount, getTreeGrowth, TreeGrowth } from '../sim/trees';
 import { HEIGHT_STEP } from './terrain';
@@ -44,8 +44,8 @@ export class TreeRenderer {
     canopyGeo.translate(0, 0.45, 0);
 
     // R1.3: pools start small (4096) and grow to actual tree instance count.
-    this.trunks = new InstancePool(trunkGeo, new THREE.MeshStandardMaterial({ color: 0x5d4034, roughness: 0.9 }), this.group, 4096);
-    this.canopies = new InstancePool(canopyGeo, new THREE.MeshStandardMaterial({ color: 0x1f4d1f, roughness: 0.85 }), this.group, 4096);
+    this.trunks = new InstancePool(trunkGeo, new THREE.MeshStandardNodeMaterial({ color: 0x5d4034, roughness: 0.9 }), this.group, 4096);
+    this.canopies = new InstancePool(canopyGeo, new THREE.MeshStandardNodeMaterial({ color: 0x1f4d1f, roughness: 0.85 }), this.group, 4096);
     this.rebuild();
   }
 

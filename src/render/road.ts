@@ -3,7 +3,7 @@
  * bay stops, and road vehicles (G0 boxes).
  */
 
-import * as THREE from 'three';
+import * as THREE from 'three/webgpu';
 import { GameMap } from '../sim/map';
 import { RoadBits, RoadTileType, getRoadBits, getRoadTileType, isRoadTile, isBayStop, RvState, RoadVehicleManager } from '../sim/road';
 import { HEIGHT_STEP } from './terrain';
@@ -25,11 +25,11 @@ export class RoadRenderer {
   // R1.2: geometry + material are created once and reused across rebuilds; the
   // old rebuild() allocated fresh geo/mat every call and never disposed them.
   private roadGeo = new THREE.BoxGeometry(0.5, 0.03, 0.34);
-  private roadMat = new THREE.MeshStandardMaterial({ color: 0x3d3d42, roughness: 0.85 });
+  private roadMat = new THREE.MeshStandardNodeMaterial({ color: 0x3d3d42, roughness: 0.85 });
   private depotGeo = new THREE.BoxGeometry(0.8, 0.28, 0.8);
-  private depotMat = new THREE.MeshStandardMaterial({ color: 0x775555, roughness: 0.85 });
+  private depotMat = new THREE.MeshStandardNodeMaterial({ color: 0x775555, roughness: 0.85 });
   private stopGeo = new THREE.BoxGeometry(0.9, 0.1, 0.9);
-  private stopMat = new THREE.MeshStandardMaterial({ color: 0x557755, roughness: 0.85 });
+  private stopMat = new THREE.MeshStandardNodeMaterial({ color: 0x557755, roughness: 0.85 });
 
   constructor(
     private map: GameMap,
@@ -37,7 +37,7 @@ export class RoadRenderer {
   ) {
     const rvGeo = new THREE.BoxGeometry(0.35, 0.18, 0.2);
     rvGeo.translate(0, 0.12, 0);
-    this.rvPool = new InstancePool(rvGeo, new THREE.MeshStandardMaterial({ color: 0xcc4422, roughness: 0.5 }), this.group, 256);
+    this.rvPool = new InstancePool(rvGeo, new THREE.MeshStandardNodeMaterial({ color: 0xcc4422, roughness: 0.5 }), this.group, 256);
     this.rebuild();
   }
 
@@ -90,6 +90,8 @@ export class RoadRenderer {
     const make = (mats: THREE.Matrix4[], geo: THREE.BufferGeometry, mat: THREE.Material): void => {
       if (mats.length === 0) return;
       const mesh = new THREE.InstancedMesh(geo, mat, mats.length);
+      mesh.castShadow = true;
+      mesh.receiveShadow = true;
       mats.forEach((m, i) => mesh.setMatrixAt(i, m));
       mesh.instanceMatrix.needsUpdate = true;
       this.group.add(mesh);

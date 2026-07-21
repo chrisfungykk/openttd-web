@@ -10,7 +10,7 @@
  * reallocated, and the old `InstancedMesh` is disposed so the GPU buffer frees.
  */
 
-import * as THREE from 'three';
+import * as THREE from 'three/webgpu';
 
 /** Smallest power of two ≥ n (n ≥ 1). */
 export function nextPow2(n: number): number {
@@ -27,6 +27,8 @@ export class InstancePool {
     private mat: THREE.Material,
     private group: THREE.Group,
     initial = 256,
+    // G-P1: shadow casting/receiving is preserved across pool reallocations.
+    private shadow: { cast?: boolean; receive?: boolean } = { cast: true, receive: true },
   ) {
     this.cap = nextPow2(Math.max(1, initial));
     this.mesh = this.make(this.cap);
@@ -37,6 +39,8 @@ export class InstancePool {
     const m = new THREE.InstancedMesh(this.geo, this.mat, cap);
     m.frustumCulled = false;
     m.count = 0;
+    m.castShadow = this.shadow.cast ?? true;
+    m.receiveShadow = this.shadow.receive ?? true;
     return m;
   }
 

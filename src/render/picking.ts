@@ -3,7 +3,7 @@
  * resolve to a tile coordinate, plus a highlight marker.
  */
 
-import * as THREE from 'three';
+import * as THREE from 'three/webgpu';
 import { GameMap } from '../sim/map';
 import { HEIGHT_STEP } from './terrain';
 

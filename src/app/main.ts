@@ -5,7 +5,7 @@
  * pause / fast-forward. Determinism lives entirely in src/sim.
  */
 
-import * as THREE from 'three';
+import * as THREE from 'three/webgpu';
 import { Simulation, DAY_TICKS, MILLISECONDS_PER_TICK } from '../sim';
 import { TerrainRenderer } from '../render/terrain';
 import { TreeRenderer } from '../render/trees';
@@ -18,6 +18,7 @@ import { OrbitIsoCamera } from '../render/camera';
 import { TilePicker } from '../render/picking';
 import { registerServiceWorker } from './pwa';
 import { createRenderer } from '../render/backend';
+import { PostFx } from '../render/postfx';
 import { installTheme } from '../ui/theme';
 import { showLanding, type StartConfig } from '../ui/landing';
 import { PerfHud } from '../ui/perf_hud';
@@ -55,21 +56,40 @@ async function boot(cfg: StartConfig): Promise<void> {
     sim.state.townManager.generateTowns(Math.max(2, cfg.size >> 6));
     sim.state.industryManager.generate(Math.max(4, cfg.size >> 5));
   }
-  startGame(sim, veil);
+  await startGame(sim, veil);
 }
 
-function startGame(sim: Simulation, veil: HTMLElement): void {
+/** Vertical gradient sky as an equirectangular background texture (G-P1). */
+function skyTexture(): THREE.Texture {
+  const c = document.createElement('canvas');
+  c.width = 2;
+  c.height = 256;
+  const ctx = c.getContext('2d')!;
+  const g = ctx.createLinearGradient(0, 0, 0, 256);
+  g.addColorStop(0.0, '#35619c'); // zenith
+  g.addColorStop(0.5, '#7ba6cf');
+  g.addColorStop(0.72, '#bcd3e6'); // horizon haze
+  g.addColorStop(1.0, '#d9e6ef');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, 2, 256);
+  const tex = new THREE.CanvasTexture(c);
+  tex.mapping = THREE.EquirectangularReflectionMapping;
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+async function startGame(sim: Simulation, veil: HTMLElement): Promise<void> {
   (window as unknown as Record<string, unknown>)['sim'] = sim; // QA/debug access
   const map = sim.state.map;
   const mapSize = map.sizeX;
 
-  const renderer = createRenderer();
+  const { renderer, backend } = await createRenderer();
   renderer.setSize(window.innerWidth, window.innerHeight);
   container!.appendChild(renderer.domElement);
 
   const scene = new THREE.Scene();
-  scene.background = new THREE.Color(0x8fb0cc);
-  scene.fog = new THREE.Fog(0x8fb0cc, mapSize * 1.2, mapSize * 4);
+  scene.background = skyTexture();
+  scene.fog = new THREE.Fog(0xbcd3e6, mapSize * 1.4, mapSize * 4.5);
 
   const terrain = new TerrainRenderer(map);
   scene.add(terrain.group);
@@ -91,10 +111,27 @@ function startGame(sim: Simulation, veil: HTMLElement): void {
   houseRenderer.rebuild();
   roadRenderer.rebuild();
 
-  scene.add(new THREE.AmbientLight(0xdfeaff, 0.55));
-  const sun = new THREE.DirectionalLight(0xfff4e0, 1.6);
-  sun.position.set(1, 1.6, 0.7).multiplyScalar(mapSize);
+  scene.add(new THREE.AmbientLight(0xdfeaff, 0.35));
+  scene.add(new THREE.HemisphereLight(0xbcd3e6, 0x4a5a3a, 0.4)); // sky/ground bounce
+  const sun = new THREE.DirectionalLight(0xfff4e0, 1.7);
+  // G-P1 shadows: the sun follows the camera target each frame so a single
+  // 2048² map covers a crisp region near the view (cheaper + sharper than one
+  // map stretched over the whole world; CSM/TileShadowNode deferred to G-P5).
+  const sunOffset = new THREE.Vector3(1, 1.6, 0.7).normalize().multiplyScalar(mapSize);
+  sun.position.copy(sunOffset);
+  sun.castShadow = true;
+  sun.shadow.mapSize.set(2048, 2048);
+  sun.shadow.camera.near = 1;
+  sun.shadow.camera.far = mapSize * 3;
+  const SHADOW_EXTENT = 44;
+  sun.shadow.camera.left = -SHADOW_EXTENT;
+  sun.shadow.camera.right = SHADOW_EXTENT;
+  sun.shadow.camera.top = SHADOW_EXTENT;
+  sun.shadow.camera.bottom = -SHADOW_EXTENT;
+  sun.shadow.bias = -0.0004;
+  sun.shadow.normalBias = 0.02;
   scene.add(sun);
+  scene.add(sun.target);
 
   const cam = new OrbitIsoCamera(window.innerWidth / window.innerHeight, renderer.domElement);
   // Bound zoom to [8, 1.6× map] and pan to the map extent so the view can't leave the world.
@@ -102,6 +139,10 @@ function startGame(sim: Simulation, veil: HTMLElement): void {
   cam.centerOn(mapSize / 2, mapSize / 2, mapSize * 0.55);
   cam.target.y = map.tileHeight(map.tileXY(mapSize >> 1, mapSize >> 1)) * 0.5;
   cam.update();
+
+  // G-P1 post-processing (bloom); default off — press O to toggle. The base
+  // renderer path always produces a correct image if the chain fails to compile.
+  const postfx = new PostFx(renderer, scene, cam.camera);
 
   const picker = new TilePicker(map);
   scene.add(picker.highlight);
@@ -142,6 +183,7 @@ function startGame(sim: Simulation, veil: HTMLElement): void {
     if (e.key === ' ') { e.preventDefault(); toolbar.togglePause(); return; }
     if (e.ctrlKey && e.key === 's') { e.preventDefault(); void saveNow(); return; }
     if (e.key === 'p' || e.key === 'P') { perfHud.toggle(); return; }
+    if (e.key === 'o' || e.key === 'O') { postfx.toggle(); return; }
     if (e.key === '5') { buildDemoLine(); return; }
   });
 
@@ -282,8 +324,13 @@ function startGame(sim: Simulation, veil: HTMLElement): void {
     cam.tick(dt / 1000);
     trainRenderer.update();
     roadRenderer.update();
+    // Sun shadow frustum follows the camera target for crisp nearby shadows.
+    sun.position.copy(cam.target).add(sunOffset);
+    sun.target.position.copy(cam.target);
+    sun.target.updateMatrixWorld();
     const r0 = performance.now();
-    renderer.render(scene, cam.camera);
+    if (postfx.enabled) postfx.render();
+    else renderer.render(scene, cam.camera);
     const renderMs = performance.now() - r0;
     toolbar.updateStatus(fps);
 
@@ -293,12 +340,12 @@ function startGame(sim: Simulation, veil: HTMLElement): void {
       const st = sim.state;
       perfHud.update({
         fps, simMs, renderMs,
-        drawCalls: info.render.calls,
+        drawCalls: info.render.drawCalls,
         triangles: info.render.triangles,
         geometries: info.memory.geometries,
         textures: info.memory.textures,
         heapMB: heap ? Math.round(heap.usedJSHeapSize / 1048576) : null,
-        instances: `veh ${st.trainManager.trains.size}/${st.roadVehicles.vehicles.size} · twn ${st.townManager.towns.size} · ind ${st.industryManager.industries.size}`,
+        instances: `${backend} · pfx ${postfx.enabled ? 'on' : 'off'} · veh ${st.trainManager.trains.size}/${st.roadVehicles.vehicles.size} · twn ${st.townManager.towns.size} · ind ${st.industryManager.industries.size}`,
       }, now);
     }
 

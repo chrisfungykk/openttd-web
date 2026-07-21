@@ -9,7 +9,7 @@
  * dip below the ground. See docs/DESIGN_SPEC.md (Camera).
  */
 
-import * as THREE from 'three';
+import * as THREE from 'three/webgpu';
 
 const ISO_AZIMUTH = Math.PI / 4;
 const ISO_POLAR = Math.atan(Math.SQRT2); // ~54.7° from vertical — classic iso

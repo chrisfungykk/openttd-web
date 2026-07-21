@@ -6,7 +6,7 @@
  * and bridge decks as boxes. Real models arrive in G1.
  */
 
-import * as THREE from 'three';
+import * as THREE from 'three/webgpu';
 import { GameMap, TileType } from '../sim/map';
 import {
   TrackBits, RailType, getTrackBits, getRailTileType, RailTileType,
@@ -46,24 +46,24 @@ export class RailRenderer {
   // unbounded GPU leak. Now geo/mat live for the renderer's lifetime and only
   // the lightweight InstancedMesh wrappers are recreated (+ disposed) per build.
   private railGeo = new THREE.BoxGeometry(1, 0.04, 0.22);
-  private railMats = new Map<RailType, THREE.MeshStandardMaterial>();
+  private railMats = new Map<RailType, THREE.MeshStandardNodeMaterial>();
   private depotGeo = new THREE.BoxGeometry(0.8, 0.3, 0.8);
-  private depotMat = new THREE.MeshStandardMaterial({ color: 0x555577, roughness: 0.7 });
+  private depotMat = new THREE.MeshStandardNodeMaterial({ color: 0x555577, roughness: 0.7 });
   private portalGeo = new THREE.BoxGeometry(0.9, 0.4, 0.5);
-  private portalMat = new THREE.MeshStandardMaterial({ color: 0x776655, roughness: 0.8 });
+  private portalMat = new THREE.MeshStandardNodeMaterial({ color: 0x776655, roughness: 0.8 });
   private deckGeo = new THREE.BoxGeometry(1, 0.08, 0.7);
-  private deckMat = new THREE.MeshStandardMaterial({ color: 0x8b6f47, roughness: 0.75 });
+  private deckMat = new THREE.MeshStandardNodeMaterial({ color: 0x8b6f47, roughness: 0.75 });
   private signalGeo = (() => { const g = new THREE.BoxGeometry(0.06, 0.24, 0.06); g.translate(0, 0.12, 0); return g; })();
-  private signalGreenMat = new THREE.MeshStandardMaterial({ color: 0x22cc44, emissive: 0x22cc44, emissiveIntensity: 0.5 });
-  private signalRedMat = new THREE.MeshStandardMaterial({ color: 0xdd2222, emissive: 0xdd2222, emissiveIntensity: 0.5 });
+  private signalGreenMat = new THREE.MeshStandardNodeMaterial({ color: 0x22cc44, emissive: 0x22cc44, emissiveIntensity: 0.5 });
+  private signalRedMat = new THREE.MeshStandardNodeMaterial({ color: 0xdd2222, emissive: 0xdd2222, emissiveIntensity: 0.5 });
 
   constructor(private map: GameMap) {
     this.rebuild();
   }
 
-  private railMatOf(rt: RailType): THREE.MeshStandardMaterial {
+  private railMatOf(rt: RailType): THREE.MeshStandardNodeMaterial {
     let m = this.railMats.get(rt);
-    if (!m) this.railMats.set(rt, (m = new THREE.MeshStandardMaterial({ color: RAIL_COLORS[rt], roughness: 0.4, metalness: 0.6 })));
+    if (!m) this.railMats.set(rt, (m = new THREE.MeshStandardNodeMaterial({ color: RAIL_COLORS[rt], roughness: 0.4, metalness: 0.6 })));
     return m;
   }
 
@@ -192,6 +192,8 @@ export class RailRenderer {
     const add = (mats: THREE.Matrix4[], geo: THREE.BufferGeometry, mat: THREE.Material): void => {
       if (mats.length === 0) return;
       const mesh = new THREE.InstancedMesh(geo, mat, mats.length);
+      mesh.castShadow = true;
+      mesh.receiveShadow = true;
       mats.forEach((m, i) => mesh.setMatrixAt(i, m));
       mesh.instanceMatrix.needsUpdate = true;
       this.group.add(mesh);

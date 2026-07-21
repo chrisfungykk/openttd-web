@@ -1,14 +1,18 @@
 /**
- * Renderer backend selection + perf config — P18b. Detects GPU capabilities and
- * chooses a backend (WebGPU preferred, WebGL2 fallback), and builds a
- * performance-tuned renderer. The selection + pixel-ratio logic is pure/unit-tested;
- * the renderer itself is browser-tier.
+ * Renderer backend selection + perf config — P18b / G-P1. Detects GPU
+ * capabilities and chooses a backend (WebGPU preferred, WebGL2 fallback), and
+ * builds a performance-tuned renderer. The selection + pixel-ratio logic is
+ * pure/unit-tested; the renderer itself is browser-tier.
  *
- * The full WebGPU path (three/webgpu + node materials) is a follow-up migration; the
- * current renderer is WebGL2, tuned for performance.
+ * G-P1 migration: the renderer is now `three/webgpu`'s `WebGPURenderer`, which
+ * compiles TSL node materials to WGSL on a real adapter and transparently falls
+ * back to a WebGL2 backend (GLSL) when none is available — so node materials,
+ * shadows, and post-processing all run on this dev box's SwiftShader WebGL2 too.
+ * `resolveBackend()` drives `forceWebGL` so a false-positive `navigator.gpu`
+ * (headless, no adapter) still renders.
  */
 
-import * as THREE from 'three';
+import * as THREE from 'three/webgpu';
 
 export type RenderBackend = 'webgpu' | 'webgl2';
 
@@ -87,9 +91,28 @@ export function resolvePixelRatio(devicePixelRatio: number, cap = 1.5): number {
   return Math.min(Math.max(devicePixelRatio, 1), cap);
 }
 
-/** Build a performance-tuned WebGL2 renderer. */
-export function createRenderer(): THREE.WebGLRenderer {
-  const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+export interface CreatedRenderer {
+  renderer: THREE.WebGPURenderer;
+  backend: RenderBackend;
+}
+
+/**
+ * Build + initialise a performance-tuned WebGPU renderer (WebGL2 fallback).
+ * Async because `WebGPURenderer.init()` acquires the device/context. The chosen
+ * backend is resolved truthfully (real adapter probe) and forced onto the
+ * renderer via `forceWebGL` so a headless false-positive still renders.
+ */
+export async function createRenderer(): Promise<CreatedRenderer> {
+  const backend = await resolveBackend('webgpu');
+  const renderer = new THREE.WebGPURenderer({
+    antialias: true,
+    powerPreference: 'high-performance',
+    forceWebGL: backend === 'webgl2',
+  });
   renderer.setPixelRatio(resolvePixelRatio(window.devicePixelRatio));
-  return renderer;
+  // Soft shadows: a single directional sun (configured by the caller).
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  await renderer.init();
+  return { renderer, backend };
 }
