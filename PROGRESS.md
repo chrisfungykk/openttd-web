@@ -50,6 +50,23 @@ every phase tagged and CI-verified on GitHub.
 
 ## Phase log
 
+### P13d — Vehicle id-allocator bump on load (2026-07-22)
+
+Small correctness fix closing a P13c deferral (surfaced concretely by the T4 acceptance tests: the vehicle
+id counters are module-global). On load the allocators must resume past the loaded max, or a vehicle bought
+after loading in a fresh session reuses an existing id.
+
+- `src/sim/{train,road,watervehicles}.ts`: `bumpTrainIds` / `bumpRvIds` / `bumpWaterAirIds(minShip,minPlane)`
+  — set each counter to `max(current, minNext)`.
+- `src/sim/save.ts`: after reconstructing all vehicles, `loadGame` bumps each allocator to `maxLoadedId + 1`.
+- Tests `test/sim/save_id_bump.test.ts` (4): a ship/aircraft bought after a fresh-session load gets a fresh
+  id (not the loaded one); a **regression guard** (two ships id 1,2 → post-load allocator at 3, no reuse);
+  load stays hash-identical (the bump only touches the allocator, not sim state).
+
+**Gate checklist**
+- [x] Allocators bumped past the loaded max on load; post-load buys never collide
+- [x] Load hash-identical (allocator is not part of sim.hash()); 441 tests; typecheck + lint + build green
+
 ### P17f — Industry-close news source (2026-07-22)
 
 Small backlog phase closing a P17e deferral. An industry closure now raises an `IndustryClose` news item.

@@ -299,6 +299,10 @@ let nextRvId = 1;
 export function resetRvIds(): void {
   nextRvId = 1;
 }
+/** Bump the id allocator past a loaded max so post-load buys don't reuse ids (P13c). */
+export function bumpRvIds(minNext: number): void {
+  if (minNext > nextRvId) nextRvId = minNext;
+}
 
 export class RoadVehicle {
   readonly id: number;

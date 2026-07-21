@@ -104,6 +104,10 @@ let nextTrainId = 1;
 export function resetTrainIds(): void {
   nextTrainId = 1;
 }
+/** Bump the id allocator past a loaded max so post-load buys don't reuse ids (P13c). */
+export function bumpTrainIds(minNext: number): void {
+  if (minNext > nextTrainId) nextTrainId = minNext;
+}
 
 export class Train {
   readonly id: number;

@@ -10,7 +10,7 @@
 import { deflateSync, inflateSync, strToU8, strFromU8 } from 'fflate';
 import { GameState } from './state';
 import { Simulation } from './simulation';
-import { Train, TrainState, type TrainManagerState } from './train';
+import { Train, TrainState, bumpTrainIds, type TrainManagerState } from './train';
 import { Station } from './station';
 import { Town } from './town';
 import { Industry } from './industry';
@@ -19,8 +19,8 @@ import { applyGrfToState } from './newgrf_apply';
 import type { VehicleBreakdown } from './breakdown';
 import type { EconomyEntry } from './ledger';
 import type { Subsidy } from './subsidy';
-import { RoadVehicle, type RoadVehManagerState } from './road';
-import { Ship, Aircraft, type WaterAirManagerState } from './watervehicles';
+import { RoadVehicle, bumpRvIds, type RoadVehManagerState } from './road';
+import { Ship, Aircraft, bumpWaterAirIds, type WaterAirManagerState } from './watervehicles';
 import { ROAD_ENGINES } from './data/road_engines';
 import { SHIP_ENGINES, AIRCRAFT_ENGINES } from './data/water_air_engines';
 
@@ -436,6 +436,17 @@ export function loadGame(bytes: Uint8Array): Simulation {
     ac.victims = (acd['victims'] as number) ?? 0;
     s.waterAir.aircraft.set(ac.id, ac);
   }
+
+  // P13c: bump the global id allocators past the loaded max so vehicles bought
+  // after a mid-session load can't reuse an existing id.
+  const maxId = (ids: Iterable<number>): number => {
+    let m = 0;
+    for (const id of ids) if (id > m) m = id;
+    return m;
+  };
+  bumpTrainIds(maxId(s.trainManager.trains.keys()) + 1);
+  bumpRvIds(maxId(s.roadVehicles.vehicles.keys()) + 1);
+  bumpWaterAirIds(maxId(s.waterAir.ships.keys()) + 1, maxId(s.waterAir.aircraft.keys()) + 1);
 
   // Stations
   for (const sd of data.stations) {

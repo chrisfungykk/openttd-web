@@ -68,6 +68,11 @@ export function resetWaterAirIds(): void {
   nextShipId = 1;
   nextPlaneId = 1;
 }
+/** Bump the id allocators past a loaded max so post-load buys don't reuse ids (P13c). */
+export function bumpWaterAirIds(minShip: number, minPlane: number): void {
+  if (minShip > nextShipId) nextShipId = minShip;
+  if (minPlane > nextPlaneId) nextPlaneId = minPlane;
+}
 
 export class Ship {
   readonly id: number;
