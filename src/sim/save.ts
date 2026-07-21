@@ -19,13 +19,19 @@ import { applyGrfToState } from './newgrf_apply';
 import type { VehicleBreakdown } from './breakdown';
 import type { EconomyEntry } from './ledger';
 import type { Subsidy } from './subsidy';
+import { RoadVehicle } from './road';
+import { Ship, Aircraft } from './watervehicles';
+import { ROAD_ENGINES } from './data/road_engines';
+import { SHIP_ENGINES, AIRCRAFT_ENGINES } from './data/water_air_engines';
 
+// Version 4 (P13c) persists road vehicles / ships / aircraft, which were hashed
+// but not saved (save→load previously lost every non-train vehicle).
 // Version 3 (P13b) persists opt-in / observational subsystems that previously
 // reset on load: the quarterly economy ledger, per-vehicle timetable + profit +
 // breakdown state, the train-manager opt-in flags, and subsidy offers/awards.
 // Version 2 added the loaded-NewGRF list (`grfs`) so roster overrides survive
 // a round-trip (P14h; upstream persists the GRF list).
-export const SAVE_VERSION = 3;
+export const SAVE_VERSION = 4;
 
 function b64(arr: Uint8Array): string {
   let s = '';
@@ -58,6 +64,9 @@ interface SaveData {
   map: Record<string, string>; // base64 deflated arrays
   grfs: string[]; // base64 deflated raw NewGRF buffers, in load order
   trains: Array<Record<string, unknown>>;
+  roadVehicles: Array<Record<string, unknown>>;
+  ships: Array<Record<string, unknown>>;
+  aircraft: Array<Record<string, unknown>>;
   stations: Array<Record<string, unknown>>;
   towns: Array<Record<string, unknown>>;
   industries: Array<Record<string, unknown>>;
@@ -139,6 +148,55 @@ export function saveGame(sim: Simulation): Uint8Array {
       breakdownFlag: t.breakdownFlag,
       crashCtr: t.crashCtr,
       victims: t.victims,
+    })),
+    roadVehicles: [...s.roadVehicles.vehicles.values()].map((rv) => ({
+      id: rv.id,
+      engineId: rv.spec.id,
+      state: rv.state,
+      depotTile: rv.depotTile,
+      path: rv.path,
+      pathIdx: rv.pathIdx,
+      progress: rv.progress,
+      curSpeed: rv.curSpeed,
+      subspeed: rv.subspeed,
+      cargoAmount: rv.cargoAmount,
+      cargoSource: rv.cargoSource,
+      cargoLoadTick: rv.cargoLoadTick,
+      stops: rv.stops,
+      currentStop: rv.currentStop,
+      loadCycle: rv.loadCycle,
+    })),
+    ships: [...s.waterAir.ships.values()].map((sh) => ({
+      id: sh.id,
+      engineId: sh.spec.id,
+      state: sh.state,
+      path: sh.path,
+      pathIdx: sh.pathIdx,
+      progress: sh.progress,
+      curSpeed: sh.curSpeed,
+      subspeed: sh.subspeed,
+      cargoAmount: sh.cargoAmount,
+      cargoSource: sh.cargoSource,
+      cargoLoadTick: sh.cargoLoadTick,
+      stops: sh.stops,
+      currentStop: sh.currentStop,
+      loadCycle: sh.loadCycle,
+    })),
+    aircraft: [...s.waterAir.aircraft.values()].map((ac) => ({
+      id: ac.id,
+      engineId: ac.spec.id,
+      state: ac.state,
+      atStation: ac.atStation,
+      destStation: ac.destStation,
+      cruiseProgress: ac.cruiseProgress,
+      cruiseLength: ac.cruiseLength,
+      stops: ac.stops,
+      currentStop: ac.currentStop,
+      loadCycle: ac.loadCycle,
+      paxAboard: ac.paxAboard,
+      mailAboard: ac.mailAboard,
+      cargoSource: ac.cargoSource,
+      cargoLoadTick: ac.cargoLoadTick,
     })),
     stations: [...s.stationManager.stations.values()].map((st) => ({
       id: st.id,
@@ -260,6 +318,68 @@ export function loadGame(bytes: Uint8Array): Simulation {
     train.crashCtr = (td['crashCtr'] as number) ?? 0;
     train.victims = (td['victims'] as number) ?? 0;
     s.trainManager.trains.set(train.id, train);
+  }
+
+  // Road vehicles (P13c)
+  for (const rd of data.roadVehicles ?? []) {
+    const spec = ROAD_ENGINES.find((e) => e.id === rd['engineId']);
+    if (!spec) continue;
+    const rv = new RoadVehicle(spec, rd['depotTile'] as number);
+    (rv as unknown as { id: number }).id = rd['id'] as number;
+    rv.state = rd['state'] as RoadVehicle['state'];
+    rv.path = rd['path'] as number[];
+    rv.pathIdx = rd['pathIdx'] as number;
+    rv.progress = rd['progress'] as number;
+    rv.curSpeed = rd['curSpeed'] as number;
+    rv.subspeed = rd['subspeed'] as number;
+    rv.cargoAmount = rd['cargoAmount'] as number;
+    rv.cargoSource = rd['cargoSource'] as number;
+    rv.cargoLoadTick = rd['cargoLoadTick'] as number;
+    rv.stops = rd['stops'] as number[];
+    rv.currentStop = rd['currentStop'] as number;
+    rv.loadCycle = rd['loadCycle'] as number;
+    s.roadVehicles.vehicles.set(rv.id, rv);
+  }
+
+  // Ships (P13c)
+  for (const shd of data.ships ?? []) {
+    const spec = SHIP_ENGINES.find((e) => e.id === shd['engineId']);
+    if (!spec) continue;
+    const sh = new Ship(spec, (shd['path'] as number[])[0] ?? 0);
+    (sh as unknown as { id: number }).id = shd['id'] as number;
+    sh.state = shd['state'] as Ship['state'];
+    sh.path = shd['path'] as number[];
+    sh.pathIdx = shd['pathIdx'] as number;
+    sh.progress = shd['progress'] as number;
+    sh.curSpeed = shd['curSpeed'] as number;
+    sh.subspeed = shd['subspeed'] as number;
+    sh.cargoAmount = shd['cargoAmount'] as number;
+    sh.cargoSource = shd['cargoSource'] as number;
+    sh.cargoLoadTick = shd['cargoLoadTick'] as number;
+    sh.stops = shd['stops'] as number[];
+    sh.currentStop = shd['currentStop'] as number;
+    sh.loadCycle = shd['loadCycle'] as number;
+    s.waterAir.ships.set(sh.id, sh);
+  }
+
+  // Aircraft (P13c)
+  for (const acd of data.aircraft ?? []) {
+    const spec = AIRCRAFT_ENGINES.find((e) => e.id === acd['engineId']);
+    if (!spec) continue;
+    const ac = new Aircraft(spec, acd['atStation'] as number);
+    (ac as unknown as { id: number }).id = acd['id'] as number;
+    ac.state = acd['state'] as Aircraft['state'];
+    ac.destStation = acd['destStation'] as number;
+    ac.cruiseProgress = acd['cruiseProgress'] as number;
+    ac.cruiseLength = acd['cruiseLength'] as number;
+    ac.stops = acd['stops'] as number[];
+    ac.currentStop = acd['currentStop'] as number;
+    ac.loadCycle = acd['loadCycle'] as number;
+    ac.paxAboard = acd['paxAboard'] as number;
+    ac.mailAboard = acd['mailAboard'] as number;
+    ac.cargoSource = acd['cargoSource'] as number;
+    ac.cargoLoadTick = acd['cargoLoadTick'] as number;
+    s.waterAir.aircraft.set(ac.id, ac);
   }
 
   // Stations
