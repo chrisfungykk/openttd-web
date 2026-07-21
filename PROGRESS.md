@@ -1,6 +1,6 @@
 # Progress
 
-Current phase: **Missing-mechanics run (2026-07-21) — 375 tests, all green. This run shipped 11 phases: P7c canals + locks, P17e news system, P4e road-vehicle breakdowns, P10b town local authority (rating + actions), P13c save RV/ship/aircraft (real bug fix), P6c transfer/feeder orders, P11f autorenew-on-age, P4d train crashes/collisions, P13b save-state completeness, P12c rating live-wiring, P11e timetables + auto-separation. Shipped 12+ phases: timetables (P11e), autoreplace (P11d), GRF save/load (P14i), sprite resolver (P14j), WebGPU verify+fix (P18c), desync detection (P16c), industry processing chains (P9b), breakdown engine + train wiring (P4b/P4c), performance rating + value (P12b), order flags (P6b), subsidies (P9c), conditional orders (P11c). Only non-GPU blockers = real .grf/MIDI assets + deploy (owner). Remaining mechanics backlog: timetables + auto-separation, autoreplace/autorenew, P12c rating live-wiring (needs quarterly economy ledger), breakdowns for RVs/ships/aircraft, transfer/feeder orders, save-state for opt-in subsystems (breakdowns/subsidies/disasters), + breadth (trams, canals/locks, vehicle crashes, town-authority actions, news, level crossings). GPU/asset/deploy items unchanged (three/webgpu migration, 4096² perf, live sprite billboards, MIDI, Pages deploy).**
+Current phase: **Missing-mechanics run (2026-07-21) — 379 tests, all green. This run shipped 12 phases: P8b trams (infrastructure), P7c canals + locks, P17e news system, P4e road-vehicle breakdowns, P10b town local authority (rating + actions), P13c save RV/ship/aircraft (real bug fix), P6c transfer/feeder orders, P11f autorenew-on-age, P4d train crashes/collisions, P13b save-state completeness, P12c rating live-wiring, P11e timetables + auto-separation. Shipped 12+ phases: timetables (P11e), autoreplace (P11d), GRF save/load (P14i), sprite resolver (P14j), WebGPU verify+fix (P18c), desync detection (P16c), industry processing chains (P9b), breakdown engine + train wiring (P4b/P4c), performance rating + value (P12b), order flags (P6b), subsidies (P9c), conditional orders (P11c). Only non-GPU blockers = real .grf/MIDI assets + deploy (owner). Remaining mechanics backlog: timetables + auto-separation, autoreplace/autorenew, P12c rating live-wiring (needs quarterly economy ledger), breakdowns for RVs/ships/aircraft, transfer/feeder orders, save-state for opt-in subsystems (breakdowns/subsidies/disasters), + breadth (trams, canals/locks, vehicle crashes, town-authority actions, news, level crossings). GPU/asset/deploy items unchanged (three/webgpu migration, 4096² perf, live sprite billboards, MIDI, Pages deploy).**
 
 ## Session summary (2026-07-20 full-implementation run)
 
@@ -16,6 +16,28 @@ every phase tagged and CI-verified on GitHub.
 - P18: WebGPU pass, post-processing, PWA, perf tuning at 4096², public deploy (deploy.yml ready; **blocked on repo being private — Pages needs a public repo**, owner decision)
 
 ## Phase log
+
+### P8b — Trams (tram-track infrastructure) (2026-07-21)
+
+- **Finding**: base OpenTTD ships **no default tram vehicles** — all 88 `_orig_road_vehicle_info` entries
+  are ROADTYPE_ROAD; trams are NewGRF-provided (road_type.h). So the faithful default-game port is the
+  tram-track infrastructure; tram vehicles arrive via the P14 NewGRF stack (asset-gated).
+- `src/sim/road.ts`: `RoadType` enum (Road/Tram), tram bits in **m3[0:3]** independent of road bits in
+  m5[0:3] (road_map.h:112) — `getTramBits`/`hasTramTrack`. `RoadBuilder.buildTram` (clear land → tram-only
+  road tile; existing road tile → OR tram bits in, keeping road bits) + `tramPieceCost` (ELRL multiplier
+  16 vs road 8 → ×2). `src/sim/commands/road.ts`: `build_tram` command. `RoadEngineSpec.tram?` flag
+  (EngineMiscFlag::RoadIsTram) so a NewGRF tram engine is recognised.
+- Tests: 379 passing (4 new: build_tram → tram-only road tile + cost; **road + tram bits coexist on one
+  tile independently**; tram costs 2× road; tram tiles round-trip through save hash-identical).
+
+**Gate checklist**
+- [x] Tram bits (m3) independent of road bits (m5); a tile can hold both
+- [x] buildTram on clear land + existing road; ELRL 2× cost; deterministic command
+- [x] Inert by default → fixtures byte-identical; tiles round-trip via map arrays (379 green; det+build green)
+
+**Deferred (documented)**: default trams (none exist upstream — NewGRF-provided), tram vehicle pathfinding +
+in-place reversal, exact ELRL cost/maintenance multiplier table, catenary/no-houses roadtype flags,
+road↔tram conversion, tram owner-bit accounting.
 
 ### P7c — Canals + locks (2026-07-21)
 

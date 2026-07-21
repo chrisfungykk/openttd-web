@@ -15,6 +15,15 @@ export function registerRoadCommands(): void {
     if (res.ok) state.money -= res.cost;
   });
 
+  registerCommand('build_tram', (state, cmd) => {
+    const res = state.roadBuilder.buildTram(
+      Number(cmd.payload['tile']),
+      Number(cmd.payload['bits']) as RoadBits,
+      true,
+    );
+    if (res.ok) state.money -= res.cost;
+  });
+
   registerCommand('remove_road', (state, cmd) => {
     const res = state.roadBuilder.remove(
       Number(cmd.payload['tile']),

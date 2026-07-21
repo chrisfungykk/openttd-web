@@ -54,6 +54,21 @@ export function getRoadBits(map: GameMap, t: number): RoadBits {
   return (map.m5[t]! & 0xf) as RoadBits;
 }
 
+/** RoadType (road_type.h:23): road vs tram. */
+export enum RoadType {
+  Road = 0,
+  Tram = 1,
+}
+
+/** Tram track bits — m3[0:3], independent of road bits in m5[0:3] (road_map.h:112). */
+export function getTramBits(map: GameMap, t: number): RoadBits {
+  if (!isRoadTile(map, t) || getRoadTileType(map, t) !== RoadTileType.Normal) return RoadBits.None;
+  return (map.m3[t]! & 0xf) as RoadBits;
+}
+export function hasTramTrack(map: GameMap, t: number): boolean {
+  return getTramBits(map, t) !== RoadBits.None;
+}
+
 /** MakeRoadNormal — road_map.h:620-632 (road type only, no tram). */
 export function makeRoadNormal(map: GameMap, t: number, bits: RoadBits, owner = 1): void {
   map.setTileType(t, TileType.Road);
@@ -152,6 +167,50 @@ export class RoadBuilder {
       cost += type === TileType.Trees ? this.prices.get('clearTrees') : clearTileClearCost(map, t, this.prices);
       cost += this.countBits(bits) * this.pieceCost();
       if (execute) makeRoadNormal(map, t, bits);
+      return { ok: true, cost };
+    }
+
+    return { ok: false, cost: 0, error: 'tile occupied' };
+  }
+
+  /** Tram piece cost — ELRL cost multiplier 16 vs road 8 → ×2 (roadtypes.h). */
+  tramPieceCost(): number {
+    return this.pieceCost() * 2;
+  }
+
+  /**
+   * Build tram-track bits (P8b). Tram bits live in m3[0:3], independent of the
+   * road bits in m5[0:3] — a tile may carry road, tram, or both. Clear land
+   * becomes a tram-only road tile (road bits 0); an existing road tile gains the
+   * tram bits. Vanilla has no tram vehicles (NewGRF-provided), so this is
+   * infrastructure only.
+   */
+  buildTram(t: number, bits: RoadBits, execute: boolean): RoadResult {
+    const map = this.map;
+    const type = map.getTileType(t);
+    const { slope } = map.tileSlope(t);
+    if (slope !== Slope.Flat) {
+      const okX = (slope === (Slope.N | Slope.E) || slope === (Slope.S | Slope.W)) && (bits === RoadBits.X);
+      const okY = (slope === (Slope.N | Slope.W) || slope === (Slope.S | Slope.E)) && (bits === RoadBits.Y);
+      if (!okX && !okY) return { ok: false, cost: 0, error: 'land sloped in wrong direction' };
+    }
+
+    if (type === TileType.Road && getRoadTileType(map, t) === RoadTileType.Normal) {
+      const existing = getTramBits(map, t);
+      const newBits = bits & ~existing;
+      if (newBits === 0) return { ok: false, cost: 0, error: 'already built' };
+      const cost = this.countBits(newBits) * this.tramPieceCost();
+      if (execute) map.m3[t] = (map.m3[t]! & 0xf0) | (existing | bits); // keep tram owner bits [4:7]
+      return { ok: true, cost };
+    }
+
+    if (type === TileType.Clear || type === TileType.Trees) {
+      let cost = type === TileType.Trees ? this.prices.get('clearTrees') : clearTileClearCost(map, t, this.prices);
+      cost += this.countBits(bits) * this.tramPieceCost();
+      if (execute) {
+        makeRoadNormal(map, t, RoadBits.None, 1); // road tile, no road bits
+        map.m3[t] = (1 << 4) | bits; // tram owner 1 in [4:7] + tram bits [0:3]
+      }
       return { ok: true, cost };
     }
 

@@ -23,6 +23,9 @@ export interface RoadEngineSpec {
   cargo: string;
   introDate: number;
   climates: number;
+  /** EngineMiscFlag::RoadIsTram (engine_type.h:180) — set by a tram NewGRF (P8b).
+   *  No default tram engines exist upstream; undefined = a normal road vehicle. */
+  tram?: boolean;
 }
 
 const T = 1, A = 2, S = 4;
