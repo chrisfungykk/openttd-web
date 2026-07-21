@@ -215,6 +215,9 @@ export function saveGame(sim: Simulation): Uint8Array {
       cargoLoadTick: ac.cargoLoadTick,
       breakdown: ac.breakdown,
       breakdownFlag: ac.breakdownFlag,
+      crashed: ac.crashed,
+      crashCtr: ac.crashCtr,
+      victims: ac.victims,
     })),
     stations: [...s.stationManager.stations.values()].map((st) => ({
       id: st.id,
@@ -428,6 +431,9 @@ export function loadGame(bytes: Uint8Array): Simulation {
     ac.cargoLoadTick = acd['cargoLoadTick'] as number;
     ac.breakdown = (acd['breakdown'] as VehicleBreakdown | null) ?? null;
     ac.breakdownFlag = (acd['breakdownFlag'] as boolean) ?? false;
+    ac.crashed = (acd['crashed'] as boolean) ?? false;
+    ac.crashCtr = (acd['crashCtr'] as number) ?? 0;
+    ac.victims = (acd['victims'] as number) ?? 0;
     s.waterAir.aircraft.set(ac.id, ac);
   }
 

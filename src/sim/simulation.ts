@@ -206,6 +206,12 @@ export class Simulation {
         h.u32(plane.breakdown.breakdownChance);
         h.u32(plane.breakdown.breakdownsSinceService);
       }
+      // Aircraft crash state (P4g) — guarded on the flag.
+      if (s.waterAir.crashesEnabled) {
+        h.u32(plane.crashed ? 1 : 0);
+        h.u32(plane.crashCtr);
+        h.u32(plane.victims);
+      }
     }
     for (const t of s.townManager.towns.values()) {
       h.u32(t.id);

@@ -326,7 +326,15 @@ export class GameState {
         this.ledger.addMoney(income);
         this.money += income;
       },
+      onAircraftCrash: (planeId, victims) => {
+        this.news.add(NewsType.Accident, this.tick, planeId, `aircraft_crash:${victims}`);
+      },
     };
+  }
+
+  /** Turn aircraft crashes on (P4g) — opt-in, dedicated crash RNG. */
+  enableAircraftCrashes(): void {
+    this.waterAir.enableAircraftCrashes(this.seed);
   }
 
   /**

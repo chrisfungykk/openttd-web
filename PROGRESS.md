@@ -50,6 +50,40 @@ every phase tagged and CI-verified on GitHub.
 
 ## Phase log
 
+### P4g — Aircraft crashes (opt-in) (2026-07-22)
+
+Fourth sim-depth backlog phase. Adds the iconic plane-crash mechanic, mirroring the train-crash wiring
+(P4d) and building on the P4f water/air breakdown infra. The crash *probability + victim* math is an exact
+port (from the `ref/openttd` clone); only the trigger point is our simplified FSM (rolled on landing, not
+the full FTA controller). **Default off → determinism fixtures byte-identical** (435 tests, +5).
+
+- `src/sim/watervehicles.ts`: `Aircraft` gains `crashed`/`crashCtr`/`victims`.
+  `WaterAirManager.enableAircraftCrashes(seed)` (dedicated crash RNG `gameSeed ^ 0x000a1c5a`, off the shared
+  stream). **`maybeCrashAircraft`** rolled when a plane lands — `MaybeCrashAirplane` (aircraft_cmd.cpp:1384):
+  `prob = (0x4000 << plane_crashes(2)) / 1500 = 43`; crash iff `GB(rng,0,22) ≤ prob`. **`crashAircraft`**:
+  `victims = RandomRange(pax+1)` (Vehicle::Crash, vehicle.cpp), destroys pax+mail cargo,
+  `ModifyStationRatingAround(−160, 30)` (station_cmd), fires the `onAircraftCrash` news hook.
+  **`handleCrashedAircraft`** advances `crashCtr += 3`/tick and removes the plane past `AIRCRAFT_CRASH_MAX`
+  (10000, aircraft_cmd.cpp:1223).
+- Hash: crash state guarded on `crashesEnabled`. Save: per-aircraft `crashed`/`crashCtr`/`victims` +
+  `waterAirMeta` crash seed/RNG (fold into v5, `?? 0`/off defaults). `state.ts`: `enableAircraftCrashes()`
+  + the crash → `NewsType.Accident` news wire (parity with train crashes).
+- Tests `test/sim/crash_aircraft.test.ts` (5): default no crash; **seed `0xa1c00` crashes on the first
+  landing** (found by searching the crash-RNG roll → deterministic crash path); cargo cleared + removed
+  after the rubble timer; replay-deterministic; **crash state round-trips through save + continues
+  hash-identical**.
+
+**Gate checklist**
+- [x] MaybeCrashAirplane probability + `RandomRange(pax+1)` victims + station-rating hit + removal — exact
+- [x] Dedicated crash RNG off the main stream; replay-deterministic; crash → Accident news
+- [x] Default off → fixtures byte-identical; state hashed(guarded) + saved (435 green)
+- [x] typecheck + lint + build green; zero determinism-snapshot churn
+
+**Deferred (documented)**: ship + road-vehicle crashes (train + aircraft done); the flooded-crash variant
+(`crashed_counter=9000`); short-strip + fast-plane elevated `prob=3276` (single airport type, no
+ShortStrip flag / AircraftSpec subtype yet); helicopter rotor states; the explosion/rubble render stages;
+`no_jetcrash` difficulty gate. RV/ship/aircraft **timetables** remain the next vehicle-parity item.
+
 ### T4 — Towns item 4: house cargo-acceptance income gate (2026-07-22)
 
 Third sim-depth backlog phase. Closes the last T1 town deferral: delivering town cargo (passengers/mail/

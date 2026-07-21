@@ -115,6 +115,10 @@ export class Aircraft {
   /** Breakdown state (P4f). Null unless breakdowns are enabled. */
   breakdown: VehicleBreakdown | null = null;
   breakdownFlag = false;
+  /** Crash state (P4g). crashCtr 0 = fine; >0 = crashed, counts up to removal. */
+  crashed = false;
+  crashCtr = 0;
+  victims = 0;
 
   constructor(spec: AircraftSpec, station: number) {
     this.id = nextPlaneId++;
@@ -123,13 +127,16 @@ export class Aircraft {
   }
 }
 
-/** Manager-level water/air breakdown flags persisted in save/load (P4f). */
+/** Manager-level water/air breakdown + crash flags persisted in save/load (P4f/P4g). */
 export interface WaterAirManagerState {
   breakdownsEnabled: boolean;
   breakdownSeed: number;
   bdTick: number;
   gameMonths: number;
   bdRngState: [number, number] | null;
+  crashesEnabled?: boolean;
+  crashSeed?: number;
+  crashRngState?: [number, number] | null;
 }
 
 const DEFAULT_WA_BASE_LIFE = 8; // years — ShipSpec/AircraftSpec carry no lifelength
@@ -138,6 +145,14 @@ const WA_BREAKDOWN_SALT = 0x0057a1e2;
 /** Ships are hardier: +0x6666 reliability (vehicle.cpp ship breakdown bonus). */
 const SHIP_RELIABILITY_BONUS = 0x6666;
 
+// Aircraft crashes (P4g). MaybeCrashAirplane (aircraft_cmd.cpp:1384): default
+// plane_crashes=2 → prob = (0x4000 << 2) / 1500; crash iff GB(Random(),0,22) ≤ prob.
+const AIRCRAFT_CRASH_SALT = 0x000a1c5a;
+const PLANE_CRASHES = 2;
+const CRASH_PROB = Math.trunc((0x4000 << PLANE_CRASHES) / 1500); // = 43
+/** crashed_counter removal threshold (aircraft_cmd.cpp:1223), advanced +3/tick. */
+const AIRCRAFT_CRASH_MAX = 10000;
+
 export interface WAHooks {
   stationIdAt?: (tile: number) => number | undefined;
   takeCargo?: (stationId: number, type: string, maxAmount: number, tick: number) => { amount: number; enqueueTick: number };
@@ -145,6 +160,8 @@ export interface WAHooks {
   onIncome?: (income: number) => void;
   currentTick?: () => number;
   stationSign?: (stationId: number) => number | undefined;
+  /** An aircraft crashed (P4g) — reports the plane id + victim count (news). */
+  onAircraftCrash?: (planeId: number, victims: number) => void;
 }
 
 export class WaterAirManager {
@@ -163,6 +180,11 @@ export class WaterAirManager {
   bdTick = 0;
   private _bdRng: Randomizer | null = null;
   private _relCache = new Map<string, EngineReliability>();
+
+  // Aircraft crashes (P4g). Opt-in; dedicated crash RNG off the main stream.
+  crashesEnabled = false;
+  crashSeed = 0;
+  private _crashRng: Randomizer | null = null;
 
   constructor(
     private map: GameMap,
@@ -219,6 +241,43 @@ export class WaterAirManager {
   }
 
   /** Service a ship/aircraft breakdown (reset reliability + clear). */
+  /** Turn aircraft crashes on (dedicated salted RNG off the main stream). */
+  enableAircraftCrashes(gameSeed: number): void {
+    this.crashesEnabled = true;
+    this.crashSeed = (gameSeed ^ AIRCRAFT_CRASH_SALT) >>> 0;
+  }
+  private crashRng(): Randomizer {
+    if (!this._crashRng) {
+      this._crashRng = new Randomizer();
+      this._crashRng.setSeed(this.crashSeed);
+    }
+    return this._crashRng;
+  }
+
+  /** MaybeCrashAirplane (aircraft_cmd.cpp:1384) — rolled when a plane lands. */
+  private maybeCrashAircraft(plane: Aircraft): void {
+    if ((this.crashRng().next() & 0x3fffff) > CRASH_PROB) return; // GB(r,0,22) > prob
+    this.crashAircraft(plane);
+  }
+
+  private crashAircraft(plane: Aircraft): void {
+    if (plane.crashed) return;
+    plane.crashed = true;
+    plane.crashCtr = 1;
+    plane.victims = this.crashRng().next() % (plane.paxAboard + 1); // RandomRange(pass+1)
+    plane.paxAboard = 0;
+    plane.mailAboard = 0;
+    const tile = this.stations.stations.get(plane.atStation)?.signTile;
+    if (tile !== undefined) this.stations.modifyStationRatingAround(tile, 1, -160, 30);
+    this.hooks.onAircraftCrash?.(plane.id, plane.victims);
+  }
+
+  /** Advance a crashed aircraft; true → remove it (rubble cleared). */
+  private handleCrashedAircraft(plane: Aircraft): boolean {
+    plane.crashCtr += 3;
+    return plane.crashCtr >= AIRCRAFT_CRASH_MAX;
+  }
+
   serviceShip(shipId: number): void {
     const s = this.ships.get(shipId);
     if (s?.breakdown) serviceBreakdown(s.breakdown, this.shipReliabilityNow(s.spec));
@@ -235,6 +294,9 @@ export class WaterAirManager {
       bdTick: this.bdTick,
       gameMonths: this.gameMonths,
       bdRngState: this._bdRng ? [this._bdRng.state[0], this._bdRng.state[1]] : null,
+      crashesEnabled: this.crashesEnabled,
+      crashSeed: this.crashSeed,
+      crashRngState: this._crashRng ? [this._crashRng.state[0], this._crashRng.state[1]] : null,
     };
   }
   restoreState(st: WaterAirManagerState): void {
@@ -247,6 +309,14 @@ export class WaterAirManager {
       this._bdRng.state = [st.bdRngState[0] >>> 0, st.bdRngState[1] >>> 0];
     } else {
       this._bdRng = null;
+    }
+    this.crashesEnabled = st.crashesEnabled ?? false;
+    this.crashSeed = st.crashSeed ?? 0;
+    if (st.crashRngState) {
+      this._crashRng = new Randomizer();
+      this._crashRng.state = [st.crashRngState[0] >>> 0, st.crashRngState[1] >>> 0];
+    } else {
+      this._crashRng = null;
     }
   }
 
@@ -435,6 +505,11 @@ export class WaterAirManager {
   }
 
   private tickAircraft(plane: Aircraft, tick: number, newDay: boolean): void {
+    // P4g: a crashed plane runs its rubble timer, then is removed.
+    if (plane.crashed) {
+      if (this.handleCrashedAircraft(plane)) this.aircraft.delete(plane.id);
+      return;
+    }
     switch (plane.state) {
       case VState.AtStop: {
         if (plane.stops.length === 0) return;
@@ -487,6 +562,11 @@ export class WaterAirManager {
         if (plane.cruiseProgress >= 60) {
           this.runwayBusy.delete(plane.destStation);
           plane.atStation = plane.destStation;
+          // P4g: MaybeCrashAirplane is rolled on the landing (aircraft_cmd.cpp:1017).
+          if (this.crashesEnabled) {
+            this.maybeCrashAircraft(plane);
+            if (plane.crashed) return;
+          }
           plane.state = VState.AtStop;
           plane.loadCycle = 0;
           plane.cruiseProgress = 0;
