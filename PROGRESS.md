@@ -1,6 +1,6 @@
 # Progress
 
-Current phase: **Missing-mechanics run (2026-07-21) — 320 tests, all green + pushed. Shipped 11 phases: GRF save/load (P14i), sprite resolver (P14j), WebGPU verify+fix (P18c), desync detection (P16c), industry processing chains (P9b), breakdown engine + train wiring (P4b/P4c), performance rating + value (P12b), order flags (P6b), subsidies (P9c), conditional orders (P11c). Only non-GPU blockers = real .grf/MIDI assets + deploy (owner). Remaining mechanics backlog: timetables + auto-separation, autoreplace/autorenew, P12c rating live-wiring (needs quarterly economy ledger), breakdowns for RVs/ships/aircraft, transfer/feeder orders, save-state for opt-in subsystems (breakdowns/subsidies/disasters), + breadth (trams, canals/locks, vehicle crashes, town-authority actions, news, level crossings). GPU/asset/deploy items unchanged (three/webgpu migration, 4096² perf, live sprite billboards, MIDI, Pages deploy).**
+Current phase: **Missing-mechanics run (2026-07-21) — 328 tests, all green. Latest: P11e timetables + auto-separation (opt-in). Shipped 12+ phases: timetables (P11e), autoreplace (P11d), GRF save/load (P14i), sprite resolver (P14j), WebGPU verify+fix (P18c), desync detection (P16c), industry processing chains (P9b), breakdown engine + train wiring (P4b/P4c), performance rating + value (P12b), order flags (P6b), subsidies (P9c), conditional orders (P11c). Only non-GPU blockers = real .grf/MIDI assets + deploy (owner). Remaining mechanics backlog: timetables + auto-separation, autoreplace/autorenew, P12c rating live-wiring (needs quarterly economy ledger), breakdowns for RVs/ships/aircraft, transfer/feeder orders, save-state for opt-in subsystems (breakdowns/subsidies/disasters), + breadth (trams, canals/locks, vehicle crashes, town-authority actions, news, level crossings). GPU/asset/deploy items unchanged (three/webgpu migration, 4096² perf, live sprite billboards, MIDI, Pages deploy).**
 
 ## Session summary (2026-07-20 full-implementation run)
 
@@ -16,6 +16,36 @@ every phase tagged and CI-verified on GitHub.
 - P18: WebGPU pass, post-processing, PWA, perf tuning at 4096², public deploy (deploy.yml ready; **blocked on repo being private — Pages needs a public repo**, owner decision)
 
 ## Phase log
+
+### P11e — Timetables + auto-separation (2026-07-21)
+
+- `src/sim/train.ts`: opt-in timetable mechanic (spec docs/spec/22-timetables.md). `TrainOrder` gains
+  `travelTime` / `waitTime` (order_base.h:53-54; present ⇒ timetabled). `Train` gains `currentOrderTime`
+  / `latenessCounter` (signed) / `timetableStart` / `timetableStarted` (base_consist.h:37-39,22).
+  `TrainManager.enableTimetables()` turns it on (default **off** → determinism fixtures byte-identical).
+  When on: `currentOrderTime++` each tick on an active order (train_cmd.cpp:4124); `updateVehicleTimetable`
+  (timetable_cmd.cpp:469-575) runs at arrival (travelling=true) and departure (travelling=false), computing
+  lateness (`lateness -= timetabled − time_taken`, first-destination `lateness = tick − timetableStart`,
+  cycle-mod clamp); `loadTick` holds an early train at the platform until `currentOrderTime ≥
+  max(timetabledWait − lateness, 0)` (vehicle.cpp:2411, economy.cpp:1858) — the actual separation effect.
+  `setTimetableStart(ids, startTick)` distributes `startTick + idx×totalDuration/numVehs` over a route group
+  (CmdSetTimetableStart, timetable_cmd.cpp:377-405; sorted by (currentOrder,id)). Timetable state hashes
+  only when enabled (guarded).
+- Tests: 328 passing (6 new: default-off inert + still delivers; larger wait ⇒ later first departure;
+  overstated travel ⇒ negative lateness; auto-sep distributes timetable_start per formula + resets
+  lateness/started; incomplete/empty group rejected; **replay-deterministic over 6000 ticks with
+  timetables + a start offset**). Per-order times ride the order list in save; vehicle counters + the
+  flag join save/load in P13b.
+
+**Gate checklist**
+- [x] Per-order travel/wait times + signed lateness + first-destination start offset (exact arithmetic)
+- [x] Early arrivals held at the platform (separation); late trains leave sooner
+- [x] Auto-separation distributes timetable_start across a route group (multiply-then-divide)
+- [x] Default off → all existing fixtures + pinned hashes byte-identical (328 green; det + build green)
+
+**Deferred (documented)**: autofill timetable (measure legs into the entries), the remeasure-wait branch,
+`SetVehicleOnTime` / GUI-set commands, exact `VehicleTimetableSorter` OT_LOADING adjustment, timetabled
+conditional-order travel credit (order_cmd.cpp:2031), timetables on RVs/ships/aircraft.
 
 ### P11d — Autoreplace (engine swap on depot visit) (2026-07-21)
 

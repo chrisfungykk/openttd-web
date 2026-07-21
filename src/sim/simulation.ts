@@ -203,6 +203,14 @@ export class Simulation {
         h.u32(train.breakdown.breakdownChance);
         h.u32(train.breakdown.breakdownsSinceService);
       }
+      // Timetable state (P11e) — only hashed when enabled, so default runs and
+      // all existing pinned-hash fixtures are byte-identical.
+      if (s.trainManager.timetablesEnabled) {
+        h.u32(train.currentOrderTime >>> 0);
+        h.u32(train.latenessCounter | 0); // signed
+        h.u32(train.timetableStart >>> 0);
+        h.u32(train.timetableStarted ? 1 : 0);
+      }
     }
     h.array(s.map.type);
     h.array(s.map.height);

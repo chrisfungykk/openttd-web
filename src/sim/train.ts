@@ -82,6 +82,10 @@ export interface TrainOrder {
   condValue?: number;
   /** Conditional order: order index to jump to when the condition holds. */
   skipTo?: number;
+  /** Timetabled travel ticks to this order (order_base.h:54). Present ⇒ travel-timetabled. */
+  travelTime?: number;
+  /** Timetabled wait ticks at this order (order_base.h:53). Present ⇒ wait-timetabled. */
+  waitTime?: number;
 }
 
 let nextTrainId = 1;
@@ -123,6 +127,15 @@ export class Train {
   /** Loading state at a station (ticks remaining in current load cycle). */
   loadingAtStation = 0;
   loadCycle = 0;
+
+  /** Timetable (P11e): ticks elapsed in the current order (base_consist.h:37). */
+  currentOrderTime = 0;
+  /** Signed ticks late; negative = early (base_consist.h:38). */
+  latenessCounter = 0;
+  /** Global tick the timetable begins at; 0 = unset (base_consist.h:39). */
+  timetableStart = 0;
+  /** VehicleFlag::TimetableStarted (base_consist.h:22). */
+  timetableStarted = false;
 
   constructor(depotTile: number) {
     this.id = nextTrainId++;
@@ -199,6 +212,110 @@ export class TrainManager {
   }
   /** Breakdown tick counter (own; drives daily rolls + the delay countdown). */
   private bdTick = 0;
+
+  /**
+   * Timetables (P11e). Opt-in: default off so existing determinism fixtures are
+   * untouched. When on, trains accumulate current-order time, track a signed
+   * lateness counter, hold early arrivals at the platform, and the timetable
+   * state joins the hash + save. Per-order travel/wait times ride the order list.
+   */
+  timetablesEnabled = false;
+  /** Turn timetables on (spec docs/spec/22-timetables.md). */
+  enableTimetables(): void {
+    this.timetablesEnabled = true;
+  }
+
+  /** Timetabled travel/wait ticks for an order (0 when untimetabled). */
+  private getTimetabledTravel(o: TrainOrder): number {
+    return o.travelTime ?? 0;
+  }
+  private getTimetabledWait(o: TrainOrder): number {
+    return o.waitTime ?? 0;
+  }
+
+  /**
+   * Total timetable cycle duration in ticks, or null when the timetable is
+   * incomplete (INVALID_TICKS) — every non-conditional order must have both
+   * travel and wait times (order_cmd.cpp:486, order_base.h:421).
+   */
+  private timetableTotalDuration(orders: TrainOrder[]): number | null {
+    let sum = 0;
+    for (const o of orders) {
+      if (o.type === 'conditional') continue;
+      if (o.travelTime === undefined || o.waitTime === undefined) return null;
+      sum += o.travelTime + o.waitTime;
+    }
+    return sum;
+  }
+
+  /**
+   * UpdateVehicleTimetable (timetable_cmd.cpp:469-575). `travelling` = a travel
+   * leg just finished (arrival); false = a wait leg just finished (departure).
+   * No implicit/auto orders in our model → first_manual_order = 0. Autofill is
+   * not ported (documented deferral).
+   */
+  private updateVehicleTimetable(train: Train, travelling: boolean): void {
+    const timeTaken = train.currentOrderTime;
+    train.currentOrderTime = 0;
+
+    const order = train.orders[train.currentOrder];
+    if (!order) return;
+
+    let justStarted = false;
+    if (train.currentOrder === 0 && travelling) {
+      justStarted = !train.timetableStarted;
+      if (train.timetableStart !== 0) {
+        const ttCounter = this.hooks.currentTick?.() ?? 0;
+        train.latenessCounter = ttCounter - train.timetableStart; // :498
+        train.timetableStart = 0;
+      }
+      train.timetableStarted = true;
+    }
+
+    if (!train.timetableStarted) return; // :506
+    if (justStarted) return; // :518
+
+    const timetabled = travelling ? this.getTimetabledTravel(order) : this.getTimetabledWait(order); // :550
+
+    // Early-but-untimetabled waits still bank lateness while early (:556).
+    if (timetabled === 0 && (travelling || train.latenessCounter >= 0)) return;
+
+    train.latenessCounter -= timetabled - timeTaken; // :558
+
+    if (train.latenessCounter > timetabled) { // :565
+      const cycle = this.timetableTotalDuration(train.orders);
+      if (cycle !== null && train.latenessCounter > cycle) {
+        train.latenessCounter %= cycle;
+      }
+    }
+  }
+
+  /**
+   * Distribute timetable start ticks across a shared-order group for auto-
+   * separation (CmdSetTimetableStart, timetable_cmd.cpp:377-405). `trainIds` is
+   * the route group; each vehicle gets `startTick + idx*totalDuration/numVehs`.
+   * Requires a complete timetable. Sorted by (currentOrder, id) — deterministic
+   * (upstream VehicleTimetableSorter, minus the OT_LOADING adjustment we can't
+   * reproduce). Returns false when the timetable is incomplete or the group empty.
+   */
+  setTimetableStart(trainIds: number[], startTick: number): boolean {
+    const vehs = trainIds
+      .map((id) => this.trains.get(id))
+      .filter((t): t is Train => !!t);
+    if (vehs.length === 0) return false;
+    const totalDuration = this.timetableTotalDuration(vehs[0]!.orders);
+    if (totalDuration === null) return false;
+    vehs.sort((a, b) => (a.currentOrder - b.currentOrder) || (a.id - b.id));
+    const numVehs = vehs.length;
+    let idx = 0;
+    for (const w of vehs) {
+      w.latenessCounter = 0;
+      w.timetableStarted = false;
+      w.timetableStart = startTick + Math.trunc((idx * totalDuration) / numVehs); // :400
+      idx++;
+    }
+    return true;
+  }
 
   constructor(
     private map: GameMap,
@@ -431,6 +548,12 @@ export class TrainManager {
     }
     const newDay = this.breakdownsEnabled && this.bdTick % DAY_TICKS === 0;
     for (const train of this.trains.values()) {
+      // Timetable: current-order time advances every tick on an active order
+      // (train_cmd.cpp:4124), regardless of the 40-tick load cadence.
+      if (this.timetablesEnabled &&
+          (train.state === TrainState.Moving || train.state === TrainState.Loading)) {
+        train.currentOrderTime++;
+      }
       if (train.state === TrainState.Loading) {
         this.loadTick(train);
       } else if (train.state === TrainState.Moving) {
@@ -575,6 +698,9 @@ export class TrainManager {
       train.state = TrainState.Stopped;
       return;
     }
+
+    // Timetable: the travel leg to this order has finished (vehicle.cpp:2194).
+    if (this.timetablesEnabled) this.updateVehicleTimetable(train, true);
 
     if (dest.type === 'goto_depot' && getRailTileType(this.map, dest.tile) === RailTileType.Depot) {
       // Servicing resets reliability + clears the breakdown accumulators.
@@ -758,6 +884,15 @@ export class TrainManager {
 
     // Full-load: wait at the platform until every loadable wagon is full.
     if (order.fullLoad && this.hasFreeCapacity(train)) return;
+
+    // Timetable: hold at the platform while the vehicle is early
+    // (vehicle.cpp:2411, economy.cpp:1858). wait = max(timetabledWait − lateness, 0).
+    // Once satisfied, close the wait leg (travelling=false) before departing.
+    if (this.timetablesEnabled) {
+      const wait = Math.max(this.getTimetabledWait(order) - train.latenessCounter, 0);
+      if (train.currentOrderTime < wait) return;
+      this.updateVehicleTimetable(train, false);
+    }
 
     // 3) Done: next order, depart
     train.currentOrder = (train.currentOrder + 1) % Math.max(1, train.orders.length);
