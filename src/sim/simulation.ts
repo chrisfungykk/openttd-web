@@ -211,6 +211,11 @@ export class Simulation {
         h.u32(t.isCity ? 1 : 0);
         h.u32(t.timeUntilRebuild >>> 0);
       }
+      // New Towns (T2) per-town service counters — guarded on that flag.
+      if (s.townManager.newTownsEnabled) {
+        h.u32(t.cargoServedThisMonth >>> 0);
+        h.u32(t.cargoServedLastMonth >>> 0);
+      }
     }
     // Vanilla-towns manager state (T1): growth-speed + the dedicated RNG state.
     if (s.townManager.vanillaTownsEnabled) {

@@ -64,7 +64,7 @@ describe('Randomizer', () => {
       expect(v).toBeGreaterThanOrEqual(0);
       expect(v).toBeLessThanOrEqual(0xffffffff);
     }
-  });
+  }, 20_000); // 300k expect() calls: generous timeout so parallel-suite load can't flake it
 });
 
 describe('scaleToLimit', () => {

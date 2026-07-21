@@ -103,6 +103,14 @@ export class GameState {
     this.townManager.enableVanillaTowns(this.seed, growthSpeed);
   }
 
+  /**
+   * Turn on the experimental "New Towns" layer (T2, non-upstream fan design):
+   * population tiers + growth tied to cargo service. Zero RNG; composes with T1.
+   */
+  enableNewTowns(): void {
+    this.townManager.enableNewTowns();
+  }
+
   /** Turn subsidies on (offers appear monthly; awarded routes pay ×3). */
   enableSubsidies(): void {
     this.subsidyManager = new SubsidyManager(this.seed);

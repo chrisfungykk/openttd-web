@@ -2,9 +2,19 @@
 
 A faithful, from-scratch **TypeScript reimplementation of OpenTTD** that runs natively in the browser — no Emscripten, no WASM compile of the C++ binary. The simulation core is ported subsystem-by-subsystem from the [OpenTTD](https://github.com/OpenTTD/OpenTTD) source (pinned at 15.3) for exact gameplay fidelity, while the presentation layer is rebuilt in 3D with Three.js: PBR materials, orbitable camera with isometric lock, progressive asset fidelity.
 
-> **Status: Phase 0 (Foundation) — scaffold, determinism core, CI.** Not yet a game.
+> **Status: playable.** All 19 planned phases (P0–P18) are substantially implemented, plus a camera/perf/towns polish run (C1/R1/T1/T2). **402 tests green** (oracle fixtures + byte-identical determinism replay). A new game generates a TGP world, you lay rail/road/water, run trains/road-vehicles/ships/aircraft, wire signals, serve towns and industries, and watch a deterministic economy tick — all in a 3D Three.js presentation. See [docs/ROADMAP.md](docs/ROADMAP.md) for what's shipped vs the remaining backlog.
 
 This is a study project: the goal is to learn, document, and demonstrate how a full C++ game of OpenTTD's scale can be faithfully ported to the modern web platform.
+
+## Playing
+
+`npm run dev`, open the local URL, and click **Generate world** (or **Quick start**). Controls:
+
+- **Drag** to orbit (middle / right / Ctrl+left mouse), **left-drag / WASD / arrows** to pan, **wheel** to zoom (bounded).
+- **Q / E** rotate the view 90°, **I** resets to isometric (also the ⟲ ◇ ⟳ toolbar buttons).
+- **5** builds a demo rail line; **1–4** rail, **T/G** raise/lower, **B** tree, **X** clear at the cursor.
+- **Space** pause, **1×/2×/4×** speed on the toolbar, **P** performance HUD, **Ctrl+S** save.
+- Toolbar windows: Finances, Vehicles, Stations, Industries, Towns, Map. Map sizes 64²–256² (512² pending a real-GPU perf pass).
 
 ## Why this is different
 
@@ -26,11 +36,12 @@ See [docs/TECH_SPEC.md](docs/TECH_SPEC.md) and [docs/ROADMAP.md](docs/ROADMAP.md
 
 ```bash
 npm install
-npm run dev        # dev server
-npm test           # test suite (oracle fixtures + determinism)
-npm run typecheck  # tsc strict
-npm run lint       # eslint incl. sim-boundary determinism rules
-npm run build      # production build
+npm run dev          # dev server
+npm test             # full suite (oracle fixtures + determinism) — 402 tests
+npm run determinism  # determinism replay suite only
+npm run typecheck    # tsc strict
+npm run lint         # eslint incl. sim-boundary determinism rules
+npm run build        # production build
 ```
 
 The upstream reference sources are cloned locally (gitignored):

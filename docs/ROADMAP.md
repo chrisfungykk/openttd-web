@@ -27,3 +27,66 @@ MVP profit loop lands at P6; always-playable from P1 on.
 | 18 | SOTA graphics (G3) + perf + ship | L | WebGPU solid, post-processing (SSAO/bloom/AA), day-night + seasons, water/shore shaders, LOD, PWA offline, touch, perf tuning (4096² + 5k vehicles), deploy (GitHub Pages), final QA. Gate: full playthrough QA; perf budgets green; deployed URL playable. |
 
 **Graphics track**: G0=P1 (terrain look v1) → G1 after P6 (first beauty pass) → G2 in P12 → G3 in P18. Rule: each content phase ships real models from asset packs at introduction — no placeholder cubes past its own gate.
+
+---
+
+# Roadmap v2 — reconciliation + consolidated backlog (2026-07-21)
+
+The 19-phase plan above is **substantially implemented** (P0–P18), plus a post-parity
+camera/perf/towns polish run (C1/R1/T1/T2). 402 tests green; determinism replay
+byte-identical. This section reconciles the plan with reality and consolidates every
+outstanding "Deferred (documented)" item from PROGRESS.md into one backlog.
+
+## Status vs the plan
+
+| # | Phase | State |
+|---|---|---|
+| 0–3 | Foundation / terrain / landscape / rail | ✅ shipped |
+| 4 | Trains | ✅ movement, YAPF, physics, breakdowns, crashes, autoreplace/renew, timetables |
+| 5 | Signals | ✅ block + path (PBS) reservations |
+| 6 | Stations / cargo / money | ✅ profit loop, ratings, order flags, transfer/feeder |
+| 7 | Roads / RVs | ✅ + trams (infra), canals/locks, level crossings |
+| 8 | Towns | ✅ gen/growth/houses/authority + **T1 cities/growth-speed/modernization**, **T2 tiers/service growth (opt-in fan design)** |
+| 9 | Industries / economy | ✅ chains, subsidies, rating + quarterly ledger, company value |
+| 10 | Ships / aircraft | ✅ water/air vehicles + save; airport FSM depth deferred |
+| 11 | Fleet / cargodist | ✅ timetables, conditional/shared orders, autoreplace, link graph |
+| 12 | UI parity + G2 | ⚠️ transit-console UI (U1) + core windows; full window set + localization + G2 shadows deferred |
+| 13 | Persistence / editor | ✅ save v5 (round-trip hash-identical); `.sav` importer + scenario editor deferred |
+| 14 | NewGRF | ✅ container/actions/VarAction2/resolver/save; live sprite billboards need real .grf assets |
+| 15 | Script API | ✅ quickjs sandbox + AI/GS surface + reference AI |
+| 16 | Multiplayer | ✅ lockstep client + dedicated server + desync detection; resync + join-in-progress deferred |
+| 17 | Audio / sweep | ✅ SFX (.cat + WebAudio), news log, cheats, console, disasters; OpenMSX MIDI needs soundfont assets |
+| 18 | SOTA graphics / ship | ⚠️ WebGL2 solid + backend resolver + PWA; WebGPU node-materials, post-processing, 512²/4096² real-GPU pass, deploy deferred |
+
+## Consolidated backlog (by subsystem)
+
+**Graphics / GPU (blocked on real GPU or assets)**
+- Full `three/webgpu` + TSL node-material migration (L) — gated behind `resolveBackend`. *Blocker: dev effort + on-device GPU.*
+- 512²/4096² real-GPU perf pass + the `DISABLED_SIZES` 512 flip (M) — sim proven fine at 0.017 ms/tick (R1 soak); render fps needs real hardware. *Blocker: owner GPU.*
+- Post-processing (SSAO/bloom/FXAA), day-night + seasons, water/shore shaders, LOD, G2 shadows (L).
+- Live NewGRF sprite billboards, drag-build ghost preview, catenary, rivers/rocks/fields, snow/desert transitions, Uint8 vertex colors, zoom-to-cursor, per-instance incremental rebuilds (S–M).
+
+**Assets (owner-provided)**
+- Real base-set `.grf` graphics + OpenMSX soundfont MIDI (M). *Blocker: licensed/owner assets.*
+- Real low-poly GLB model packs per climate (Kenney/Quaternius) replacing G0 boxes (L).
+
+**Deploy (owner decision)**
+- GitHub Pages deploy (`deploy.yml` ready). *Blocker: repo must be public.*
+
+**Simulation depth (unblocked)**
+- Towns: house cargo-acceptance income gate (T1 item 4 — formula captured in spec 10 from station_cmd.cpp), construction-driven rating deltas (item 5), multi-tile houses, 4 town road layouts, per-tile house age + `minimum_life` gates, town noise model (M).
+- New Towns essay's larger mechanics: assimilation, territory claiming, industry centers, HQ warehouses (L, non-upstream — spec 29).
+- Presignals nuance, cargodist MCF tuning, airport state-machine depth, disaster FSMs, processing-industry abandonment, per-type subsidy cadence (M).
+- Breakdowns/timetables/crashes for RVs/ships/aircraft (train-complete) (M).
+
+**Persistence / tooling (unblocked)**
+- Upstream-compatible `.sav` importer, scenario editor, PNG heightmap import, save-version upgrade path (L).
+
+**UI / parity (browser-tier)**
+- Full upstream window set, localization framework, in-toolbar build tools, settings panel, news ticker UI, window resize/snap (M).
+
+**Multiplayer (unblocked)**
+- Resync-from-snapshot on desync, mid-game join-in-progress, admin/chat polish (L).
+
+Sizes: S <1 session · M ≈1 · L ≈2–3 · XL ≈4+. Every future phase keeps the gate ritual
+(checks → PROGRESS.md → commit + push + tag → STOP).

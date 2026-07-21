@@ -9,6 +9,7 @@ import { Simulation } from '../sim/simulation';
 import { TrainState } from '../sim/train';
 import { WindowManager } from './windows';
 import { GameMap, TileType } from '../sim/map';
+import { tierName } from '../sim/town_tiers';
 
 export interface ToolbarControls {
   paused: boolean;
@@ -242,9 +243,12 @@ export class Toolbar {
   }
   private renderTowns(body: HTMLElement): void {
     const s = this.sim.state;
-    let html = '<table class="ottd-table"><tr><th>Town</th><th class="num">Pop.</th><th class="num">Houses</th></tr>';
+    const tiers = s.townManager.newTownsEnabled; // T2: show the fan-design tier column
+    let html = `<table class="ottd-table"><tr><th>Town</th>${tiers ? '<th>Tier</th>' : ''}<th class="num">Pop.</th><th class="num">Houses</th></tr>`;
     for (const t of s.townManager.towns.values()) {
-      html += `<tr><td>${t.name}</td><td class="num">${t.population.toLocaleString()}</td><td class="num">${t.numHouses}</td></tr>`;
+      const name = t.isCity ? `${t.name} <span class="ottd-badge go">city</span>` : t.name;
+      const tierCell = tiers ? `<td>${tierName(t.population)}</td>` : '';
+      html += `<tr><td>${name}</td>${tierCell}<td class="num">${t.population.toLocaleString()}</td><td class="num">${t.numHouses}</td></tr>`;
     }
     body.innerHTML = html + '</table>';
   }

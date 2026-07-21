@@ -85,6 +85,8 @@ interface SaveData {
   subsidies?: { subsidies: Subsidy[]; rngState: [number, number] } | undefined;
   /** Vanilla-towns manager state (T1); present only when the flag is on. */
   townMeta?: { growthSpeed: number; extRngState: [number, number] } | undefined;
+  /** New Towns (T2) opt-in flag; present only when the flag is on. */
+  newTownsEnabled?: boolean | undefined;
 }
 
 export function saveGame(sim: Simulation): Uint8Array {
@@ -235,6 +237,9 @@ export function saveGame(sim: Simulation): Uint8Array {
       // Vanilla towns (T1) — only meaningful when the flag is on.
       isCity: t.isCity,
       timeUntilRebuild: t.timeUntilRebuild,
+      // New Towns (T2) service counters — only meaningful when that flag is on.
+      cargoServedThisMonth: t.cargoServedThisMonth,
+      cargoServedLastMonth: t.cargoServedLastMonth,
     })),
     industries: [...s.industryManager.industries.values()].map((i) => ({
       id: i.id,
@@ -251,6 +256,7 @@ export function saveGame(sim: Simulation): Uint8Array {
     townMeta: s.townManager.vanillaTownsEnabled
       ? { growthSpeed: s.townManager.growthSpeed, extRngState: s.townManager.townExtRngState() }
       : undefined,
+    newTownsEnabled: s.townManager.newTownsEnabled || undefined,
     trainMeta: s.trainManager.serializeState(),
     roadVehMeta: s.roadVehicles.serializeState(),
     ledger: { cur: s.ledger.cur, old: s.ledger.old, numValid: s.ledger.numValid },
@@ -458,6 +464,9 @@ export function loadGame(bytes: Uint8Array): Simulation {
     // Vanilla towns (T1) — v4 saves lack these → flag-off defaults.
     town.isCity = (td['isCity'] as boolean) ?? false;
     town.timeUntilRebuild = (td['timeUntilRebuild'] as number) ?? 0;
+    // New Towns (T2) service counters.
+    town.cargoServedThisMonth = (td['cargoServedThisMonth'] as number) ?? 0;
+    town.cargoServedLastMonth = (td['cargoServedLastMonth'] as number) ?? 0;
     s.townManager.updateRadius(town);
     s.townManager.towns.set(town.id, town);
   }
@@ -468,6 +477,7 @@ export function loadGame(bytes: Uint8Array): Simulation {
     s.townManager.vanillaTownsEnabled = true;
     s.townManager.restoreTownExtRng(data.townMeta.growthSpeed, data.townMeta.extRngState);
   }
+  if (data.newTownsEnabled) s.townManager.newTownsEnabled = true;
 
   // Industries
   for (const idd of data.industries) {

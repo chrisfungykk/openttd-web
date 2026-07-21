@@ -20,6 +20,7 @@ import { Randomizer, chance16I } from './random';
 import { ClearGround, getClearGround, makeClear } from './clear';
 import { RoadBits, RoadBuilder, isRoadTile, makeRoadNormal } from './road';
 import { HOUSE_SPECS, HOUSE_BY_ID, HouseSpec } from './data/houses';
+import { applyServiceBonus } from './town_tiers';
 import { englishOriginalTownName } from './data/townnames';
 import { StationManager } from './station';
 import { Prices } from './prices';
@@ -85,6 +86,11 @@ export class Town {
   /** Per-town house-rebuild countdown (T1, town.h time_until_rebuild) — reaches
    *  0 → one house modernized. Only advanced when vanillaTownsEnabled. */
   timeUntilRebuild = 0;
+  /** New Towns (T2, non-upstream): cargo units the town's houses got transported
+   *  away this / last month. Only touched when newTownsEnabled; drives the
+   *  service growth bonus. No RNG. */
+  cargoServedThisMonth = 0;
+  cargoServedLastMonth = 0;
 
   /** Local-authority state (P10b, town.h:82-86). Lazily populated — empty in
    *  normal play, so guarded out of the hash until used. */
@@ -151,6 +157,17 @@ export class TownManager {
   /** Town growth-speed setting 0..4 (difficulty.town_growth_rate); 2 = normal. */
   growthSpeed = 2;
   private _townExtRng: Randomizer | null = null;
+
+  /**
+   * New Towns (T2) — separate opt-in, NON-UPSTREAM fan design (energetic2 essay).
+   * Default OFF; zero RNG (service counters only). Composes with the T1 model.
+   */
+  newTownsEnabled = false;
+
+  /** Turn on the New Towns tier/service-growth layer (no RNG). */
+  enableNewTowns(): void {
+    this.newTownsEnabled = true;
+  }
 
   constructor(
     private map: GameMap,
@@ -275,6 +292,11 @@ export class TownManager {
       if (t.fundBuildingsMonths > 0) t.fundBuildingsMonths--;
       if (t.exclusiveCounter > 0 && --t.exclusiveCounter === 0) t.exclusivity = 0;
       for (const [c, v] of t.unwanted) if (v > 0) t.unwanted.set(c, v - 1);
+      // New Towns (T2): roll this month's cargo-service tally into last month.
+      if (this.newTownsEnabled) {
+        t.cargoServedLastMonth = t.cargoServedThisMonth;
+        t.cargoServedThisMonth = 0;
+      }
     }
   }
 
@@ -370,7 +392,10 @@ export class TownManager {
     const growthMultiplier = this.growthSpeed !== 0 ? this.growthSpeed - 1 : 1;
     m >>= growthMultiplier;
     if (t.isCity) m = Math.trunc(m / 2); // cities grow twice as fast (town_cmd.cpp:3854)
-    return townTicksToGameTicks(Math.trunc(m / (Math.trunc(t.numHouses / 50) + 1)));
+    let rate = townTicksToGameTicks(Math.trunc(m / (Math.trunc(t.numHouses / 50) + 1)));
+    // New Towns (T2, non-upstream): well-served towns grow faster (composes with T1).
+    if (this.newTownsEnabled) rate = applyServiceBonus(rate, t.cargoServedLastMonth);
+    return rate;
   }
 
   private countActiveStations(t: Town): number {
@@ -550,7 +575,14 @@ export class TownManager {
         best = st;
       }
     }
-    if (best) this.stations.addCargo(best, cargo, amount, tick);
+    if (best) {
+      this.stations.addCargo(best, cargo, amount, tick);
+      // New Towns (T2): credit the owning town's monthly cargo-service tally.
+      if (this.newTownsEnabled) {
+        const town = this.towns.get(getHouseTownId(this.map, tile));
+        if (town) town.cargoServedThisMonth += amount;
+      }
+    }
   }
 
   /** Worldgen: found n towns at random suitable tiles. */

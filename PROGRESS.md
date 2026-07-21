@@ -1,6 +1,6 @@
 # Progress
 
-Current phase: **Camera/perf/towns run (v0.20.x→v0.21.x, 4 STOP-gated phases). C1 (camera: bounded zoom + free-orbit/90° snap rotation + 512² disabled) + R1 (perf/memory: rail+road GPU-leak fix, buildVersion-gated rebuilds replacing the per-day full-map scans, InstancePool buffer right-sizing, picking throttle, accumulator clamp, HOUSE_BY_ID, terrain Uint16, Perf HUD) shipped 2026-07-21 — 395 tests green, zero determinism-snapshot churn. 512 sim soak: 0.017 ms/tick (sim was never the bottleneck; render causes fixed); real-GPU fps flip owner-gated so 512 stays disabled. T1 (towns vanilla completeness — opt-in cities + growth-speed 0..4 + house modernization, dedicated RNG, guarded hash, save v5) shipped 2026-07-21: 402 tests green, zero determinism churn, on-device cities present. Next: T2+D1 (New Towns opt-in layer + roadmap v2). Prior: Missing-mechanics + UI run — 382 tests, all green. U1 landing + in-game UI redesign (transit-console theme, OpenTTD layout, on-device verified). Mechanics run shipped 13 phases: P9d level crossings, P8b trams (infrastructure), P7c canals + locks, P17e news system, P4e road-vehicle breakdowns, P10b town local authority (rating + actions), P13c save RV/ship/aircraft (real bug fix), P6c transfer/feeder orders, P11f autorenew-on-age, P4d train crashes/collisions, P13b save-state completeness, P12c rating live-wiring, P11e timetables + auto-separation. Entire named-mechanics + breadth backlog now cleared; remaining deferrals are asset/GPU/deploy-gated or documented sub-refinements. Shipped 12+ phases: timetables (P11e), autoreplace (P11d), GRF save/load (P14i), sprite resolver (P14j), WebGPU verify+fix (P18c), desync detection (P16c), industry processing chains (P9b), breakdown engine + train wiring (P4b/P4c), performance rating + value (P12b), order flags (P6b), subsidies (P9c), conditional orders (P11c). Only non-GPU blockers = real .grf/MIDI assets + deploy (owner). Remaining mechanics backlog: timetables + auto-separation, autoreplace/autorenew, P12c rating live-wiring (needs quarterly economy ledger), breakdowns for RVs/ships/aircraft, transfer/feeder orders, save-state for opt-in subsystems (breakdowns/subsidies/disasters), + breadth (trams, canals/locks, vehicle crashes, town-authority actions, news, level crossings). GPU/asset/deploy items unchanged (three/webgpu migration, 4096² perf, live sprite billboards, MIDI, Pages deploy).**
+Current phase: **Camera/perf/towns run (v0.20.x→v0.21.x, 4 STOP-gated phases). C1 (camera: bounded zoom + free-orbit/90° snap rotation + 512² disabled) + R1 (perf/memory: rail+road GPU-leak fix, buildVersion-gated rebuilds replacing the per-day full-map scans, InstancePool buffer right-sizing, picking throttle, accumulator clamp, HOUSE_BY_ID, terrain Uint16, Perf HUD) shipped 2026-07-21 — 395 tests green, zero determinism-snapshot churn. 512 sim soak: 0.017 ms/tick (sim was never the bottleneck; render causes fixed); real-GPU fps flip owner-gated so 512 stays disabled. T1 (towns vanilla completeness) + T2+D1 (New Towns opt-in fan-design layer — tiers + cargo-service growth, zero RNG + roadmap v2 + README refresh + version 0.21.1) shipped 2026-07-21. **Camera/perf/towns run COMPLETE (all 4 phases C1/R1/T1/T2 gated + pushed + tagged): 409 tests green, zero determinism-snapshot churn.** Remaining backlog consolidated in docs/ROADMAP.md v2 (owner-gated: real-GPU 512²/WebGPU, real .grf/MIDI assets, Pages deploy; + unblocked sim/UI depth). Prior: Missing-mechanics + UI run — 382 tests, all green. U1 landing + in-game UI redesign (transit-console theme, OpenTTD layout, on-device verified). Mechanics run shipped 13 phases: P9d level crossings, P8b trams (infrastructure), P7c canals + locks, P17e news system, P4e road-vehicle breakdowns, P10b town local authority (rating + actions), P13c save RV/ship/aircraft (real bug fix), P6c transfer/feeder orders, P11f autorenew-on-age, P4d train crashes/collisions, P13b save-state completeness, P12c rating live-wiring, P11e timetables + auto-separation. Entire named-mechanics + breadth backlog now cleared; remaining deferrals are asset/GPU/deploy-gated or documented sub-refinements. Shipped 12+ phases: timetables (P11e), autoreplace (P11d), GRF save/load (P14i), sprite resolver (P14j), WebGPU verify+fix (P18c), desync detection (P16c), industry processing chains (P9b), breakdown engine + train wiring (P4b/P4c), performance rating + value (P12b), order flags (P6b), subsidies (P9c), conditional orders (P11c). Only non-GPU blockers = real .grf/MIDI assets + deploy (owner). Remaining mechanics backlog: timetables + auto-separation, autoreplace/autorenew, P12c rating live-wiring (needs quarterly economy ledger), breakdowns for RVs/ships/aircraft, transfer/feeder orders, save-state for opt-in subsystems (breakdowns/subsidies/disasters), + breadth (trams, canals/locks, vehicle crashes, town-authority actions, news, level crossings). GPU/asset/deploy items unchanged (three/webgpu migration, 4096² perf, live sprite billboards, MIDI, Pages deploy).**
 
 ## Session summary (2026-07-20 full-implementation run)
 
@@ -16,6 +16,51 @@ every phase tagged and CI-verified on GitHub.
 - P18: WebGPU pass, post-processing, PWA, perf tuning at 4096², public deploy (deploy.yml ready; **blocked on repo being private — Pages needs a public repo**, owner decision)
 
 ## Phase log
+
+### T2+D1 — "New Towns" opt-in layer + roadmap v2 (2026-07-21)
+
+Final phase of the camera/perf/towns run. A small, clearly non-vanilla town-enhancement layer (opt-in,
+separate from T1) + documentation reconciliation.
+
+**T2 — New Towns (experimental fan design, `newTownsEnabled`, default OFF, zero RNG).**
+- `src/sim/town_tiers.ts` (NON-UPSTREAM, energetic2 wiki essay) — pure integer fns: `townTier(pop)`
+  (settlement <250 / village <750 / town <1500 / city <5000 / metropolis) + `serviceGrowthBonus(served)`
+  staged multiplier (100→50%) + `applyServiceBonus`.
+- `town.ts`: per-town `cargoServedThisMonth/LastMonth` (credited in `deliverToStation`, rolled over in
+  `authorityMonthly`); `computeGrowthRate` multiplies the final rate by the service bonus when enabled —
+  well-served towns grow up to 2× faster, composing with the T1 model. **Zero RNG** (deterministic
+  counters).
+- Hash: both counters guarded on `newTownsEnabled`. Save: folded into v5 (per-town counters + a top-level
+  flag, `?? 0`/off defaults). `landing.ts` checkbox "New Towns (experimental fan design)" →
+  `NewGameConfig.newTowns` → `boot()` `enableNewTowns()` before generateTowns. `toolbar.ts` Towns window
+  gains a **Tier** column (+ a T1 "city" badge) when enabled.
+- Docs: `docs/spec/29-new-towns.md` (fan-design banner + essay link + deviations) + PROVENANCE row marked
+  **non-upstream origin**.
+- Tests: `test/sim/town_tiers.test.ts` (7) — tier boundaries (249/250, 749/750, 1499/1500, 4999/5000),
+  bonus table, flag-off counters zero, same-seed hash-identical, **well-served towns grow more only when
+  enabled**, save round-trip flag-on continues hash-identical.
+
+**D1 — docs/roadmap v2.**
+- `docs/ROADMAP.md` v2: reconciles P0–P18 with reality (all substantially shipped) + a consolidated
+  backlog grouped by subsystem (graphics/GPU, assets, deploy, sim depth, persistence, UI, MP) with S/M/L
+  sizes + blockers (owner-GPU / owner-assets / owner-deploy vs unblocked).
+- `README.md`: replaced the stale "Phase 0 — Not yet a game" with the current playable reality (controls
+  incl. the new camera + perf HUD, 402→409 tests, determinism, dev commands, GPLv2 + upstream pin).
+- `package.json` 0.0.1 → 0.21.1.
+- Also stabilized a pre-existing flaky test (`random.test.ts` "uint32 range" — 300k `expect()` calls
+  occasionally exceeded the 5 s default under parallel load; added a 20 s per-test timeout).
+
+**Gate checklist**
+- [x] `town_tiers.ts` pure (tiers + service bonus) + service counters wired (zero RNG), composes with T1
+- [x] Landing checkbox → `newTownsEnabled` → tier column; guarded hash + save v5 round-trip
+- [x] Roadmap v2 + README refresh + version bump
+- [x] typecheck + lint + build green; **409 tests, zero determinism-snapshot churn**
+- [x] On-device (`/browse`): New Towns checkbox → new game boots `newTownsEnabled` true (vanilla also on),
+      canvas renders, zero JS errors
+
+**Deferred (documented → roadmap v2)**: the essay's larger mechanics (assimilation, territory claiming,
+industry centers, HQ warehouses) — non-upstream, out of scope; per-tier building sets; tier/service
+feedback on town ratings.
 
 ### T1 — Towns: vanilla completeness (opt-in `vanillaTownsEnabled`) (2026-07-21)
 

@@ -11,6 +11,8 @@ export interface NewGameConfig {
   seed: number;
   size: number;
   landscape: LandscapeType;
+  /** T2 opt-in: experimental "New Towns" fan-design layer (tiers + service growth). */
+  newTowns?: boolean;
 }
 export interface LoadGameConfig {
   mode: 'load';
@@ -76,6 +78,11 @@ export function showLanding(parent: HTMLElement, onStart: (cfg: StartConfig) => 
             </div>
           </div>
 
+          <label class="ottd-field" style="flex-direction:row;align-items:center;gap:8px;cursor:pointer">
+            <input type="checkbox" id="lg-newtowns" style="width:15px;height:15px;accent-color:var(--go)" />
+            <span style="font-size:13px">New Towns <span style="color:var(--ink-faint);font-size:11px">— experimental fan design (tiers + cargo-driven growth)</span></span>
+          </label>
+
           <button id="lg-start" class="ottd-btn primary block"><span class="icon">▸</span> Generate world</button>
         </section>
 
@@ -115,14 +122,16 @@ export function showLanding(parent: HTMLElement, onStart: (cfg: StartConfig) => 
 
   $('#lg-reseed').addEventListener('click', () => { seedInput.value = String(randSeed()); });
 
-  const startNew = (seed: number, size: number, landscape: LandscapeType): void =>
-    dismiss({ mode: 'new', seed, size, landscape });
+  const newTownsChk = $<HTMLInputElement>('#lg-newtowns');
+
+  const startNew = (seed: number, size: number, landscape: LandscapeType, newTowns = false): void =>
+    dismiss({ mode: 'new', seed, size, landscape, newTowns });
 
   $('#lg-start').addEventListener('click', () => {
     const seed = (Number(seedInput.value) >>> 0) || randSeed();
     let size = Number(sizeSel.value);
     if (DISABLED_SIZES.has(size)) size = 256; // guard: disabled sizes fall back to 256
-    startNew(seed, size, landSel.value as LandscapeType);
+    startNew(seed, size, landSel.value as LandscapeType, newTownsChk.checked);
   });
   $('#lg-quick').addEventListener('click', () => startNew(randSeed(), 256, 'temperate'));
 
