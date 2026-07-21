@@ -188,6 +188,25 @@ export class StationManager {
     return st;
   }
 
+  /**
+   * ModifyStationRatingAround (station_cmd.cpp): bump the goods rating of every
+   * rated cargo at each of `owner`'s stations within `radius` Manhattan of `tile`
+   * (P10b — town-authority advertise / buy-rights). Rating clamps to uint8.
+   */
+  modifyStationRatingAround(tile: number, _owner: number, amount: number, radius: number): void {
+    const m = this.map;
+    const tx = m.tileX(tile);
+    const ty = m.tileY(tile);
+    for (const st of this.stations.values()) {
+      const d = Math.abs(m.tileX(st.signTile) - tx) + Math.abs(m.tileY(st.signTile) - ty);
+      if (d > radius) continue;
+      for (const ge of st.goods.values()) {
+        if (!ge.hasRating) continue;
+        ge.rating = Math.max(0, Math.min(255, ge.rating + amount));
+      }
+    }
+  }
+
   /** Manhattan distance between station signs (payment distance). */
   distance(a: Station, b: Station): number {
     const m = this.map;

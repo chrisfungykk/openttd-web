@@ -23,6 +23,11 @@ import { HOUSE_SPECS, HouseSpec } from './data/houses';
 import { englishOriginalTownName } from './data/townnames';
 import { StationManager } from './station';
 import { Prices } from './prices';
+import {
+  RATING_INITIAL, RATING_BRIBE_UP_STEP, RATING_BRIBE_MAXIMUM, RATING_BRIBE_DOWN_TO,
+  TownAction, TOWN_ACTION_COSTS, PR_TOWN_ACTION_BASE, ADVERTISE_PARAMS,
+  isActionAvailable, clampTownRating,
+} from './town_authority';
 
 export const TOWN_GROWTH_TICKS = 70;
 
@@ -59,6 +64,15 @@ export class Town {
   growing = true;
   fundBuildingsMonths = 0;
   zoneRadius: readonly number[] = ZONE_RADIUS_TABLE[0]!;
+
+  /** Local-authority state (P10b, town.h:82-86). Lazily populated — empty in
+   *  normal play, so guarded out of the hash until used. */
+  ratings = new Map<number, number>();
+  unwanted = new Map<number, number>();
+  statues = new Set<number>();
+  exclusiveCounter = 0;
+  exclusivity = 0;
+  roadBuildMonths = 0;
 
   constructor(id: number, xy: number, name: string) {
     this.id = id;
@@ -101,12 +115,109 @@ export class TownManager {
   constructor(
     private map: GameMap,
     private rng: Randomizer,
-    prices: Prices,
+    private prices: Prices,
     private stations: StationManager | null = null,
     /** Game year for house min-year checks (calendar model P9; fixed 1970 default). */
     public currentYear = 1970,
   ) {
-    this.roadBuilder = new RoadBuilder(map, prices);
+    this.roadBuilder = new RoadBuilder(map, this.prices);
+  }
+
+  // --- Local authority (P10b) ---------------------------------------------
+
+  /** GetRating — ratings[company] or RATING_INITIAL (town_type.h:45). */
+  getRating(town: Town, company = 1): number {
+    return town.ratings.get(company) ?? RATING_INITIAL;
+  }
+
+  /** ChangeTownRating one-sided clamp (town_cmd.cpp:4040). */
+  changeTownRating(town: Town, add: number, max: number, company = 1): void {
+    const rating = clampTownRating(this.getRating(town, company), add, max);
+    town.ratings.set(company, rating);
+  }
+
+  /** Money cost of an action = price(PR_TOWN_ACTION) × factor >> 8 (town_cmd.cpp). */
+  townActionCost(action: TownAction): number {
+    const price = this.prices.computeBase(PR_TOWN_ACTION_BASE);
+    return Math.floor((price * TOWN_ACTION_COSTS[action]!) / 256);
+  }
+
+  /** Bit set of available actions given the town rating + affordability. */
+  availableActions(town: Town, money: number, company = 1): Set<TownAction> {
+    const rating = this.getRating(town, company);
+    const out = new Set<TownAction>();
+    for (let a = TownAction.AdvertiseSmall; a <= TownAction.Bribe; a++) {
+      if (!isActionAvailable(a, rating, town.exclusiveCounter)) continue;
+      if (money < this.townActionCost(a)) continue;
+      out.add(a);
+    }
+    return out;
+  }
+
+  /**
+   * Execute an authority action (CmdDoTownAction, town_cmd.cpp:3415-3639). Returns
+   * the money cost (charged by the command), or null when the action is unavailable.
+   */
+  doTownAction(town: Town, action: TownAction, company = 1): number | null {
+    const rating = this.getRating(town, company);
+    if (!isActionAvailable(action, rating, town.exclusiveCounter)) return null;
+    const cost = this.townActionCost(action);
+    switch (action) {
+      case TownAction.AdvertiseSmall:
+      case TownAction.AdvertiseMedium:
+      case TownAction.AdvertiseLarge: {
+        const p = ADVERTISE_PARAMS[action]!;
+        this.stations?.modifyStationRatingAround(town.xy, company, p.amount, p.radius);
+        break;
+      }
+      case TownAction.RoadRebuild:
+        town.roadBuildMonths = 6;
+        break;
+      case TownAction.BuildStatue:
+        town.statues.add(company);
+        break;
+      case TownAction.FundBuildings:
+        town.fundBuildingsMonths = 3;
+        break;
+      case TownAction.BuyRights:
+        town.exclusiveCounter = 12;
+        town.exclusivity = company;
+        this.stations?.modifyStationRatingAround(town.xy, company, 130, 17);
+        break;
+      case TownAction.Bribe:
+        // Chance16(1,14): caught 1/14 (town_cmd.cpp:3619).
+        if (this.rng.next() % 14 === 0) {
+          town.unwanted.set(company, 6);
+          town.ratings.set(company, RATING_BRIBE_DOWN_TO);
+        } else {
+          this.changeTownRating(town, RATING_BRIBE_UP_STEP, RATING_BRIBE_MAXIMUM, company);
+        }
+        break;
+    }
+    return cost;
+  }
+
+  /** Monthly decay of the authority counters (town_cmd.cpp OnNewMonth). */
+  authorityMonthly(): void {
+    for (const t of this.towns.values()) {
+      if (t.roadBuildMonths > 0) t.roadBuildMonths--;
+      if (t.fundBuildingsMonths > 0) t.fundBuildingsMonths--;
+      if (t.exclusiveCounter > 0 && --t.exclusiveCounter === 0) t.exclusivity = 0;
+      for (const [c, v] of t.unwanted) if (v > 0) t.unwanted.set(c, v - 1);
+    }
+  }
+
+  /** Nearest town to a tile (Manhattan) — for construction-driven rating changes. */
+  nearestTown(tile: number): Town | null {
+    let best: Town | null = null;
+    let bestD = Infinity;
+    const tx = this.map.tileX(tile);
+    const ty = this.map.tileY(tile);
+    for (const t of this.towns.values()) {
+      const d = Math.abs(this.map.tileX(t.xy) - tx) + Math.abs(this.map.tileY(t.xy) - ty);
+      if (d < bestD) { bestD = d; best = t; }
+    }
+    return best;
   }
 
   /** UpdateTownRadius — town_cmd.cpp:1984-1996. Public: save/load recomputes. */

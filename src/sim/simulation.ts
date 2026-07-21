@@ -18,6 +18,7 @@ import { registerStationCommands } from './commands/station';
 import { registerRoadCommands } from './commands/road';
 import { registerWaterAirCommands } from './commands/waterair';
 import { registerCheatCommands } from './commands/cheats';
+import { registerTownCommands } from './commands/town';
 import { applyGrfToState } from './newgrf_apply';
 import { TgpGenerator, DEFAULT_TGP, TgpSettings } from './tgp';
 
@@ -44,6 +45,7 @@ export class Simulation {
       registerRoadCommands();
       registerWaterAirCommands();
       registerCheatCommands();
+      registerTownCommands();
       commandsRegistered = true;
     }
     this.state = new GameState(seed, opts);
@@ -112,6 +114,8 @@ export class Simulation {
       // per-vehicle profit to profit_last_year (vehicle.cpp:3025).
       if (s.economy.month % 3 === 0) s.ledger.newQuarter();
       if (cal.newYear) s.trainManager.rollProfitYear();
+      // Town authority counters (P10b) decay monthly.
+      s.townManager.authorityMonthly();
     }
 
     s.trainManager.tick();
@@ -181,6 +185,15 @@ export class Simulation {
       h.u32(t.numHouses);
       h.u32(t.population);
       h.u32(t.growCounter);
+      // Local-authority state (P10b) — hashed only once any is set, so default
+      // play stays byte-identical.
+      if (t.ratings.size > 0 || t.exclusiveCounter > 0 || t.roadBuildMonths > 0 ||
+          t.fundBuildingsMonths > 0 || t.statues.size > 0) {
+        for (const [c, r] of t.ratings) h.u32(c).u32(r | 0);
+        h.u32(t.exclusiveCounter).u32(t.exclusivity >>> 0);
+        h.u32(t.roadBuildMonths).u32(t.fundBuildingsMonths);
+        for (const c of t.statues) h.u32(c);
+      }
     }
     for (const st of s.stationManager.stations.values()) {
       h.u32(st.id);

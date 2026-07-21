@@ -1,6 +1,6 @@
 # Progress
 
-Current phase: **Missing-mechanics run (2026-07-21) — 356 tests, all green. This run shipped 7 phases: P13c save RV/ship/aircraft (real bug fix), P6c transfer/feeder orders, P11f autorenew-on-age, P4d train crashes/collisions, P13b save-state completeness, P12c rating live-wiring, P11e timetables + auto-separation. Shipped 12+ phases: timetables (P11e), autoreplace (P11d), GRF save/load (P14i), sprite resolver (P14j), WebGPU verify+fix (P18c), desync detection (P16c), industry processing chains (P9b), breakdown engine + train wiring (P4b/P4c), performance rating + value (P12b), order flags (P6b), subsidies (P9c), conditional orders (P11c). Only non-GPU blockers = real .grf/MIDI assets + deploy (owner). Remaining mechanics backlog: timetables + auto-separation, autoreplace/autorenew, P12c rating live-wiring (needs quarterly economy ledger), breakdowns for RVs/ships/aircraft, transfer/feeder orders, save-state for opt-in subsystems (breakdowns/subsidies/disasters), + breadth (trams, canals/locks, vehicle crashes, town-authority actions, news, level crossings). GPU/asset/deploy items unchanged (three/webgpu migration, 4096² perf, live sprite billboards, MIDI, Pages deploy).**
+Current phase: **Missing-mechanics run (2026-07-21) — 362 tests, all green. This run shipped 8 phases: P10b town local authority (rating + actions), P13c save RV/ship/aircraft (real bug fix), P6c transfer/feeder orders, P11f autorenew-on-age, P4d train crashes/collisions, P13b save-state completeness, P12c rating live-wiring, P11e timetables + auto-separation. Shipped 12+ phases: timetables (P11e), autoreplace (P11d), GRF save/load (P14i), sprite resolver (P14j), WebGPU verify+fix (P18c), desync detection (P16c), industry processing chains (P9b), breakdown engine + train wiring (P4b/P4c), performance rating + value (P12b), order flags (P6b), subsidies (P9c), conditional orders (P11c). Only non-GPU blockers = real .grf/MIDI assets + deploy (owner). Remaining mechanics backlog: timetables + auto-separation, autoreplace/autorenew, P12c rating live-wiring (needs quarterly economy ledger), breakdowns for RVs/ships/aircraft, transfer/feeder orders, save-state for opt-in subsystems (breakdowns/subsidies/disasters), + breadth (trams, canals/locks, vehicle crashes, town-authority actions, news, level crossings). GPU/asset/deploy items unchanged (three/webgpu migration, 4096² perf, live sprite billboards, MIDI, Pages deploy).**
 
 ## Session summary (2026-07-20 full-implementation run)
 
@@ -16,6 +16,32 @@ every phase tagged and CI-verified on GitHub.
 - P18: WebGPU pass, post-processing, PWA, perf tuning at 4096², public deploy (deploy.yml ready; **blocked on repo being private — Pages needs a public repo**, owner decision)
 
 ## Phase log
+
+### P10b — Town local authority: rating + actions (2026-07-21)
+
+- `src/sim/town_authority.ts`: rating constants + thresholds + deltas (town_type.h:33-78), `TownAction`
+  enum + `_town_action_costs` [2,4,9,35,48,53,117,175] (town_cmd.cpp:3397), `clampTownRating` (the
+  one-sided clamp, town_cmd.cpp:4040), `isActionAvailable` (GetMaskOfTownActions gates). `src/sim/town.ts`:
+  `Town` gains `ratings`/`unwanted`/`statues`/`exclusiveCounter`/`exclusivity`/`roadBuildMonths` (lazy →
+  guarded out of the hash). `TownManager` — `getRating` (default 500), `changeTownRating`, `townActionCost`
+  (price(PR_TOWN_ACTION=1000000)×factor>>8), `availableActions`, `doTownAction` (advertise S/M/L →
+  `modifyStationRatingAround`, road-rebuild, statue, fund-buildings, buy-rights + exclusivity, **bribe** via
+  Chance16(1,14) on the shared RNG), `authorityMonthly` decay. `src/sim/station.ts`:
+  `modifyStationRatingAround` (bump rated goods within Manhattan radius, station_cmd.cpp). `src/sim/commands/
+  town.ts`: `town_action` command (affordability-gated, cost charged) wired into the deterministic queue.
+- Tests: 362 passing (6 new: one-sided clamp; default rating + action gates; advertise bumps station
+  ratings + charges cost via the command; statue/fund/buy-rights apply + monthly-decay; bribe success(+200)/
+  caught(−50) deterministic; authority state round-trips through save). Authority state hashed only once set.
+
+**Gate checklist**
+- [x] Rating one-sided clamp + thresholds + action-cost table exact
+- [x] All 8 actions (advertise/road-rebuild/statue/fund/buy-rights/bribe) + rating/affordability gates
+- [x] Command-driven + deterministic bribe RNG; monthly counter decay
+- [x] Inert by default → fixtures byte-identical; state hashed(guarded) + saved (362 green; det+build green)
+
+**Deferred (documented)**: automatic rating deltas from construction (tree/road/station/bridge build+clear
+via a nearest-town hit-test), rating decay over time, exclusive-rights blocking rival pickups, statue tile
+object, unwanted/bribe cooldown gating, road-reconstruction + fund-buildings growth visuals.
 
 ### P13c — Save road vehicles / ships / aircraft (2026-07-21)
 

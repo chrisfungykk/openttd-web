@@ -214,6 +214,14 @@ export function saveGame(sim: Simulation): Uint8Array {
       growCounter: t.growCounter,
       growthRate: t.growthRate,
       growing: t.growing,
+      // Local authority (P10b)
+      fundBuildingsMonths: t.fundBuildingsMonths,
+      roadBuildMonths: t.roadBuildMonths,
+      exclusiveCounter: t.exclusiveCounter,
+      exclusivity: t.exclusivity,
+      ratings: [...t.ratings.entries()],
+      unwanted: [...t.unwanted.entries()],
+      statues: [...t.statues],
     })),
     industries: [...s.industryManager.industries.values()].map((i) => ({
       id: i.id,
@@ -417,6 +425,13 @@ export function loadGame(bytes: Uint8Array): Simulation {
     town.growCounter = td['growCounter'] as number;
     town.growthRate = td['growthRate'] as number;
     town.growing = td['growing'] as boolean;
+    town.fundBuildingsMonths = (td['fundBuildingsMonths'] as number) ?? 0;
+    town.roadBuildMonths = (td['roadBuildMonths'] as number) ?? 0;
+    town.exclusiveCounter = (td['exclusiveCounter'] as number) ?? 0;
+    town.exclusivity = (td['exclusivity'] as number) ?? 0;
+    town.ratings = new Map((td['ratings'] as [number, number][]) ?? []);
+    town.unwanted = new Map((td['unwanted'] as [number, number][]) ?? []);
+    town.statues = new Set((td['statues'] as number[]) ?? []);
     s.townManager.updateRadius(town);
     s.townManager.towns.set(town.id, town);
   }
