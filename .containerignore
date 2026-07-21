@@ -1,0 +1,18 @@
+# Keep the build context tiny + hermetic. node_modules is installed inside the
+# image from the lockfile; ref/ (upstream clones) is huge and gitignored.
+node_modules
+dist
+ref
+.git
+.github
+.claude
+.vscode
+.idea
+coverage
+*.log
+.DS_Store
+Thumbs.db
+# the container artifacts themselves
+Containerfile
+.containerignore
+podman-compose.yml

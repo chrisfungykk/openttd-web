@@ -1,0 +1,63 @@
+# Local containerized workflows for openttd-web.
+#
+# Works with either `podman compose ...` (podman v4+) or `podman-compose ...`
+# (and docker compose). The ./scripts/local.sh wrapper picks whichever exists.
+#
+#   podman compose run --rm test            # full gate: typecheck + lint + test + build
+#   podman compose run --rm test npm test   # just the vitest suite
+#   podman compose up --build preview       # serve the built app at http://localhost:8080
+#   podman compose up --build dev           # live dev server at http://localhost:5173
+#   podman compose up --build server        # multiplayer relay at ws://localhost:7777
+name: openttd-web
+
+services:
+  # Hermetic CI gate — source is baked into the image at build time, so this
+  # tests exactly the current tree (rebuild to pick up edits; the deps layer is
+  # cached so a rebuild is only the source COPY).
+  test:
+    build:
+      context: .
+      target: ci
+    image: openttd-web-ci
+    # command falls through to the Containerfile CMD (the gate) unless overridden.
+
+  # Production-like static serve of the built dist via nginx.
+  preview:
+    build:
+      context: .
+      target: preview
+    image: openttd-web-preview
+    ports:
+      - "8080:80"
+
+  # Live dev server with hot reload. Source is bind-mounted; node_modules lives
+  # in a named volume (populated on first run) so the host tree isn't touched and
+  # alpine-native binaries aren't shadowed by a host node_modules.
+  dev:
+    build:
+      context: .
+      target: ci
+    image: openttd-web-ci
+    command: ["sh", "-c", "[ -x node_modules/.bin/vite ] || npm ci; exec npm run dev -- --host 0.0.0.0 --port 5173"]
+    ports:
+      - "5173:5173"
+    volumes:
+      - .:/app
+      - node_modules:/app/node_modules
+    environment:
+      - CHOKIDAR_USEPOLLING=true   # reliable file watching across a bind mount
+
+  # Dedicated multiplayer relay (P16, server/index.mjs). Optional.
+  server:
+    build:
+      context: .
+      target: ci
+    image: openttd-web-ci
+    command: ["node", "server/index.mjs"]
+    ports:
+      - "7777:7777"
+    environment:
+      - PORT=7777
+
+volumes:
+  node_modules:
