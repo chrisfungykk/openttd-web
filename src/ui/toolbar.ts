@@ -18,6 +18,9 @@ export interface ToolbarControls {
 export interface ToolbarHooks {
   onSave?: () => void;
   onMenu?: () => void;
+  onRotateCW?: () => void;
+  onRotateCCW?: () => void;
+  onIsoReset?: () => void;
 }
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -64,7 +67,13 @@ export class Toolbar {
     this.nav(g2, 'towns', '🏙', 'Towns', () => this.openTowns());
     this.nav(g2, 'minimap', '🗺', 'Map', () => this.openMinimap());
 
-    // Group 3: session
+    // Group 3: camera (rotate 90° / reset to isometric)
+    const gCam = this.group(bar);
+    this.tbtn(gCam, '⟲', 'Rotate view left  (Q)', () => this.hooks.onRotateCCW?.());
+    this.tbtn(gCam, '◇', 'Reset to isometric  (I)', () => this.hooks.onIsoReset?.());
+    this.tbtn(gCam, '⟳', 'Rotate view right  (E)', () => this.hooks.onRotateCW?.());
+
+    // Group 4: session
     const g3 = this.group(bar);
     this.tbtn(g3, '⭳', 'Save game  (Ctrl+S)', () => this.hooks.onSave?.());
     this.tbtn(g3, '☰', 'Main menu', () => this.hooks.onMenu?.());

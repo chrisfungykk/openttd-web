@@ -1,6 +1,6 @@
 # Progress
 
-Current phase: **Missing-mechanics + UI run (2026-07-21) — 382 tests, all green. Latest: U1 landing + in-game UI redesign (transit-console theme, OpenTTD layout, on-device verified). Mechanics run shipped 13 phases: P9d level crossings, P8b trams (infrastructure), P7c canals + locks, P17e news system, P4e road-vehicle breakdowns, P10b town local authority (rating + actions), P13c save RV/ship/aircraft (real bug fix), P6c transfer/feeder orders, P11f autorenew-on-age, P4d train crashes/collisions, P13b save-state completeness, P12c rating live-wiring, P11e timetables + auto-separation. Entire named-mechanics + breadth backlog now cleared; remaining deferrals are asset/GPU/deploy-gated or documented sub-refinements. Shipped 12+ phases: timetables (P11e), autoreplace (P11d), GRF save/load (P14i), sprite resolver (P14j), WebGPU verify+fix (P18c), desync detection (P16c), industry processing chains (P9b), breakdown engine + train wiring (P4b/P4c), performance rating + value (P12b), order flags (P6b), subsidies (P9c), conditional orders (P11c). Only non-GPU blockers = real .grf/MIDI assets + deploy (owner). Remaining mechanics backlog: timetables + auto-separation, autoreplace/autorenew, P12c rating live-wiring (needs quarterly economy ledger), breakdowns for RVs/ships/aircraft, transfer/feeder orders, save-state for opt-in subsystems (breakdowns/subsidies/disasters), + breadth (trams, canals/locks, vehicle crashes, town-authority actions, news, level crossings). GPU/asset/deploy items unchanged (three/webgpu migration, 4096² perf, live sprite billboards, MIDI, Pages deploy).**
+Current phase: **Camera/perf/towns run (v0.20.x→v0.21.x, 4 STOP-gated phases). Phase C1 shipped (2026-07-21): bounded zoom + free-orbit / 90° snap rotation + 512² disabled — presentation-only, 387 tests green, zero sim-snapshot churn. Next: R1 (perf & memory). Prior: Missing-mechanics + UI run — 382 tests, all green. U1 landing + in-game UI redesign (transit-console theme, OpenTTD layout, on-device verified). Mechanics run shipped 13 phases: P9d level crossings, P8b trams (infrastructure), P7c canals + locks, P17e news system, P4e road-vehicle breakdowns, P10b town local authority (rating + actions), P13c save RV/ship/aircraft (real bug fix), P6c transfer/feeder orders, P11f autorenew-on-age, P4d train crashes/collisions, P13b save-state completeness, P12c rating live-wiring, P11e timetables + auto-separation. Entire named-mechanics + breadth backlog now cleared; remaining deferrals are asset/GPU/deploy-gated or documented sub-refinements. Shipped 12+ phases: timetables (P11e), autoreplace (P11d), GRF save/load (P14i), sprite resolver (P14j), WebGPU verify+fix (P18c), desync detection (P16c), industry processing chains (P9b), breakdown engine + train wiring (P4b/P4c), performance rating + value (P12b), order flags (P6b), subsidies (P9c), conditional orders (P11c). Only non-GPU blockers = real .grf/MIDI assets + deploy (owner). Remaining mechanics backlog: timetables + auto-separation, autoreplace/autorenew, P12c rating live-wiring (needs quarterly economy ledger), breakdowns for RVs/ships/aircraft, transfer/feeder orders, save-state for opt-in subsystems (breakdowns/subsidies/disasters), + breadth (trams, canals/locks, vehicle crashes, town-authority actions, news, level crossings). GPU/asset/deploy items unchanged (three/webgpu migration, 4096² perf, live sprite billboards, MIDI, Pages deploy).**
 
 ## Session summary (2026-07-20 full-implementation run)
 
@@ -16,6 +16,43 @@ every phase tagged and CI-verified on GitHub.
 - P18: WebGPU pass, post-processing, PWA, perf tuning at 4096², public deploy (deploy.yml ready; **blocked on repo being private — Pages needs a public repo**, owner decision)
 
 ## Phase log
+
+### C1 — Camera: bounded zoom, free-orbit + 90° snap rotation, 512 disable (2026-07-21)
+
+First phase of the 4-phase camera/perf/towns run (plan: bound-the-zoom…). Presentation-layer only —
+zero `src/sim` changes, so all determinism fixtures + pinned hashes are byte-identical.
+
+- `src/render/camera.ts` (`OrbitIsoCamera`): **drag mapping** now middle-mouse / right-mouse / Ctrl+left
+  → orbit (middle-button `preventDefault()` kills the Windows autoscroll), plain left → pan. The
+  `&& !isoLocked` rotate blocker is gone; any manual orbit drops iso lock. **90° snap rotation**
+  `snapRotate(dir)` eases the azimuth (~200 ms exponential in `tick()`) to the next point on the
+  `45° + k·90°` iso grid via the pure, unit-tested `nearestSnapAzimuth(current, dir)` (stable across the
+  2π wrap). **Bounds**: `setLimits(minD, maxD, maxX, maxZ)` replaces the fixed 10/3000 zoom clamp; pan
+  `target` clamped to `[0, maxX]×[0, maxZ]` (map extent) in `panScreen`/`centerOn`; pitch clamped to
+  `[0.15, π/2−0.05]` in `update()` on every path so the camera never dips under the map.
+- `src/app/main.ts`: `cam.setLimits(8, mapSize*1.6, mapSize, mapSize)` after camera creation; toolbar
+  hooks `onRotateCW`/`onRotateCCW`/`onIsoReset` wired to `cam.snapRotate(±1)` / `cam.toggleIso()`.
+- `src/ui/toolbar.ts`: new camera button group (⟲ rotate-left Q · ◇ reset-to-iso I · ⟳ rotate-right E)
+  between the subsystem-windows group and the session group.
+- `src/ui/landing.ts`: `DISABLED_SIZES = {512}` — the 512² option renders disabled with a "(perf)"
+  suffix and the start handler falls back to 256; controls hint gains **Q/E** rotate. (512 re-enabled by
+  the R1 perf gate.)
+- Docs: DESIGN_SPEC.md Camera section rewritten to the final model.
+- Tests: new `test/render/camera.test.ts` — 5 pure `nearestSnapAzimuth` cases (exact iso step, every
+  grid reading, mid-drag snap, grid invariant, 2π-wrap stability). **387 passing** (382 + 5).
+
+**Gate checklist**
+- [x] Bounded zoom (8 … 1.6× map), pan clamped to map extent, pitch clamped on all paths
+- [x] Free orbit (middle / right / Ctrl+left) + 90° snap rotation (Q/E + toolbar), eased; I resets iso
+- [x] 512² disabled on landing with a "(perf)" note + 256 fallback
+- [x] typecheck + lint + build green; 387 tests (zero sim-snapshot churn — presentation-only)
+- [x] On-device (`/browse`): landing renders with 512 grayed + zero console errors; in-game canvas
+      renders; toolbar shows the ⟲ ◇ ⟳ camera group. (Rotation smoothness not measurable at 2 fps
+      SwiftShader — proven by the snap-math unit tests instead.)
+
+**Deferred (documented)**: zoom-to-cursor (wheel currently zooms toward target), per-instance incremental
+render rebuilds + the 512 re-enable (both R1), rotation of the tile-picker highlight readout, touch/pinch
+gestures, configurable invert-drag.
 
 ### U1 — Landing + in-game UI redesign ("transit-console") (2026-07-21)
 

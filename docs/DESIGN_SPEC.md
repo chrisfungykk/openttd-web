@@ -6,9 +6,15 @@ OpenTTD's mechanics with a modern 3D presentation. Not a retro pixel port — th
 
 ## Camera
 
-- Orbitable perspective camera: rotate, tilt, zoom, pan.
-- **Isometric lock** preset: fixed 45°-style angle + orthographic-feel framing for the classic OpenTTD reading of the world. One keypress toggles between free orbit and iso lock.
-- Zoom range from whole-map overview to single-tile detail; smooth LOD transitions (P18).
+Implemented in `src/render/camera.ts` (`OrbitIsoCamera`). Presentation-layer only — no `src/sim` coupling.
+
+- **Orbit perspective camera** with target-relative spherical pose: `azimuth`, `polar` (pitch), `distance`, and a pan `target`.
+- **Iso lock** preset (default): the classic OpenTTD 45° reading — `azimuth = 45°`, fixed iso elevation (`atan(√2)`), pan/zoom stay live. `I` toggles between iso lock and free orbit; any manual orbit drops the lock.
+- **Free orbit** drag mapping: **middle mouse**, **right mouse**, or **Ctrl+left** rotate; **plain left** pans. Middle-button `preventDefault()` suppresses the Windows autoscroll cursor. WASD / arrows also pan.
+- **90° snap rotation** (`Q` CCW / `E` CW, plus toolbar ⟲ / ⟳): steps the azimuth to the next point on the `45° + k·90°` iso grid, eased ~200 ms (exponential, dt-based). The step math is the pure `nearestSnapAzimuth(current, dir)` — stable across the 2π wrap, unit-tested.
+- **Bounds** via `setLimits(minD, maxD, maxX, maxZ)` (main.ts sets `8 … 1.6× map` zoom, pan clamped to the map extent): zoom stops at both ends, the pan target can't leave the map, and pitch is clamped to `[0.15, π/2 − 0.05]` on every path so the camera never dips under the ground or flips.
+- Toolbar camera group: ⟲ rotate-left (Q), ◇ reset-to-iso (I), ⟳ rotate-right (E).
+- Zoom range from map overview to single-tile detail; smooth LOD transitions remain P18.
 
 ## Graphics passes
 

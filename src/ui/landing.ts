@@ -25,6 +25,8 @@ const LANDSCAPES: Array<[LandscapeType, string]> = [
   ['toyland', 'Toyland'],
 ];
 const SIZES = [64, 128, 256, 512];
+// 512² is disabled pending the R1 perf pass (per-day full-map rebuilds stutter). Re-enabled by the R1 gate.
+const DISABLED_SIZES = new Set([512]);
 
 const randSeed = (): number => (Math.floor(Math.random() * 0xffffffff) >>> 0);
 
@@ -63,7 +65,10 @@ export function showLanding(parent: HTMLElement, onStart: (cfg: StartConfig) => 
             <label>Map size</label>
             <div class="row">
               <select id="lg-size" class="ottd-select">
-                ${SIZES.map((s) => `<option value="${s}" ${s === 256 ? 'selected' : ''}>${s} × ${s}</option>`).join('')}
+                ${SIZES.map((s) => {
+                  const dis = DISABLED_SIZES.has(s);
+                  return `<option value="${s}" ${s === 256 ? 'selected' : ''} ${dis ? 'disabled' : ''}>${s} × ${s}${dis ? ' (perf)' : ''}</option>`;
+                }).join('')}
               </select>
               <select id="lg-land" class="ottd-select">
                 ${LANDSCAPES.map(([v, n], i) => `<option value="${v}" ${i === 0 ? 'selected' : ''}>${n}</option>`).join('')}
@@ -89,7 +94,7 @@ export function showLanding(parent: HTMLElement, onStart: (cfg: StartConfig) => 
 
       <div class="ottd-foot">
         <span>GPLv2 derivative · pinned to OpenTTD 15.3</span>
-        <span>Controls: drag to orbit · <b>I</b> iso · <b>5</b> demo line · <b>Ctrl+S</b> save</span>
+        <span>Controls: drag to orbit · <b>Q/E</b> rotate · <b>I</b> iso · <b>5</b> demo line · <b>Ctrl+S</b> save</span>
       </div>
     </div>`;
 
@@ -115,7 +120,9 @@ export function showLanding(parent: HTMLElement, onStart: (cfg: StartConfig) => 
 
   $('#lg-start').addEventListener('click', () => {
     const seed = (Number(seedInput.value) >>> 0) || randSeed();
-    startNew(seed, Number(sizeSel.value), landSel.value as LandscapeType);
+    let size = Number(sizeSel.value);
+    if (DISABLED_SIZES.has(size)) size = 256; // guard: disabled sizes fall back to 256
+    startNew(seed, size, landSel.value as LandscapeType);
   });
   $('#lg-quick').addEventListener('click', () => startNew(randSeed(), 256, 'temperate'));
 

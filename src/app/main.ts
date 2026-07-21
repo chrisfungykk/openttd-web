@@ -90,6 +90,8 @@ function startGame(sim: Simulation, veil: HTMLElement): void {
   scene.add(sun);
 
   const cam = new OrbitIsoCamera(window.innerWidth / window.innerHeight, renderer.domElement);
+  // Bound zoom to [8, 1.6× map] and pan to the map extent so the view can't leave the world.
+  cam.setLimits(8, mapSize * 1.6, mapSize, mapSize);
   cam.centerOn(mapSize / 2, mapSize / 2, mapSize * 0.55);
   cam.target.y = map.tileHeight(map.tileXY(mapSize >> 1, mapSize >> 1)) * 0.5;
   cam.update();
@@ -118,6 +120,9 @@ function startGame(sim: Simulation, veil: HTMLElement): void {
   const toolbar = new Toolbar(container!, sim, {
     onSave: () => void saveNow(),
     onMenu: () => location.reload(),
+    onRotateCW: () => cam.snapRotate(1),
+    onRotateCCW: () => cam.snapRotate(-1),
+    onIsoReset: () => cam.toggleIso(),
   });
 
   // ---- input: hotkeys ----

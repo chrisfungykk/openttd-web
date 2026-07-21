@@ -1,27 +1,48 @@
 /**
- * Orbit camera with isometric lock preset.
+ * Orbit camera with an isometric-lock preset (C1).
  *
- * Free mode: drag-rotate (right mouse), pan (left drag / WASD / arrows),
- * wheel zoom. Iso lock: classic OpenTTD 45° reading — azimuth snapped to
- * 45° + fixed elevation; pan/zoom stay live, rotation disabled.
- * Toggle with the I key.
+ * Free orbit: drag-rotate (middle mouse, right mouse, or Ctrl+left), pan
+ * (plain left drag / WASD / arrows), wheel zoom. Iso lock: the classic OpenTTD
+ * 45° reading — azimuth snapped to 45° + the fixed iso elevation; pan/zoom stay
+ * live. `I` toggles iso lock; `Q`/`E` snap-rotate the view by 90° steps (eased);
+ * zoom, pan and pitch are all bounded so the camera can never leave the map or
+ * dip below the ground. See docs/DESIGN_SPEC.md (Camera).
  */
 
 import * as THREE from 'three';
 
 const ISO_AZIMUTH = Math.PI / 4;
 const ISO_POLAR = Math.atan(Math.SQRT2); // ~54.7° from vertical — classic iso
+const SNAP_STEP = Math.PI / 2; // 90° rotation steps
+const PITCH_MIN = 0.15;
+const PITCH_MAX = Math.PI / 2 - 0.05; // never looks up from under the map
+
+/**
+ * Nearest azimuth on the iso 90° grid (`ISO_AZIMUTH + k·π/2`) strictly in the
+ * given direction (`+1` CW / `-1` CCW). Pure — unit-tested independently of the
+ * camera. Stable across the 2π wrap: always advances exactly one grid step from
+ * an exact reading, and snaps a mid-drag angle to the next grid point.
+ */
+export function nearestSnapAzimuth(current: number, dir: 1 | -1): number {
+  const rel = (current - ISO_AZIMUTH) / SNAP_STEP;
+  const k = dir > 0 ? Math.floor(rel + 1e-9) + 1 : Math.ceil(rel - 1e-9) - 1;
+  return ISO_AZIMUTH + k * SNAP_STEP;
+}
 
 export class OrbitIsoCamera {
   readonly camera: THREE.PerspectiveCamera;
   target = new THREE.Vector3();
   distance = 60;
   azimuth = ISO_AZIMUTH;
+  /** Eased target for `azimuth` — snap-rotation glides toward it in `tick()`. */
+  azimuthTarget = ISO_AZIMUTH;
   polar = ISO_POLAR;
   isoLocked = true;
 
   private minDistance = 10;
   private maxDistance = 3000;
+  private maxX = Infinity;
+  private maxZ = Infinity;
   private keys = new Set<string>();
   private dragging: 'rotate' | 'pan' | null = null;
   private lastX = 0;
@@ -33,26 +54,62 @@ export class OrbitIsoCamera {
     this.update();
   }
 
+  /**
+   * Bound zoom distance to `[minD, maxD]` and pan target to `[0, maxX]×[0, maxZ]`
+   * (map extent). Re-clamps the current pose so nothing starts out of bounds.
+   */
+  setLimits(minD: number, maxD: number, maxX: number, maxZ: number): void {
+    this.minDistance = minD;
+    this.maxDistance = maxD;
+    this.maxX = maxX;
+    this.maxZ = maxZ;
+    this.distance = Math.min(Math.max(this.distance, minD), maxD);
+    this.clampTarget();
+    this.update();
+  }
+
   centerOn(x: number, z: number, distance?: number): void {
     this.target.set(x, 0, z);
-    if (distance !== undefined) this.distance = distance;
+    if (distance !== undefined) {
+      this.distance = Math.min(Math.max(distance, this.minDistance), this.maxDistance);
+    }
+    this.clampTarget();
     this.update();
+  }
+
+  /** Snap-rotate the view 90° (`+1` CW / `-1` CCW); eased toward the iso grid. */
+  snapRotate(dir: 1 | -1): void {
+    this.azimuthTarget = nearestSnapAzimuth(this.azimuth, dir);
   }
 
   toggleIso(): void {
     this.isoLocked = !this.isoLocked;
     if (this.isoLocked) {
       this.azimuth = ISO_AZIMUTH;
+      this.azimuthTarget = ISO_AZIMUTH;
       this.polar = ISO_POLAR;
     }
     this.update();
+  }
+
+  private clampTarget(): void {
+    this.target.x = Math.min(Math.max(this.target.x, 0), this.maxX);
+    this.target.z = Math.min(Math.max(this.target.z, 0), this.maxZ);
   }
 
   private attach(): void {
     const el = this.dom;
     el.addEventListener('contextmenu', (e) => e.preventDefault());
     el.addEventListener('mousedown', (e) => {
-      this.dragging = e.button === 2 ? 'rotate' : 'pan';
+      // Middle / right / Ctrl+left → orbit; plain left → pan.
+      const rotate = e.button === 1 || e.button === 2 || (e.button === 0 && e.ctrlKey);
+      if (e.button === 1) e.preventDefault(); // kill Windows middle-click autoscroll
+      if (rotate) {
+        this.dragging = 'rotate';
+        this.isoLocked = false; // any manual orbit leaves iso lock
+      } else {
+        this.dragging = 'pan';
+      }
       this.lastX = e.clientX;
       this.lastY = e.clientY;
     });
@@ -64,9 +121,10 @@ export class OrbitIsoCamera {
       this.lastX = e.clientX;
       this.lastY = e.clientY;
 
-      if (this.dragging === 'rotate' && !this.isoLocked) {
+      if (this.dragging === 'rotate') {
         this.azimuth -= dx * 0.005;
-        this.polar = Math.min(Math.max(this.polar - dy * 0.005, 0.15), Math.PI / 2 - 0.05);
+        this.azimuthTarget = this.azimuth; // keep the eased target synced with the drag
+        this.polar = Math.min(Math.max(this.polar - dy * 0.005, PITCH_MIN), PITCH_MAX);
       } else if (this.dragging === 'pan') {
         this.panScreen(-dx, -dy);
       }
@@ -84,12 +142,14 @@ export class OrbitIsoCamera {
     );
     window.addEventListener('keydown', (e) => {
       if (e.key === 'i' || e.key === 'I') this.toggleIso();
+      else if (e.key === 'q' || e.key === 'Q') this.snapRotate(-1);
+      else if (e.key === 'e' || e.key === 'E') this.snapRotate(1);
       this.keys.add(e.key.toLowerCase());
     });
     window.addEventListener('keyup', (e) => this.keys.delete(e.key.toLowerCase()));
   }
 
-  /** Pan in screen space, scaled by zoom distance. */
+  /** Pan in screen space, scaled by zoom distance; clamped to the map extent. */
   private panScreen(dx: number, dy: number): void {
     const scale = this.distance * 0.0015;
     const forward = new THREE.Vector3(
@@ -100,10 +160,21 @@ export class OrbitIsoCamera {
     const right = new THREE.Vector3(-forward.z, 0, forward.x);
     this.target.addScaledVector(right, dx * scale);
     this.target.addScaledVector(forward, -dy * scale);
+    this.clampTarget();
   }
 
-  /** Per-frame: keyboard pan + write camera transform. */
+  /** Per-frame: ease snap-rotation, keyboard pan, write camera transform. */
   tick(dt: number): void {
+    // Ease azimuth toward the snap target — ~200 ms exponential, dt-based.
+    const da = this.azimuthTarget - this.azimuth;
+    if (Math.abs(da) > 1e-4) {
+      this.azimuth += da * (1 - Math.exp(-dt / 0.2));
+      this.update();
+    } else if (this.azimuth !== this.azimuthTarget) {
+      this.azimuth = this.azimuthTarget;
+      this.update();
+    }
+
     const speed = this.distance * 0.9 * dt;
     let mx = 0;
     let my = 0;
@@ -118,6 +189,7 @@ export class OrbitIsoCamera {
   }
 
   update(): void {
+    this.polar = Math.min(Math.max(this.polar, PITCH_MIN), PITCH_MAX); // enforced on all paths
     const sinP = Math.sin(this.polar);
     this.camera.position.set(
       this.target.x + this.distance * sinP * Math.sin(this.azimuth),
