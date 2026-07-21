@@ -94,6 +94,8 @@ export function isIndustryTile(map: GameMap, t: number): boolean {
 export class IndustryManager {
   industries = new Map<number, Industry>();
   private nextId = 1;
+  /** P17f news hook — fires when an industry closes (observational, out of hash). */
+  onClose?: (ind: Industry) => void;
 
   constructor(
     private map: GameMap,
@@ -274,6 +276,7 @@ export class IndustryManager {
 
   private close(ind: Industry): void {
     ind.closed = true;
+    this.onClose?.(ind);
     const [w, h] = ind.spec.size;
     const x = this.map.tileX(ind.tile);
     const y = this.map.tileY(ind.tile);

@@ -50,6 +50,25 @@ every phase tagged and CI-verified on GitHub.
 
 ## Phase log
 
+### P17f — Industry-close news source (2026-07-22)
+
+Small backlog phase closing a P17e deferral. An industry closure now raises an `IndustryClose` news item.
+**Observational** — news is a deterministic function of the (already deterministic) close event and is not
+part of `sim.hash()`, so fixtures stay byte-identical (437 tests, +2).
+
+- `src/sim/industry.ts`: `IndustryManager.onClose?` hook, fired in `close()`.
+- `src/sim/state.ts`: wired to `news.add(NewsType.IndustryClose, tick, ind.id, ...)`.
+- Tests `test/sim/news_industry.test.ts` (2): a closing coal mine raises an `IndustryClose` item carrying
+  its id; news is out of the hash (same-seed builds hash identically).
+
+**Gate checklist**
+- [x] Industry close → `IndustryClose` news; observational (out of hash) → fixtures byte-identical
+- [x] typecheck + lint + build green; 437 tests
+
+**Deferred (documented)**: dynamic industry *opening* news (industries only generate at boot — no monthly
+new-industry appearance yet); vehicle-getting-old, new-engine, and town-milestone news sources; the browser
+news-ticker UI + localisation from type+ref.
+
 ### P4g — Aircraft crashes (opt-in) (2026-07-22)
 
 Fourth sim-depth backlog phase. Adds the iconic plane-crash mechanic, mirroring the train-crash wiring

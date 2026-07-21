@@ -330,6 +330,11 @@ export class GameState {
         this.news.add(NewsType.Accident, this.tick, planeId, `aircraft_crash:${victims}`);
       },
     };
+
+    // P17f: an industry closure raises an IndustryClose news item (observational).
+    this.industryManager.onClose = (ind) => {
+      this.news.add(NewsType.IndustryClose, this.tick, ind.id, `industry_close:${ind.spec.id}`);
+    };
   }
 
   /** Turn aircraft crashes on (P4g) — opt-in, dedicated crash RNG. */
