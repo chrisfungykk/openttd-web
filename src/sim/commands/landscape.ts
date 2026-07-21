@@ -8,6 +8,9 @@ import { registerCommand } from '../command';
 import { Slope, TileType } from '../map';
 import { clearTileClearCost, ClearGround, makeClear } from '../clear';
 import { TreeGrowth, TREE_INVALID, getTreeCount, addTreeCount } from '../trees';
+import {
+  RATING_TREE_UP_STEP, RATING_TREE_DOWN_STEP, RATING_TREE_MAXIMUM, RATING_TREE_MINIMUM,
+} from '../town_authority';
 
 export function registerLandscapeCommands(): void {
   registerCommand('terraform', (state, cmd) => {
@@ -41,6 +44,8 @@ export function registerLandscapeCommands(): void {
       if (getTreeCount(map, tile) < 4) {
         addTreeCount(map, tile, 1);
         state.money -= state.prices.get('buildTrees') * 2;
+        // T1 item 5: planting raises the local town's rating (tree_cmd.cpp:591).
+        state.townManager.applyConstructionRating(tile, RATING_TREE_UP_STEP, RATING_TREE_MAXIMUM);
       }
       return;
     }
@@ -61,6 +66,8 @@ export function registerLandscapeCommands(): void {
     state.trees.plantTreesOnTile(tile, treetype, 0, TreeGrowth.Growing1);
     cost += state.prices.get('buildTrees');
     state.money -= cost;
+    // T1 item 5: planting raises the local town's rating (tree_cmd.cpp:591).
+    state.townManager.applyConstructionRating(tile, RATING_TREE_UP_STEP, RATING_TREE_MAXIMUM);
   });
 
   registerCommand('clear_land', (state, cmd) => {
@@ -74,6 +81,8 @@ export function registerLandscapeCommands(): void {
     } else if (type === TileType.Trees) {
       cost = state.prices.get('clearTrees');
       makeClear(map, tile, ClearGround.Grass, 3);
+      // T1 item 5: clearing trees lowers the local town's rating (tree_cmd.cpp:724).
+      state.townManager.applyConstructionRating(tile, RATING_TREE_DOWN_STEP, RATING_TREE_MINIMUM);
     } else {
       return;
     }

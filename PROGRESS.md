@@ -50,6 +50,41 @@ every phase tagged and CI-verified on GitHub.
 
 ## Phase log
 
+### T3 — Towns item 5: construction-driven rating deltas (2026-07-22)
+
+Second sim-depth backlog phase. Closes the T1 item-5 deferral: building/clearing near a town now changes
+its local-authority rating (the mechanic that gates what you can build once a town dislikes you). Faithful
+port — the pinned `ref/openttd` @ `14ec60f2` was cloned to read the exact `ChangeTownRating` call sites.
+**Opt-in behind vanilla towns → determinism fixtures byte-identical** (424 tests, +6).
+
+- `src/sim/town_authority.ts`: added the clamp bounds `RATING_TREE_MAXIMUM=220`,
+  `RATING_TREE_MINIMUM`/`RATING_HOUSE_MINIMUM=RATING_MINIMUM`, `RATING_TUNNEL_BRIDGE_MINIMUM=0`,
+  `RATING_ROAD_MINIMUM=-100`, `DIST_LOCAL_AUTHORITY=20` (town_type.h:49-74, settings_type.h:545).
+- `src/sim/town.ts`: `applyConstructionRating(tile, add, max)` — `ClosestTownFromTile` (nearest town within
+  `DIST_LOCAL_AUTHORITY` Manhattan) + the P10b one-sided `changeTownRating` clamp (town_cmd.cpp:4040). A
+  no-op unless `vanillaTownsEnabled`.
+- Wired at the exact upstream sites: **plant a tree** → `+RATING_TREE_UP_STEP` cap 220 (tree_cmd.cpp:591);
+  **clear a tree** → `RATING_TREE_DOWN_STEP` (tree_cmd.cpp:724); **build tunnel/bridge** →
+  `+RATING_TUNNEL_BRIDGE_UP_STEP` cap `RATING_MAXIMUM` (tunnelbridge_cmd.cpp:444) — in
+  `commands/landscape.ts` + `commands/rail.ts`.
+- Tests `test/sim/town_construction_rating.test.ts` (6): flag-off creates **no rating entry** (byte-identical);
+  the **tree cap** (planting at rating 500 > 220 is a no-op — the faithful one-sided clamp); clearing lowers
+  −35; once rating drops below 220, planting raises +7; the **single-town radius gate** (a far tile changes
+  nothing, an adjacent tile does); replay-deterministic with construction rating on.
+
+**Gate checklist**
+- [x] `ChangeTownRating` at tree-plant/clear + tunnel/bridge sites, exact deltas + one-sided clamp bounds
+- [x] `ClosestTownFromTile` within `DIST_LOCAL_AUTHORITY`; nearest-town hit-test
+- [x] Opt-in (vanilla) → default fixtures byte-identical; flag-on replay-deterministic (424 green)
+- [x] typecheck + lint + build green; zero determinism-snapshot churn
+
+**Deferred (documented)**: **house-demolition** rating (`−removeRatingDecrease`, RATING_HOUSE_MINIMUM,
+town_cmd.cpp:743 — our `clear_land` doesn't demolish houses) and **town-owned-road removal** rating
+(edge/inner `RATING_ROAD_DOWN_STEP`, road_cmd.cpp:300 — needs the GetTownRadiusGroup edge/inner test);
+multi-town tunnel/bridge influence (applies to the single nearest town, not every affected town); station
+construction has no upstream rating delta (the T1 note's "station" was imprecise). Item 4 (house
+cargo-acceptance income gate) remains the next town item.
+
 ### P4f — Ship + aircraft breakdowns (opt-in) (2026-07-22)
 
 First phase of the post-graphics sim-depth backlog (ROADMAP v2: "breakdowns/timetables/crashes for

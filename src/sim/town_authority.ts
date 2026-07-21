@@ -35,6 +35,15 @@ export const RATING_BRIBE_UP_STEP = 200;
 export const RATING_BRIBE_MAXIMUM = 800;
 export const RATING_BRIBE_DOWN_TO = -50;
 
+/** Rating clamp bounds for construction deltas (town_type.h:49-74). */
+export const RATING_TREE_MAXIMUM = 220;
+export const RATING_TREE_MINIMUM = RATING_MINIMUM;
+export const RATING_TUNNEL_BRIDGE_MINIMUM = 0;
+export const RATING_HOUSE_MINIMUM = RATING_MINIMUM;
+export const RATING_ROAD_MINIMUM = -100;
+/** economy.dist_local_authority default (settings_type.h:545). */
+export const DIST_LOCAL_AUTHORITY = 20;
+
 /** Player authority actions (town.h:247-257). */
 export enum TownAction {
   AdvertiseSmall = 0,

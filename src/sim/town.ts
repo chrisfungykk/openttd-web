@@ -27,7 +27,7 @@ import { Prices } from './prices';
 import {
   RATING_INITIAL, RATING_BRIBE_UP_STEP, RATING_BRIBE_MAXIMUM, RATING_BRIBE_DOWN_TO,
   TownAction, TOWN_ACTION_COSTS, PR_TOWN_ACTION_BASE, ADVERTISE_PARAMS,
-  isActionAvailable, clampTownRating,
+  isActionAvailable, clampTownRating, DIST_LOCAL_AUTHORITY,
 } from './town_authority';
 
 export const TOWN_GROWTH_TICKS = 70;
@@ -222,6 +222,23 @@ export class TownManager {
   changeTownRating(town: Town, add: number, max: number, company = 1): void {
     const rating = clampTownRating(this.getRating(town, company), add, max);
     town.ratings.set(company, rating);
+  }
+
+  /**
+   * Construction-driven rating change (T1 item 5). Applies `changeTownRating` to
+   * the closest town within `DIST_LOCAL_AUTHORITY` of the built/cleared tile —
+   * ClosestTownFromTile + ChangeTownRating (tree_cmd.cpp:589-591,723-724,
+   * tunnelbridge_cmd.cpp:444). Opt-in (vanilla completeness): a no-op unless
+   * `vanillaTownsEnabled`, so default fixtures stay byte-identical.
+   */
+  applyConstructionRating(tile: number, add: number, max: number, company = 1): void {
+    if (!this.vanillaTownsEnabled) return;
+    const t = this.nearestTown(tile);
+    if (!t) return;
+    const d = Math.abs(this.map.tileX(t.xy) - this.map.tileX(tile)) +
+      Math.abs(this.map.tileY(t.xy) - this.map.tileY(tile));
+    if (d >= DIST_LOCAL_AUTHORITY) return; // outside the local authority radius
+    this.changeTownRating(t, add, max, company);
   }
 
   /** Money cost of an action = price(PR_TOWN_ACTION) × factor >> 8 (town_cmd.cpp). */
