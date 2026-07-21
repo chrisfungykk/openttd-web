@@ -1,7 +1,14 @@
 # Progress
 
-Current phase: **Graphics re-port run (plan `i-have-a-graphical-encapsulated-meteor.md`, G-P1…G-P5).
-G-P4 (retro sprite-billboard mode) shipped 2026-07-22 — wired the previously-dead sprite pipeline to
+Current phase: **Graphics re-port run COMPLETE (plan `i-have-a-graphical-encapsulated-meteor.md`, all 5
+phases G-P1…G-P5 shipped + gated + tagged 2026-07-22). 412 tests green, zero determinism-snapshot churn
+across the whole run (every phase is presentation-only — no `src/sim` touch).** The renderer is now on the
+2026 SOTA stack (WebGPU/TSL + WebGL2 fallback, soft shadows, bloom), every sim entity has a distinct
+procedural model + smoke particles, a real freely-licensed OpenGFX retro sprite mode, and day-night +
+seasons + animated water + zoom-to-cursor + LOD polish. Remaining graphics work is owner-GPU-gated only:
+real-adapter WebGPU fps + the 512²/4096² `DISABLED_SIZES` flip + CSM cascades (all need a real GPU, not this
+box's ~2 fps SwiftShader). **G-P5 (polish + scale) shipped 2026-07-22.** G-P4 (retro sprite-billboard mode)
+shipped 2026-07-22 — wired the previously-dead sprite pipeline to
 **real freely-licensed OpenGFX** assets: `tools/fetch-assets.mjs` fetches the OpenGFX 8.0 base set,
 `render/grf_assets.ts` parses the container-v2 data section (framing verified empirically) and decodes
 sprites by global TTD number via the P14 `decodeSprite`, and `render/retro.ts` renders trees + town
@@ -42,6 +49,43 @@ every phase tagged and CI-verified on GitHub.
 - P18: WebGPU pass, post-processing, PWA, perf tuning at 4096², public deploy (deploy.yml ready; **blocked on repo being private — Pages needs a public repo**, owner decision)
 
 ## Phase log
+
+### G-P5 — Polish + scale: day-night, seasons, water, zoom-to-cursor, LOD (2026-07-22)
+
+Final phase of the graphics re-port run. Presentation-only — zero `src/sim` changes; **412 tests** (409 +
+3 new `computeZoomShift` cases), zero determinism-snapshot churn.
+
+- **`src/render/sky.ts`** (new) — `DayNightCycle`: a wall-clock-driven (150 s) cycle interpolating
+  keyframes (midnight → dawn → noon → dusk) for the sun direction/colour/intensity, ambient + hemisphere
+  colours, and a regenerated equirectangular sky-gradient texture + fog. Advanced from render dt so it moves
+  smoothly regardless of game speed/pause. Plus `seasonTint(month)` — terrain gets a near-white multiply
+  tint (winter cool → autumn warm) and foliage an absolute canopy colour (summer green → autumn orange →
+  winter frost).
+- **`src/app/main.ts`** — the sun now takes its direction/colour from the cycle (shadows swing through the
+  day), lights + sky + fog update per frame (sky texture ≤4 Hz), and terrain/tree season tints follow
+  `sim.state.economy.month`. **LOD**: far zoom-out (`distance > mapSize·0.85`) hides the tree layer + smoke
+  plumes (sub-pixel noise) for scale. Retro-mode tree/house visibility moved into the loop (via a `retroOn`
+  flag) so it composes with LOD.
+- **`src/render/camera.ts`** — **zoom-to-cursor**: the wheel now raycasts the ground point under the cursor
+  and glides the pan target toward it while zooming in (via the pure, unit-tested `computeZoomShift`), so
+  the cursor point stays fixed — clamped to the map extent.
+- **`src/render/water.ts`** (new) — `WaterRenderer`: one instanced horizontal quad per water tile with a
+  **TSL** node material — two crossing world-space sine waves (`time` node) mix deep↔shallow blue + low
+  specular glints on the crests. Animates on the GPU (transpiles to GLSL on the WebGL2 fallback), one draw
+  call, sitting just above the baked terrain water so land still occludes it. Rebuilt on canal changes.
+
+**Gate checklist**
+- [x] Day-night cycle (sun/ambient/sky/fog) + seasonal terrain + foliage tint by month
+- [x] Zoom-to-cursor (pure `computeZoomShift` unit-tested) + distance LOD for trees/smoke
+- [x] Animated TSL water; composes with retro mode
+- [x] typecheck + lint + build green; **412 tests, zero determinism-snapshot churn** (render-only)
+- [x] On-device (headless Chrome/SwiftShader CDP): day-night lighting + winter season tint + animated water
+      all render on the WebGL2 backend, **zero JS errors**, 78 draw calls
+
+**Deferred (owner-GPU-gated / documented)**: real-adapter WebGPU (WGSL) fps + the 512²/4096²
+`DISABLED_SIZES` flip + CSM/`TileShadowNode` cascades (all need a real GPU — SwiftShader is ~2 fps headless);
+water reflections/refraction + shore foam geometry (shimmer + glints only); night-time window/streetlight
+emissives; per-instance company livery visible only under multi-company/MP.
 
 ### G-P4 — Retro sprite-billboard mode with real OpenGFX assets (2026-07-22)
 

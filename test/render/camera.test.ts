@@ -4,7 +4,7 @@
  */
 
 import { describe, expect, it } from 'vitest';
-import { nearestSnapAzimuth } from '../../src/render/camera';
+import { nearestSnapAzimuth, computeZoomShift } from '../../src/render/camera';
 
 const ISO = Math.PI / 4;
 const STEP = Math.PI / 2;
@@ -46,5 +46,21 @@ describe('nearestSnapAzimuth', () => {
     expect((up - ISO) / STEP).toBeCloseTo(9, 9);
     expect((down - ISO) / STEP).toBeCloseTo(8, 9);
     expect(up - down).toBeCloseTo(STEP, 9);
+  });
+});
+
+describe('computeZoomShift (zoom-to-cursor)', () => {
+  it('does not move the target when amt = 0 (zooming out)', () => {
+    expect(computeZoomShift(10, 20, 50, 60, 0)).toEqual([10, 20]);
+  });
+
+  it('glides the target a fraction toward the cursor ground point', () => {
+    expect(computeZoomShift(0, 0, 10, 20, 0.5)).toEqual([5, 10]);
+    expect(computeZoomShift(10, 10, 20, 30, 0.25)).toEqual([12.5, 15]);
+  });
+
+  it('clamps amt to [0,1] (never overshoots the cursor point)', () => {
+    expect(computeZoomShift(0, 0, 8, 8, 2)).toEqual([8, 8]); // amt>1 → lands on hit
+    expect(computeZoomShift(4, 4, 8, 8, -1)).toEqual([4, 4]); // amt<0 → no move
   });
 });

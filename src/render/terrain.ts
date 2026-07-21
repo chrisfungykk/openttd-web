@@ -73,6 +73,11 @@ export class TerrainRenderer {
     this.buildChunk(Math.floor(tileX / CHUNK_SIZE), Math.floor(tileY / CHUNK_SIZE));
   }
 
+  /** G-P5 seasonal tint — multiplies the baked vertex colours (month-driven). */
+  setSeasonTint(c: THREE.Color): void {
+    this.material.color.copy(c);
+  }
+
   private buildChunk(cx: number, cy: number): void {
     const key = cy * 4096 + cx;
     const old = this.chunks.get(key);

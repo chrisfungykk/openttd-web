@@ -35,6 +35,7 @@ export class TreeRenderer {
   readonly group = new THREE.Group();
   private trunks: InstancePool;
   private canopies: InstancePool;
+  private canopyMat: THREE.MeshStandardNodeMaterial;
   private dummy = new THREE.Object3D();
 
   constructor(private map: GameMap) {
@@ -44,9 +45,15 @@ export class TreeRenderer {
     canopyGeo.translate(0, 0.45, 0);
 
     // R1.3: pools start small (4096) and grow to actual tree instance count.
+    this.canopyMat = new THREE.MeshStandardNodeMaterial({ color: 0x1f4d1f, roughness: 0.85 });
     this.trunks = new InstancePool(trunkGeo, new THREE.MeshStandardNodeMaterial({ color: 0x5d4034, roughness: 0.9 }), this.group, 4096);
-    this.canopies = new InstancePool(canopyGeo, new THREE.MeshStandardNodeMaterial({ color: 0x1f4d1f, roughness: 0.85 }), this.group, 4096);
+    this.canopies = new InstancePool(canopyGeo, this.canopyMat, this.group, 4096);
     this.rebuild();
+  }
+
+  /** G-P5 seasonal foliage tint (autumn/winter), multiplies the canopy colour. */
+  setSeasonTint(c: THREE.Color): void {
+    this.canopyMat.color.copy(c);
   }
 
   /** Full instance rebuild from map state (linear scan; throttled by caller). */

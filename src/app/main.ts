@@ -21,6 +21,8 @@ import { AircraftRenderer } from '../render/aircraft';
 import { ParticleRenderer } from '../render/particles';
 import { RetroRenderer } from '../render/retro';
 import { loadGrfAssets } from '../render/grf_assets';
+import { DayNightCycle } from '../render/sky';
+import { WaterRenderer } from '../render/water';
 import { Toolbar } from '../ui/toolbar';
 import { OrbitIsoCamera } from '../render/camera';
 import { TilePicker } from '../render/picking';
@@ -72,25 +74,6 @@ async function boot(cfg: StartConfig): Promise<void> {
   await startGame(sim, veil);
 }
 
-/** Vertical gradient sky as an equirectangular background texture (G-P1). */
-function skyTexture(): THREE.Texture {
-  const c = document.createElement('canvas');
-  c.width = 2;
-  c.height = 256;
-  const ctx = c.getContext('2d')!;
-  const g = ctx.createLinearGradient(0, 0, 0, 256);
-  g.addColorStop(0.0, '#35619c'); // zenith
-  g.addColorStop(0.5, '#7ba6cf');
-  g.addColorStop(0.72, '#bcd3e6'); // horizon haze
-  g.addColorStop(1.0, '#d9e6ef');
-  ctx.fillStyle = g;
-  ctx.fillRect(0, 0, 2, 256);
-  const tex = new THREE.CanvasTexture(c);
-  tex.mapping = THREE.EquirectangularReflectionMapping;
-  tex.colorSpace = THREE.SRGBColorSpace;
-  return tex;
-}
-
 async function startGame(sim: Simulation, veil: HTMLElement): Promise<void> {
   (window as unknown as Record<string, unknown>)['sim'] = sim; // QA/debug access
   const map = sim.state.map;
@@ -102,11 +85,16 @@ async function startGame(sim: Simulation, veil: HTMLElement): Promise<void> {
   (window as unknown as Record<string, unknown>)['renderer'] = renderer; // QA/perf probe
 
   const scene = new THREE.Scene();
-  scene.background = skyTexture();
+  // G-P5 day-night cycle drives the sky, sun, ambient/hemisphere + fog.
+  const dayNight = new DayNightCycle();
+  dayNight.update(0);
+  scene.background = dayNight.buildSkyTexture();
   scene.fog = new THREE.Fog(0xbcd3e6, mapSize * 1.4, mapSize * 4.5);
 
   const terrain = new TerrainRenderer(map);
   scene.add(terrain.group);
+  const waterRenderer = new WaterRenderer(map); // G-P5 animated water (TSL)
+  scene.add(waterRenderer.group);
   const treeRenderer = new TreeRenderer(map);
   scene.add(treeRenderer.group);
   // R1.1 render dirty-tracking: gate house/road rebuilds on the town buildVersion,
@@ -147,14 +135,15 @@ async function startGame(sim: Simulation, veil: HTMLElement): Promise<void> {
   houseRenderer.rebuild();
   roadRenderer.rebuild();
 
-  scene.add(new THREE.AmbientLight(0xdfeaff, 0.35));
-  scene.add(new THREE.HemisphereLight(0xbcd3e6, 0x4a5a3a, 0.4)); // sky/ground bounce
+  const ambient = new THREE.AmbientLight(0xdfeaff, 0.35);
+  scene.add(ambient);
+  const hemi = new THREE.HemisphereLight(0xbcd3e6, 0x4a5a3a, 0.4); // sky/ground bounce
+  scene.add(hemi);
   const sun = new THREE.DirectionalLight(0xfff4e0, 1.7);
   // G-P1 shadows: the sun follows the camera target each frame so a single
-  // 2048² map covers a crisp region near the view (cheaper + sharper than one
-  // map stretched over the whole world; CSM/TileShadowNode deferred to G-P5).
-  const sunOffset = new THREE.Vector3(1, 1.6, 0.7).normalize().multiplyScalar(mapSize);
-  sun.position.copy(sunOffset);
+  // 2048² map covers a crisp region near the view. G-P5: its direction + colour
+  // now come from the day-night cycle so shadows swing through the day.
+  const SUN_DIST = mapSize;
   sun.castShadow = true;
   sun.shadow.mapSize.set(2048, 2048);
   sun.shadow.camera.near = 1;
@@ -222,10 +211,8 @@ async function startGame(sim: Simulation, veil: HTMLElement): Promise<void> {
     if (e.key === 'o' || e.key === 'O') { postfx.toggle(); return; }
     if (e.key === 'r' || e.key === 'R') {
       if (!retro) return;
-      const on = !retro.group.visible;
-      retro.setEnabled(on);
-      treeRenderer.group.visible = !on; // hide 3D trees/houses under retro sprites
-      houseRenderer.group.visible = !on;
+      retroOn = !retroOn;
+      retro.setEnabled(retroOn); // loop drives the 3D tree/house visibility
       return;
     }
     if (e.key === '5') { buildDemoLine(); return; }
@@ -406,6 +393,10 @@ async function startGame(sim: Simulation, veil: HTMLElement): Promise<void> {
 
   // ---- sim + render loop ----
   let accumulator = 0;
+  let lastSkyRefresh = 0;
+  let lastMonth = -1;
+  let retroOn = false;
+  const seasonColor = new THREE.Color();
   let last = performance.now();
   let frames = 0;
   let fpsTime = 0;
@@ -452,6 +443,7 @@ async function startGame(sim: Simulation, veil: HTMLElement): Promise<void> {
       stationStructRenderer.rebuild();
       industryRenderer.rebuild();
       particleRenderer.rebuild();
+      waterRenderer.rebuild();
     }
 
     // R1.1: houses/roads rebuild only when a town actually built something;
@@ -487,10 +479,38 @@ async function startGame(sim: Simulation, veil: HTMLElement): Promise<void> {
     shipRenderer.update();
     aircraftRenderer.update();
     particleRenderer.update(dt / 1000);
-    // Sun shadow frustum follows the camera target for crisp nearby shadows.
-    sun.position.copy(cam.target).add(sunOffset);
+
+    // G-P5 LOD: far zoom-out drops fine detail (trees become sub-pixel noise,
+    // smoke plumes vanish) for scale; retro mode owns the 3D tree/house layers.
+    const farLOD = cam.distance > mapSize * 0.85;
+    treeRenderer.group.visible = !retroOn && !farLOD;
+    houseRenderer.group.visible = !retroOn;
+    particleRenderer.group.visible = !farLOD;
+
+    // G-P5 day-night: sun direction/colour + ambient + sky + fog by time of day.
+    const sky = dayNight.update(dt / 1000);
+    sun.color.copy(sky.sunColor);
+    sun.intensity = sky.sunIntensity;
+    ambient.color.copy(sky.ambColor);
+    ambient.intensity = sky.ambIntensity;
+    hemi.color.copy(sky.skyHorizon);
+    // Sun follows the camera target (crisp local shadows) along the sky direction.
+    sun.position.copy(cam.target).addScaledVector(sky.sunDir, SUN_DIST);
     sun.target.position.copy(cam.target);
     sun.target.updateMatrixWorld();
+    // Refresh the sky gradient + fog ≤4 Hz (cheap 2×256 canvas).
+    if (now - lastSkyRefresh >= 250) {
+      lastSkyRefresh = now;
+      scene.background = dayNight.buildSkyTexture();
+      (scene.fog as THREE.Fog).color.copy(sky.skyHorizon);
+      // Seasonal tint follows the sim month.
+      const month = sim.state.economy.month;
+      if (month !== lastMonth) {
+        lastMonth = month;
+        terrain.setSeasonTint(DayNightCycle.seasonTint(month, 'terrain', seasonColor));
+        treeRenderer.setSeasonTint(DayNightCycle.seasonTint(month, 'foliage', seasonColor));
+      }
+    }
     const r0 = performance.now();
     if (postfx.enabled) postfx.render();
     else renderer.render(scene, cam.camera);

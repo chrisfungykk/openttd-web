@@ -29,6 +29,17 @@ export function nearestSnapAzimuth(current: number, dir: 1 | -1): number {
   return ISO_AZIMUTH + k * SNAP_STEP;
 }
 
+/**
+ * Zoom-to-cursor target glide (G-P5). Pure — moves the pan target from
+ * (tx,tz) a fraction `amt` (0..1) toward the ground point (hx,hz) under the
+ * cursor so that point stays fixed on screen while zooming in. `amt = 0` ⇒ no
+ * move (zooming out); larger ⇒ closer to the cursor.
+ */
+export function computeZoomShift(tx: number, tz: number, hx: number, hz: number, amt: number): [number, number] {
+  const a = Math.min(Math.max(amt, 0), 1);
+  return [tx + (hx - tx) * a, tz + (hz - tz) * a];
+}
+
 export class OrbitIsoCamera {
   readonly camera: THREE.PerspectiveCamera;
   target = new THREE.Vector3();
@@ -43,6 +54,8 @@ export class OrbitIsoCamera {
   private maxDistance = 3000;
   private maxX = Infinity;
   private maxZ = Infinity;
+  private raycaster = new THREE.Raycaster();
+  private ndc = new THREE.Vector2();
   private keys = new Set<string>();
   private dragging: 'rotate' | 'pan' | null = null;
   private lastX = 0;
@@ -134,8 +147,23 @@ export class OrbitIsoCamera {
       'wheel',
       (e) => {
         e.preventDefault();
+        const oldDist = this.distance;
         const factor = Math.pow(1.0015, e.deltaY);
         this.distance = Math.min(Math.max(this.distance * factor, this.minDistance), this.maxDistance);
+        // G-P5 zoom-to-cursor: when zooming in, glide the target toward the
+        // ground point under the cursor so it stays fixed on screen.
+        if (e.deltaY < 0) {
+          const rect = el.getBoundingClientRect();
+          const ndcX = ((e.clientX - rect.left) / rect.width) * 2 - 1;
+          const ndcY = -((e.clientY - rect.top) / rect.height) * 2 + 1;
+          const hit = this.groundHit(ndcX, ndcY);
+          if (hit) {
+            const amt = 1 - this.distance / oldDist; // >0 while zooming in
+            const [nx, nz] = computeZoomShift(this.target.x, this.target.z, hit.x, hit.z, amt);
+            this.target.x = Math.min(Math.max(nx, 0), this.maxX);
+            this.target.z = Math.min(Math.max(nz, 0), this.maxZ);
+          }
+        }
         this.update();
       },
       { passive: false },
@@ -147,6 +175,17 @@ export class OrbitIsoCamera {
       this.keys.add(e.key.toLowerCase());
     });
     window.addEventListener('keyup', (e) => this.keys.delete(e.key.toLowerCase()));
+  }
+
+  /** Ground-plane (y = target.y) intersection of the ray through an NDC point. */
+  private groundHit(ndcX: number, ndcY: number): THREE.Vector3 | null {
+    this.ndc.set(ndcX, ndcY);
+    this.raycaster.setFromCamera(this.ndc, this.camera);
+    const ray = this.raycaster.ray;
+    if (Math.abs(ray.direction.y) < 1e-5) return null;
+    const t = (this.target.y - ray.origin.y) / ray.direction.y;
+    if (t <= 0) return null;
+    return ray.origin.clone().addScaledVector(ray.direction, t);
   }
 
   /** Pan in screen space, scaled by zoom distance; clamped to the map extent. */
