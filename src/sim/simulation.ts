@@ -95,8 +95,9 @@ export class Simulation {
       s.townManager.currentYear = s.economy.year;
       // Cargodist recalc: monthly deterministic join (upstream async interval)
       s.linkGraph.recalc();
-      // Engine reliability ages by game month (P4c).
+      // Engine reliability ages by game month (P4c/P4e).
       s.trainManager.gameMonths = (s.economy.year - 1970) * 12 + s.economy.month;
+      s.roadVehicles.gameMonths = s.trainManager.gameMonths;
       // Subsidy offers/awards tick monthly (P9c).
       if (s.subsidyManager) {
         const inds = [...s.industryManager.industries.values()].map((i) => ({
@@ -157,6 +158,14 @@ export class Simulation {
       h.u32(rv.progress);
       h.u32(rv.curSpeed);
       h.u32(rv.cargoAmount);
+      // RV breakdown state (P4e) — only hashed when enabled (guarded).
+      if (s.roadVehicles.breakdownsEnabled && rv.breakdown) {
+        h.u32(rv.breakdown.reliability);
+        h.u32(rv.breakdown.breakdownCtr);
+        h.u32(rv.breakdown.breakdownDelay);
+        h.u32(rv.breakdown.breakdownChance);
+        h.u32(rv.breakdown.breakdownsSinceService);
+      }
     }
     h.u32(s.economy.inflationPrices >>> 0);
     h.u32(s.economy.year);

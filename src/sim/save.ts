@@ -19,7 +19,7 @@ import { applyGrfToState } from './newgrf_apply';
 import type { VehicleBreakdown } from './breakdown';
 import type { EconomyEntry } from './ledger';
 import type { Subsidy } from './subsidy';
-import { RoadVehicle } from './road';
+import { RoadVehicle, type RoadVehManagerState } from './road';
 import { Ship, Aircraft } from './watervehicles';
 import { ROAD_ENGINES } from './data/road_engines';
 import { SHIP_ENGINES, AIRCRAFT_ENGINES } from './data/water_air_engines';
@@ -73,6 +73,8 @@ interface SaveData {
   cargoGenerators: Array<{ stationId: number; cargo: string; amountPerDay: number }>;
   /** Train-manager opt-in flags (timetables/breakdowns + seed/tick/months) (P13b). */
   trainMeta: TrainManagerState;
+  /** Road-vehicle-manager breakdown flags (P4e). */
+  roadVehMeta?: RoadVehManagerState;
   /** Quarterly company economy ledger (P12c) — observational, restored verbatim. */
   ledger: { cur: EconomyEntry; old: EconomyEntry[]; numValid: number };
   /** Subsidy offers/awards + dedicated RNG state (P9c); present only when enabled. */
@@ -165,6 +167,8 @@ export function saveGame(sim: Simulation): Uint8Array {
       stops: rv.stops,
       currentStop: rv.currentStop,
       loadCycle: rv.loadCycle,
+      breakdown: rv.breakdown,
+      breakdownFlag: rv.breakdownFlag,
     })),
     ships: [...s.waterAir.ships.values()].map((sh) => ({
       id: sh.id,
@@ -233,6 +237,7 @@ export function saveGame(sim: Simulation): Uint8Array {
     })),
     cargoGenerators: s.cargoGenerators,
     trainMeta: s.trainManager.serializeState(),
+    roadVehMeta: s.roadVehicles.serializeState(),
     ledger: { cur: s.ledger.cur, old: s.ledger.old, numValid: s.ledger.numValid },
     subsidies: s.subsidyManager ? s.subsidyManager.serialize() : undefined,
   };
@@ -328,7 +333,8 @@ export function loadGame(bytes: Uint8Array): Simulation {
     s.trainManager.trains.set(train.id, train);
   }
 
-  // Road vehicles (P13c)
+  // Road vehicles (P13c) + breakdown flags (P4e)
+  if (data.roadVehMeta) s.roadVehicles.restoreState(data.roadVehMeta);
   for (const rd of data.roadVehicles ?? []) {
     const spec = ROAD_ENGINES.find((e) => e.id === rd['engineId']);
     if (!spec) continue;
@@ -346,6 +352,8 @@ export function loadGame(bytes: Uint8Array): Simulation {
     rv.stops = rd['stops'] as number[];
     rv.currentStop = rd['currentStop'] as number;
     rv.loadCycle = rd['loadCycle'] as number;
+    rv.breakdown = (rd['breakdown'] as VehicleBreakdown | null) ?? null;
+    rv.breakdownFlag = (rd['breakdownFlag'] as boolean) ?? false;
     s.roadVehicles.vehicles.set(rv.id, rv);
   }
 

@@ -17,6 +17,12 @@ import { GameMap, Slope, TileType } from './map';
 import { Prices } from './prices';
 import { clearTileClearCost, makeClear, ClearGround } from './clear';
 import { ROAD_ENGINES, RoadEngineSpec, roadEngineBuyCost, PR_BUILD_VEHICLE_ROAD } from './data/road_engines';
+import { Randomizer } from './random';
+import { DAY_TICKS } from './tick';
+import {
+  checkVehicleBreakdown, engineReliability, handleBreakdown, newBreakdownState,
+  serviceVehicle, startupEngineReliability, type EngineReliability, type VehicleBreakdown,
+} from './breakdown';
 
 export enum RoadBits {
   None = 0,
@@ -230,11 +236,24 @@ export class RoadVehicle {
   currentStop = 0;
   loadCycle = 0;
 
+  /** Breakdown state (P4e). Null unless breakdowns are enabled. */
+  breakdown: VehicleBreakdown | null = null;
+  breakdownFlag = false;
+
   constructor(spec: RoadEngineSpec, depotTile: number) {
     this.id = nextRvId++;
     this.spec = spec;
     this.depotTile = depotTile;
   }
+}
+
+/** Manager-level RV breakdown flags persisted in save/load (P4e). */
+export interface RoadVehManagerState {
+  breakdownsEnabled: boolean;
+  breakdownSeed: number;
+  bdTick: number;
+  gameMonths: number;
+  bdRngState: [number, number] | null;
 }
 
 export interface RvHooks {
@@ -245,14 +264,60 @@ export interface RvHooks {
   currentTick?: () => number;
 }
 
+/** Default RV base_life in years (RoadEngineSpec has no lifelength — refinement). */
+const DEFAULT_RV_BASE_LIFE = 8;
+/** RV default decay_speed (EngineInfo.decay_speed not in our spec). */
+const DEFAULT_RV_DECAY_SPEED = 20;
+/** Dedicated RV breakdown RNG salt (off the main _random stream). */
+const RV_BREAKDOWN_SALT = 0x00d0eac0;
+
 export class RoadVehicleManager {
   vehicles = new Map<number, RoadVehicle>();
   hooks: RvHooks = {};
+
+  /** Breakdowns (P4e). Opt-in — off by default so fixtures are byte-identical.
+   *  Dedicated RNG off the main stream; state hashed/saved only when enabled. */
+  breakdownsEnabled = false;
+  breakdownSeed = 0;
+  gameMonths = 0;
+  bdTick = 0;
+  private engineParams = new Map<number, EngineReliability>();
+  private _bdRng: Randomizer | null = null;
 
   constructor(
     private map: GameMap,
     private prices: Prices,
   ) {}
+
+  enableBreakdowns(gameSeed: number): void {
+    this.breakdownsEnabled = true;
+    this.breakdownSeed = (gameSeed ^ RV_BREAKDOWN_SALT) >>> 0;
+    for (const rv of this.vehicles.values()) this.initBreakdown(rv);
+  }
+  private breakdownRng(): Randomizer {
+    if (!this._bdRng) {
+      this._bdRng = new Randomizer();
+      this._bdRng.setSeed((this.breakdownSeed ^ 0x5eed) >>> 0);
+    }
+    return this._bdRng;
+  }
+  private engParamsFor(spec: RoadEngineSpec): EngineReliability {
+    let p = this.engineParams.get(spec.id);
+    if (!p) {
+      const r = new Randomizer();
+      r.setSeed((this.breakdownSeed ^ Math.imul(spec.id + 1, 0x9e3779b1)) >>> 0);
+      p = startupEngineReliability(r, DEFAULT_RV_BASE_LIFE, DEFAULT_RV_DECAY_SPEED);
+      this.engineParams.set(spec.id, p);
+    }
+    return p;
+  }
+  private engineReliabilityNow(spec: RoadEngineSpec): number {
+    return engineReliability(this.engParamsFor(spec), this.gameMonths);
+  }
+  private initBreakdown(rv: RoadVehicle): void {
+    const p = this.engParamsFor(rv.spec);
+    rv.breakdown = newBreakdownState(this.engineReliabilityNow(rv.spec), p.spdDec);
+  }
 
   buy(depotTile: number, engineId: number): { ok: boolean; cost: number; rvId?: number } {
     if (getRoadTileType(this.map, depotTile) !== RoadTileType.Depot) return { ok: false, cost: 0 };
@@ -260,6 +325,7 @@ export class RoadVehicleManager {
     if (!spec) return { ok: false, cost: 0 };
     const cost = roadEngineBuyCost(spec, (b) => this.prices.computeBase(b === PR_BUILD_VEHICLE_ROAD ? PR_BUILD_VEHICLE_ROAD : b));
     const rv = new RoadVehicle(spec, depotTile);
+    if (this.breakdownsEnabled) this.initBreakdown(rv);
     this.vehicles.set(rv.id, rv);
     return { ok: true, cost, rvId: rv.id };
   }
@@ -321,8 +387,10 @@ export class RoadVehicleManager {
 
   tick(): void {
     const tick = this.hooks.currentTick?.() ?? 0;
+    const newDay = this.breakdownsEnabled && this.bdTick % DAY_TICKS === 0;
     for (const rv of this.vehicles.values()) {
       if (rv.state === RvState.Moving) {
+        if (this.breakdownsEnabled && rv.breakdown && this.stepBreakdown(rv, newDay)) continue;
         this.move(rv);
       } else if (rv.state === RvState.AtStop) {
         rv.loadCycle++;
@@ -330,6 +398,51 @@ export class RoadVehicleManager {
         rv.loadCycle = 0;
         this.loadUnload(rv, tick);
       }
+    }
+    if (this.breakdownsEnabled) this.bdTick++;
+  }
+
+  /** Reliability/breakdown machine for a moving RV; true = broken (skip move). */
+  private stepBreakdown(rv: RoadVehicle, newDay: boolean): boolean {
+    const bd = rv.breakdown!;
+    if (newDay) checkVehicleBreakdown(bd, this.breakdownRng(), rv.curSpeed, false);
+    const step = handleBreakdown(bd, this.bdTick, true);
+    if (step.stopped) {
+      rv.curSpeed = 0;
+      rv.subspeed = 0;
+      rv.breakdownFlag = true;
+      return true;
+    }
+    rv.breakdownFlag = false;
+    return false;
+  }
+
+  /** Service an RV's breakdown state (e.g. a depot visit) — serviceVehicle reset. */
+  serviceVehicle(rvId: number): void {
+    const rv = this.vehicles.get(rvId);
+    if (rv?.breakdown) serviceVehicle(rv.breakdown, this.engineReliabilityNow(rv.spec));
+  }
+
+  /** Manager-level breakdown flags for save/load (P4e). */
+  serializeState(): RoadVehManagerState {
+    return {
+      breakdownsEnabled: this.breakdownsEnabled,
+      breakdownSeed: this.breakdownSeed,
+      bdTick: this.bdTick,
+      gameMonths: this.gameMonths,
+      bdRngState: this._bdRng ? [this._bdRng.state[0], this._bdRng.state[1]] : null,
+    };
+  }
+  restoreState(st: RoadVehManagerState): void {
+    this.breakdownsEnabled = st.breakdownsEnabled ?? false;
+    this.breakdownSeed = st.breakdownSeed ?? 0;
+    this.bdTick = st.bdTick ?? 0;
+    this.gameMonths = st.gameMonths ?? 0;
+    if (st.bdRngState) {
+      this._bdRng = new Randomizer();
+      this._bdRng.state = [st.bdRngState[0] >>> 0, st.bdRngState[1] >>> 0];
+    } else {
+      this._bdRng = null;
     }
   }
 

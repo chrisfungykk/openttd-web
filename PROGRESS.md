@@ -1,6 +1,6 @@
 # Progress
 
-Current phase: **Missing-mechanics run (2026-07-21) — 362 tests, all green. This run shipped 8 phases: P10b town local authority (rating + actions), P13c save RV/ship/aircraft (real bug fix), P6c transfer/feeder orders, P11f autorenew-on-age, P4d train crashes/collisions, P13b save-state completeness, P12c rating live-wiring, P11e timetables + auto-separation. Shipped 12+ phases: timetables (P11e), autoreplace (P11d), GRF save/load (P14i), sprite resolver (P14j), WebGPU verify+fix (P18c), desync detection (P16c), industry processing chains (P9b), breakdown engine + train wiring (P4b/P4c), performance rating + value (P12b), order flags (P6b), subsidies (P9c), conditional orders (P11c). Only non-GPU blockers = real .grf/MIDI assets + deploy (owner). Remaining mechanics backlog: timetables + auto-separation, autoreplace/autorenew, P12c rating live-wiring (needs quarterly economy ledger), breakdowns for RVs/ships/aircraft, transfer/feeder orders, save-state for opt-in subsystems (breakdowns/subsidies/disasters), + breadth (trams, canals/locks, vehicle crashes, town-authority actions, news, level crossings). GPU/asset/deploy items unchanged (three/webgpu migration, 4096² perf, live sprite billboards, MIDI, Pages deploy).**
+Current phase: **Missing-mechanics run (2026-07-21) — 367 tests, all green. This run shipped 9 phases: P4e road-vehicle breakdowns, P10b town local authority (rating + actions), P13c save RV/ship/aircraft (real bug fix), P6c transfer/feeder orders, P11f autorenew-on-age, P4d train crashes/collisions, P13b save-state completeness, P12c rating live-wiring, P11e timetables + auto-separation. Shipped 12+ phases: timetables (P11e), autoreplace (P11d), GRF save/load (P14i), sprite resolver (P14j), WebGPU verify+fix (P18c), desync detection (P16c), industry processing chains (P9b), breakdown engine + train wiring (P4b/P4c), performance rating + value (P12b), order flags (P6b), subsidies (P9c), conditional orders (P11c). Only non-GPU blockers = real .grf/MIDI assets + deploy (owner). Remaining mechanics backlog: timetables + auto-separation, autoreplace/autorenew, P12c rating live-wiring (needs quarterly economy ledger), breakdowns for RVs/ships/aircraft, transfer/feeder orders, save-state for opt-in subsystems (breakdowns/subsidies/disasters), + breadth (trams, canals/locks, vehicle crashes, town-authority actions, news, level crossings). GPU/asset/deploy items unchanged (three/webgpu migration, 4096² perf, live sprite billboards, MIDI, Pages deploy).**
 
 ## Session summary (2026-07-20 full-implementation run)
 
@@ -16,6 +16,29 @@ every phase tagged and CI-verified on GitHub.
 - P18: WebGPU pass, post-processing, PWA, perf tuning at 4096², public deploy (deploy.yml ready; **blocked on repo being private — Pages needs a public repo**, owner decision)
 
 ## Phase log
+
+### P4e — Road-vehicle breakdowns (opt-in) (2026-07-21)
+
+- `src/sim/road.ts`: the P4b breakdown engine wired into road vehicles, mirroring the P4c train wiring.
+  `RoadVehicle` gains `breakdown`/`breakdownFlag`. `RoadVehicleManager.enableBreakdowns(seed)` (default
+  **off** → fixtures byte-identical); dedicated RNG off the main stream; pure per-engine reliability params
+  (`DEFAULT_RV_BASE_LIFE=8`y since RoadEngineSpec has no lifelength — documented, like the train
+  decay-speed default). The daily `checkVehicleBreakdown` roll + `handleBreakdown` stop a broken RV until
+  its delay expires; `serviceVehicle(id)` resets. `Simulation` ages RV engines via `roadVehicles.gameMonths`
+  monthly. Breakdown state hashed only when enabled (guarded) + round-trips in save (`roadVehMeta` +
+  per-RV state + the live breakdown RNG).
+- Tests: 367 passing (5 new: default no state; a forced-low-reliability RV breaks down + stops; servicing
+  resets; **replay-deterministic with RV breakdowns on**; **breakdown state round-trips through save +
+  continues hash-identical**). Extends the P4c-deferred RV breakdowns.
+
+**Gate checklist**
+- [x] RVs age, break down, and stop; servicing resets — dedicated RNG off the main stream
+- [x] Replay-deterministic with RV breakdowns enabled
+- [x] Default off → fixtures + pinned hashes byte-identical; state hashed(guarded) + saved (367 green)
+
+**Deferred (documented)**: ship (+0x6666 reliability bonus is in the core) + aircraft breakdowns, exact
+per-engine RV base_life/decay_speed (defaults used), RV depot-service routing (RVs don't visit depots in
+the loop), breakdown smoke/sound/news.
 
 ### P10b — Town local authority: rating + actions (2026-07-21)
 
