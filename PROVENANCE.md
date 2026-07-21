@@ -12,6 +12,17 @@ Every ported subsystem is logged here with its upstream source files and the pin
 
 Clones live in `ref/` (gitignored). All `file:line` citations in this repo refer to these pins.
 
+## Art assets
+
+| Asset | Version | License | Source | Used by |
+|---|---|---|---|---|
+| [OpenGFX](https://github.com/OpenTTD/OpenGFX) base set (`ogfx1_base.grf`) | `8.0` | GPL-2.0 | `cdn.openttd.org/opengfx-releases/8.0/` | G-P4 retro sprite mode (`src/render/grf_assets.ts`) |
+
+OpenGFX is the freely-licensed default OpenTTD graphics set (not the copyrighted original TTD base
+set). Fetched by `node tools/fetch-assets.mjs` into `public/assets/opengfx/` (gitignored, GPL-compatible
+but not committed — same policy as `ref/`). Container-v2 framing verified empirically (`tools/grfprobe.ts`,
+`tools/contact.ts`).
+
 ## Ported subsystems
 
 | Date | Subsystem | Our files | Upstream files | Notes |

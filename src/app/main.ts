@@ -19,6 +19,8 @@ import { StationStructureRenderer } from '../render/stations';
 import { ShipRenderer } from '../render/watercraft';
 import { AircraftRenderer } from '../render/aircraft';
 import { ParticleRenderer } from '../render/particles';
+import { RetroRenderer } from '../render/retro';
+import { loadGrfAssets } from '../render/grf_assets';
 import { Toolbar } from '../ui/toolbar';
 import { OrbitIsoCamera } from '../render/camera';
 import { TilePicker } from '../render/picking';
@@ -124,6 +126,17 @@ async function startGame(sim: Simulation, veil: HTMLElement): Promise<void> {
   scene.add(industryRenderer.group);
   const particleRenderer = new ParticleRenderer(map, sim.state.industryManager);
   scene.add(particleRenderer.group);
+  // G-P4 retro sprite mode: load the freely-licensed OpenGFX base set and build
+  // the sprite-billboard layer (toggle R). Async + best-effort — a failed fetch
+  // just leaves retro mode unavailable, the 3D game is unaffected.
+  let retro: RetroRenderer | null = null;
+  void loadGrfAssets(`${import.meta.env.BASE_URL}assets/opengfx/ogfx1_base.grf`)
+    .then((assets) => {
+      retro = new RetroRenderer(map, assets);
+      scene.add(retro.group);
+      (window as unknown as Record<string, unknown>)['retro'] = retro;
+    })
+    .catch((e) => console.warn('OpenGFX assets unavailable — retro mode disabled', e));
   // G-P2 coverage: dock/airport/buoy/lock structures + ships + aircraft.
   const stationStructRenderer = new StationStructureRenderer(map);
   scene.add(stationStructRenderer.group);
@@ -207,6 +220,14 @@ async function startGame(sim: Simulation, veil: HTMLElement): Promise<void> {
     if (e.ctrlKey && e.key === 's') { e.preventDefault(); void saveNow(); return; }
     if (e.key === 'p' || e.key === 'P') { perfHud.toggle(); return; }
     if (e.key === 'o' || e.key === 'O') { postfx.toggle(); return; }
+    if (e.key === 'r' || e.key === 'R') {
+      if (!retro) return;
+      const on = !retro.group.visible;
+      retro.setEnabled(on);
+      treeRenderer.group.visible = !on; // hide 3D trees/houses under retro sprites
+      houseRenderer.group.visible = !on;
+      return;
+    }
     if (e.key === '5') { buildDemoLine(); return; }
     if (e.key === '6') { coverageDemo(); return; }
   });

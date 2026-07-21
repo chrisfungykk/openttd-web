@@ -13,7 +13,9 @@ This is a study project: the goal is to learn, document, and demonstrate how a f
 - **Drag** to orbit (middle / right / Ctrl+left mouse), **left-drag / WASD / arrows** to pan, **wheel** to zoom (bounded).
 - **Q / E** rotate the view 90°, **I** resets to isometric (also the ⟲ ◇ ⟳ toolbar buttons).
 - **5** builds a demo rail line; **1–4** rail, **T/G** raise/lower, **B** tree, **X** clear at the cursor.
-- **Space** pause, **1×/2×/4×** speed on the toolbar, **P** performance HUD, **Ctrl+S** save.
+- **Space** pause, **1×/2×/4×** speed on the toolbar, **P** performance HUD, **O** bloom, **Ctrl+S** save.
+- **6** plants one of every entity (dock/ship/airport/aircraft/industries/tram/crossing) at map centre for a look.
+- **R** toggles **retro sprite mode** (classic OpenGFX pixel-art billboards) — run `node tools/fetch-assets.mjs` first to download the freely-licensed OpenGFX base set into `public/assets/opengfx/`.
 - Toolbar windows: Finances, Vehicles, Stations, Industries, Towns, Map. Map sizes 64²–256² (512² pending a real-GPU perf pass).
 
 ## Why this is different

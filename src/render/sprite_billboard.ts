@@ -4,7 +4,7 @@
  * step (spriteToRgba) is unit-tested in test/render; this wiring is browser-QA'd.
  */
 
-import * as THREE from 'three';
+import * as THREE from 'three/webgpu';
 import type { DecodedSprite } from '../sim/newgrf_sprite';
 import { spriteToRgba } from './sprite';
 

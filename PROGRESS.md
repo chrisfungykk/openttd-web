@@ -1,7 +1,14 @@
 # Progress
 
 Current phase: **Graphics re-port run (plan `i-have-a-graphical-encapsulated-meteor.md`, G-P1…G-P5).
-G-P3 (art pass — per-type models) shipped 2026-07-22 — a procedural low-poly model library
+G-P4 (retro sprite-billboard mode) shipped 2026-07-22 — wired the previously-dead sprite pipeline to
+**real freely-licensed OpenGFX** assets: `tools/fetch-assets.mjs` fetches the OpenGFX 8.0 base set,
+`render/grf_assets.ts` parses the container-v2 data section (framing verified empirically) and decodes
+sprites by global TTD number via the P14 `decodeSprite`, and `render/retro.ts` renders trees + town
+buildings as nearest-filtered DOS-palette sprite billboards behind a toggle (key `R`) that hides the 3D
+tree/house layers. On-device smoke: retro toggle swaps 3D trees for authentic OpenGFX sprites, zero JS
+errors. 409 tests green, zero determinism churn (render-only). G-P3 (art pass — per-type models) shipped
+2026-07-22 — a procedural low-poly model library
 (`render/models.ts`, merged vertex-coloured geometry, no external assets), per-industry-type models
 (11 types: cooling towers / chimneys / headframe / silo / derricks / flare…), five house archetypes
 (church/monument/cottage/townhouse/tower), bus/truck/tram + engine/wagon + ship/aircraft silhouettes, and
@@ -35,6 +42,48 @@ every phase tagged and CI-verified on GitHub.
 - P18: WebGPU pass, post-processing, PWA, perf tuning at 4096², public deploy (deploy.yml ready; **blocked on repo being private — Pages needs a public repo**, owner decision)
 
 ## Phase log
+
+### G-P4 — Retro sprite-billboard mode with real OpenGFX assets (2026-07-22)
+
+Fourth phase of the graphics re-port run. The plan marked this asset-gated; owner chose to fetch the
+**freely-licensed OpenGFX** base set (GPLv2, OpenTTD's default graphics — not the copyrighted original TTD
+set) rather than wait for owner assets. Wires the previously-dead `sprite.ts` / `sprite_billboard.ts`
+pipeline to live sprites. Presentation-only — zero `src/sim` changes, 409 tests + determinism byte-identical.
+
+- **`tools/fetch-assets.mjs`** (new) — downloads OpenGFX 8.0 (`opengfx-8.0-all.zip`), unzips (fflate) +
+  untars (minimal built-in extractor), writes `ogfx1_base.grf` (+ extra/license) to
+  `public/assets/opengfx/`. Gitignored (GPL-compatible but binary — same policy as `ref/`); run once after
+  clone. Idempotent.
+- **`src/render/grf_assets.ts`** (new) — `GrfAssets`: parses the container-v2 file (info section →
+  Action-0x0A global-sprite map when present; OpenGFX is a sequential base-set replacement so the
+  data-section id **is** the classic TTD sprite number → direct-id fallback). Data-section framing
+  (`[u32 id][u32 size][info][zoom][h][w][xoff][yoff][data]`, 10-byte inner mini-header) verified empirically
+  (`tools/grfprobe.ts`). Decodes lazily by global number via the P14 `decodeSprite` + caches; `isIndexed`
+  routes 8bpp palette sprites through the DOS palette.
+- **`src/render/sprite_billboard.ts`** (wired) — retargeted to `three/webgpu`; `spriteTexture` builds a
+  nearest-filtered `DataTexture` (crisp pixel art).
+- **`src/render/retro.ts`** (new) — `RetroRenderer`: builds sprite billboards for tree + town-building tiles
+  from identified OpenGFX sprite ids (grown temperate trees 1582/1589/… + building sprites, found via
+  `tools/contact.ts` montages), shared `SpriteMaterial` per sprite id, a per-mode tile cap (6000) with tree
+  striding on big maps. Lazy-built on first enable.
+- **`src/app/main.ts`** — async best-effort `loadGrfAssets` on boot; toggle `R` shows the retro layer + hides
+  the 3D tree/house groups (and back). A failed fetch just leaves retro mode unavailable.
+- **`tools/grfprobe.ts` / `tools/contact.ts`** (new, dev-only) — the container-format prober + the
+  sprite-id contact-sheet montage (PNG via fflate) used to reverse-engineer the framing and identify sprites.
+
+**Gate checklist**
+- [x] OpenGFX fetched + parsed (container v2), real sprites decode by global TTD number
+- [x] Dead `sprite.ts`/`sprite_billboard.ts` pipeline wired to live assets; DOS palette + nearest filter
+- [x] Retro toggle (`R`) swaps 3D trees/houses for OpenGFX sprite billboards; graceful when assets absent
+- [x] typecheck + lint + build green; **409 tests, zero determinism-snapshot churn** (render-only)
+- [x] On-device (headless Chrome/SwiftShader CDP): retro mode renders authentic OpenGFX tree sprites, **zero
+      JS errors**
+
+**Deferred (documented → G-P5+)**: per-house-spec + per-industry + vehicle sprite mapping (trees + generic
+buildings for now); ground/terrain sprites (billboards suit objects, not iso ground tiles); instanced/atlas
+billboards (THREE.Sprite per tile, capped — batching is a perf upgrade); seasonal + climate sprite sets
+(`ogfxc_arctic`/`ogfxh_tropical`/`ogfxt_toyland` fetched but unused); animated sprites; committing/serving
+assets for deploy (fetch-script only).
 
 ### G-P3 — Art pass: per-type procedural models + smoke particles (2026-07-22)
 

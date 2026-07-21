@@ -25,3 +25,8 @@ npm-debug.log*
 # Smoke-test screenshot artifacts (tools/smoke.mjs)
 tools/smoke.png
 tools/smoke2.png
+tools/smoke3.png
+tools/contact.png
+
+# OpenGFX base-set assets — freely licensed, fetched by tools/fetch-assets.mjs
+public/assets/opengfx/

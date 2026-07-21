@@ -82,7 +82,7 @@ async function main() {
   // take 10-20s), then click it to start a new game.
   const evalExpr = (expression) => new Promise((res) => {
     const rid = ++id;
-    ws.send(JSON.stringify({ id: rid, method: 'Runtime.evaluate', params: { expression, returnByValue: true } }));
+    ws.send(JSON.stringify({ id: rid, method: 'Runtime.evaluate', params: { expression, returnByValue: true, awaitPromise: true } }));
     const h = (data) => { const m = JSON.parse(data.toString()); if (m.id === rid) { ws.off('message', h); res(m.result?.result?.value); } };
     ws.on('message', h);
   });
@@ -152,6 +152,23 @@ async function main() {
     ws.on('message', h);
   });
   if (shot2) writeFileSync('tools/smoke2.png', Buffer.from(shot2, 'base64'));
+
+  // G-P4: toggle retro OpenGFX sprite mode (waits for the async .grf load/build).
+  const retroCount = await evalExpr(`(async () => {
+    for (let i=0;i<40 && !window.retro;i++) await new Promise(r=>setTimeout(r,250));
+    if (!window.retro) return 'no-retro';
+    window.dispatchEvent(new KeyboardEvent('keydown',{key:'r'}));
+    return 'toggled';
+  })()`);
+  console.log('RETRO:', retroCount);
+  await sleep(7000); // build sprite billboards + render
+  const shot3Id = ++id;
+  ws.send(JSON.stringify({ id: shot3Id, method: 'Page.captureScreenshot', params: { format: 'png' } }));
+  const shot3 = await new Promise((res) => {
+    const h = (data) => { const m = JSON.parse(data.toString()); if (m.id === shot3Id) { ws.off('message', h); res(m.result?.data); } };
+    ws.on('message', h);
+  });
+  if (shot3) writeFileSync('tools/smoke3.png', Buffer.from(shot3, 'base64'));
 
   console.log('PROBE:', probe);
   console.log('SCREENSHOT:', shot ? 'tools/smoke.png ('+Math.round(shot.length*0.75/1024)+' KB)' : 'FAILED');
