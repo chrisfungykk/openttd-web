@@ -17,6 +17,32 @@ every phase tagged and CI-verified on GitHub.
 
 ## Phase log
 
+### P4b — Vehicle reliability + breakdown engine (deterministic core) (2026-07-21)
+
+- `src/sim/breakdown.ts`: exact port of the reliability + breakdown mechanic, as pure
+  integer functions over an injected `Randomizer` (oracle-testable in isolation; train wiring
+  is P4c). `startupEngineReliability` (engine.cpp:766-787 — two Random() draws → reliability
+  start/max/final + phase durations, `spdDec = decay_speed<<2`). `engineReliability` (engine.cpp:668-688
+  — 3-phase climb→plateau→decay curve, C++ truncating division). `BREAKDOWN_CHANCE[64]` table +
+  `checkVehicleBreakdown` (vehicle.cpp:1287-1324 — reliability decay, `Chance16I(1,25)` accumulator,
+  `_breakdown_chance[rel>>10]` threshold, `breakdown_ctr/delay` from `GB(r,…)`). `handleBreakdown`
+  (vehicle.cpp:1339-1392 — the 0/1/2/>2 state machine, trains decrement the delay every 4th tick).
+  `serviceVehicle` (vehicle.cpp:178-193 — reset reliability, quarter the chance).
+- Tests: 296 passing (13 new, all hand-computed oracles: startup GB extraction + phase_2 floor,
+  3-phase curve boundaries incl. exact mid-phase-1 value 48495 + monotonic decay, reliability decay,
+  roll gating (broken/stopped/crawling), forced breakdown schedule + high-reliability no-break,
+  state-machine countdown/break-now/recovery/quarter-rate, service reset).
+
+**Gate checklist**
+- [x] Reliability startup + 3-phase curve exact (oracle fixtures)
+- [x] Breakdown chance table + roll + state machine exact
+- [x] Servicing reset exact
+- [x] 296 tests green; determinism + build green (module is standalone — no existing behaviour changed)
+
+**Deferred (P4c)**: wire per-vehicle breakdown state into trains (dedicated RNG stream + opt-in flag
+so existing determinism fixtures are untouched, hash/save inclusion when enabled, day-cadence aging +
+depot servicing + broken-train stop), then RVs/ships (ship reliability bonus wired) + aircraft.
+
 ### P9b — Industry processing chains (input → output) (2026-07-21)
 
 - `src/sim/industry.ts`: `Industry.acceptCargo(cargoIdx, amount)` — processing industries convert
