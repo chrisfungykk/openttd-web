@@ -50,6 +50,39 @@ every phase tagged and CI-verified on GitHub.
 
 ## Phase log
 
+### P4f — Ship + aircraft breakdowns (opt-in) (2026-07-22)
+
+First phase of the post-graphics sim-depth backlog (ROADMAP v2: "breakdowns/timetables/crashes for
+RVs/ships/aircraft — train-complete"). Brings water/air vehicles to breakdown parity with trains (P4c) and
+road vehicles (P4e), reusing the shared P4b breakdown engine. **Default off → determinism fixtures +
+pinned hashes byte-identical** (418 tests, +6).
+
+- `src/sim/watervehicles.ts`: `Ship` + `Aircraft` gain `breakdown`/`breakdownFlag`.
+  `WaterAirManager.enableBreakdowns(seed)` (dedicated salted RNG `gameSeed ^ 0x0057a1e2`, off the shared
+  stream) inits every vehicle; pure per-engine reliability params cached per kind+id
+  (`DEFAULT_WA_BASE_LIFE=8`y, decay 20 — specs carry no lifelength, like RVs). **Ships get the +0x6666
+  reliability bonus** (vehicle.cpp ship breakdown bonus) → hardier than aircraft. The daily
+  `checkVehicleBreakdown` roll + `handleBreakdown` **hold a moving ship** (curSpeed→0) and **freeze a
+  cruising aircraft** mid-air until the delay expires; `serviceShip`/`serviceAircraft` reset.
+  `Simulation` ages engines via `waterAir.gameMonths` monthly.
+- Hash: ship/aircraft breakdown state hashed only when enabled (guarded). Save: `waterAirMeta`
+  (manager flags + seed/tick/months **and the live breakdown-RNG state**) + per-vehicle breakdown folded
+  into the existing v5 ship/aircraft records; missing → `?? null`/off defaults (back-compatible).
+- Tests `test/sim/breakdown_waterair.test.ts` (6): default no state; enabling inits + ship bonus
+  (`reliability > 0x6000`); a forced-low-reliability ship breaks down + stops; servicing resets;
+  **replay-deterministic** with breakdowns on; **breakdown state round-trips through save + continues
+  hash-identical** over 3000 more ticks.
+
+**Gate checklist**
+- [x] Ships + aircraft age, break down, and hold/freeze; ships get the reliability bonus
+- [x] Dedicated RNG off the main stream; replay-deterministic with breakdowns enabled
+- [x] Default off → fixtures + pinned hashes byte-identical; state hashed(guarded) + saved (418 green)
+- [x] typecheck + lint + build green; zero determinism-snapshot churn
+
+**Deferred (documented)**: RV/ship/aircraft **timetables** + **crashes** (train-only so far — the next
+backlog items); ship/aircraft depot-service routing (they don't visit hangars/depots in the loop);
+breakdown smoke/sound/news for water+air; exact per-engine base_life/decay tables (defaults used).
+
 ### G-P5 — Polish + scale: day-night, seasons, water, zoom-to-cursor, LOD (2026-07-22)
 
 Final phase of the graphics re-port run. Presentation-only — zero `src/sim` changes; **412 tests** (409 +

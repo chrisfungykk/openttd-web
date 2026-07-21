@@ -100,6 +100,7 @@ export class Simulation {
       // Engine reliability ages by game month (P4c/P4e).
       s.trainManager.gameMonths = (s.economy.year - 1970) * 12 + s.economy.month;
       s.roadVehicles.gameMonths = s.trainManager.gameMonths;
+      s.waterAir.gameMonths = s.trainManager.gameMonths;
       // Subsidy offers/awards tick monthly (P9c).
       if (s.subsidyManager) {
         const inds = [...s.industryManager.industries.values()].map((i) => ({
@@ -182,6 +183,14 @@ export class Simulation {
       h.u32(ship.state);
       h.u32(ship.pathIdx);
       h.u32(ship.cargoAmount);
+      // Ship breakdown state (P4f) — only hashed when enabled (guarded).
+      if (s.waterAir.breakdownsEnabled && ship.breakdown) {
+        h.u32(ship.breakdown.reliability);
+        h.u32(ship.breakdown.breakdownCtr);
+        h.u32(ship.breakdown.breakdownDelay);
+        h.u32(ship.breakdown.breakdownChance);
+        h.u32(ship.breakdown.breakdownsSinceService);
+      }
     }
     for (const plane of s.waterAir.aircraft.values()) {
       h.u32(plane.id);
@@ -189,6 +198,14 @@ export class Simulation {
       h.u32(plane.cruiseProgress);
       h.u32(plane.paxAboard);
       h.u32(plane.atStation);
+      // Aircraft breakdown state (P4f) — guarded on the flag.
+      if (s.waterAir.breakdownsEnabled && plane.breakdown) {
+        h.u32(plane.breakdown.reliability);
+        h.u32(plane.breakdown.breakdownCtr);
+        h.u32(plane.breakdown.breakdownDelay);
+        h.u32(plane.breakdown.breakdownChance);
+        h.u32(plane.breakdown.breakdownsSinceService);
+      }
     }
     for (const t of s.townManager.towns.values()) {
       h.u32(t.id);

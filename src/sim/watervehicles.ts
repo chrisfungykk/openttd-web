@@ -15,6 +15,13 @@
 import { GameMap, Slope, TileType } from './map';
 import { Prices } from './prices';
 import { StationManager } from './station';
+import { Randomizer } from './random';
+import { DAY_TICKS } from './tick';
+import {
+  checkVehicleBreakdown, engineReliability, handleBreakdown, newBreakdownState,
+  serviceVehicle as serviceBreakdown, startupEngineReliability,
+  type EngineReliability, type VehicleBreakdown,
+} from './breakdown';
 import {
   SHIP_ENGINES, AIRCRAFT_ENGINES, ShipSpec, AircraftSpec,
   shipBuyCost, aircraftBuyCost, PR_BUILD_STATION_DOCK, PR_BUILD_STATION_AIRPORT,
@@ -77,6 +84,9 @@ export class Ship {
   stops: number[] = [];
   currentStop = 0;
   loadCycle = 0;
+  /** Breakdown state (P4f). Null unless breakdowns are enabled. */
+  breakdown: VehicleBreakdown | null = null;
+  breakdownFlag = false;
 
   constructor(spec: ShipSpec, home: number) {
     this.id = nextShipId++;
@@ -102,6 +112,9 @@ export class Aircraft {
   mailAboard = 0;
   cargoSource = 0;
   cargoLoadTick = 0;
+  /** Breakdown state (P4f). Null unless breakdowns are enabled. */
+  breakdown: VehicleBreakdown | null = null;
+  breakdownFlag = false;
 
   constructor(spec: AircraftSpec, station: number) {
     this.id = nextPlaneId++;
@@ -109,6 +122,21 @@ export class Aircraft {
     this.atStation = station;
   }
 }
+
+/** Manager-level water/air breakdown flags persisted in save/load (P4f). */
+export interface WaterAirManagerState {
+  breakdownsEnabled: boolean;
+  breakdownSeed: number;
+  bdTick: number;
+  gameMonths: number;
+  bdRngState: [number, number] | null;
+}
+
+const DEFAULT_WA_BASE_LIFE = 8; // years — ShipSpec/AircraftSpec carry no lifelength
+const DEFAULT_WA_DECAY_SPEED = 20;
+const WA_BREAKDOWN_SALT = 0x0057a1e2;
+/** Ships are hardier: +0x6666 reliability (vehicle.cpp ship breakdown bonus). */
+const SHIP_RELIABILITY_BONUS = 0x6666;
 
 export interface WAHooks {
   stationIdAt?: (tile: number) => number | undefined;
@@ -126,11 +154,101 @@ export class WaterAirManager {
   private runwayBusy = new Map<number, number>();
   hooks: WAHooks = {};
 
+  // Breakdowns (P4f). Opt-in — off by default so fixtures are byte-identical.
+  // Dedicated RNG off the main stream; ships get a reliability bonus. Mirrors the
+  // train (P4c) / road-vehicle (P4e) wiring.
+  breakdownsEnabled = false;
+  breakdownSeed = 0;
+  gameMonths = 0;
+  bdTick = 0;
+  private _bdRng: Randomizer | null = null;
+  private _relCache = new Map<string, EngineReliability>();
+
   constructor(
     private map: GameMap,
     private prices: Prices,
     private stations: StationManager,
   ) {}
+
+  /** Turn breakdowns on (dedicated salted RNG) + init every existing vehicle. */
+  enableBreakdowns(gameSeed: number): void {
+    this.breakdownsEnabled = true;
+    this.breakdownSeed = (gameSeed ^ WA_BREAKDOWN_SALT) >>> 0;
+    for (const ship of this.ships.values()) this.initShipBreakdown(ship);
+    for (const plane of this.aircraft.values()) this.initAircraftBreakdown(plane);
+  }
+
+  private breakdownRng(): Randomizer {
+    if (!this._bdRng) {
+      this._bdRng = new Randomizer();
+      this._bdRng.setSeed((this.breakdownSeed ^ 0x5eed) >>> 0);
+    }
+    return this._bdRng;
+  }
+
+  /** Per-engine reliability params (cached), salted per vehicle-kind + id. */
+  private engParams(kind: 's' | 'a', id: number): EngineReliability {
+    const key = `${kind}${id}`;
+    let p = this._relCache.get(key);
+    if (!p) {
+      const r = new Randomizer();
+      r.setSeed((this.breakdownSeed ^ Math.imul(id + (kind === 's' ? 1 : 1000), 0x9e3779b1)) >>> 0);
+      p = startupEngineReliability(r, DEFAULT_WA_BASE_LIFE, DEFAULT_WA_DECAY_SPEED);
+      this._relCache.set(key, p);
+    }
+    return p;
+  }
+
+  private shipReliabilityNow(spec: ShipSpec): number {
+    return Math.min(0xffff, engineReliability(this.engParams('s', spec.id), this.gameMonths) + SHIP_RELIABILITY_BONUS);
+  }
+  private aircraftReliabilityNow(spec: AircraftSpec): number {
+    return engineReliability(this.engParams('a', spec.id), this.gameMonths);
+  }
+  private initShipBreakdown(ship: Ship): void {
+    ship.breakdown = newBreakdownState(this.shipReliabilityNow(ship.spec), this.engParams('s', ship.spec.id).spdDec);
+  }
+  private initAircraftBreakdown(plane: Aircraft): void {
+    plane.breakdown = newBreakdownState(this.aircraftReliabilityNow(plane.spec), this.engParams('a', plane.spec.id).spdDec);
+  }
+
+  /** Advance a vehicle's breakdown machine; true = broken (skip movement). */
+  private stepBreakdown(bd: VehicleBreakdown, curSpeed: number, newDay: boolean): boolean {
+    if (newDay) checkVehicleBreakdown(bd, this.breakdownRng(), curSpeed, false);
+    return handleBreakdown(bd, this.bdTick, false).stopped;
+  }
+
+  /** Service a ship/aircraft breakdown (reset reliability + clear). */
+  serviceShip(shipId: number): void {
+    const s = this.ships.get(shipId);
+    if (s?.breakdown) serviceBreakdown(s.breakdown, this.shipReliabilityNow(s.spec));
+  }
+  serviceAircraft(planeId: number): void {
+    const a = this.aircraft.get(planeId);
+    if (a?.breakdown) serviceBreakdown(a.breakdown, this.aircraftReliabilityNow(a.spec));
+  }
+
+  serializeState(): WaterAirManagerState {
+    return {
+      breakdownsEnabled: this.breakdownsEnabled,
+      breakdownSeed: this.breakdownSeed,
+      bdTick: this.bdTick,
+      gameMonths: this.gameMonths,
+      bdRngState: this._bdRng ? [this._bdRng.state[0], this._bdRng.state[1]] : null,
+    };
+  }
+  restoreState(st: WaterAirManagerState): void {
+    this.breakdownsEnabled = st.breakdownsEnabled ?? false;
+    this.breakdownSeed = st.breakdownSeed ?? 0;
+    this.bdTick = st.bdTick ?? 0;
+    this.gameMonths = st.gameMonths ?? 0;
+    if (st.bdRngState) {
+      this._bdRng = new Randomizer();
+      this._bdRng.state = [st.bdRngState[0] >>> 0, st.bdRngState[1] >>> 0];
+    } else {
+      this._bdRng = null;
+    }
+  }
 
   // --- Build ---------------------------------------------------------------
 
@@ -169,6 +287,7 @@ export class WaterAirManager {
     const st = this.stations.stations.get(dockStation);
     if (!spec || !st) return { ok: false, cost: 0 };
     const ship = new Ship(spec, st.signTile);
+    if (this.breakdownsEnabled) this.initShipBreakdown(ship);
     this.ships.set(ship.id, ship);
     return { ok: true, cost: shipBuyCost(spec, (b) => this.prices.computeBase(b)), shipId: ship.id };
   }
@@ -178,6 +297,7 @@ export class WaterAirManager {
     const st = this.stations.stations.get(airportStation);
     if (!spec || !st) return { ok: false, cost: 0 };
     const plane = new Aircraft(spec, airportStation);
+    if (this.breakdownsEnabled) this.initAircraftBreakdown(plane);
     this.aircraft.set(plane.id, plane);
     return { ok: true, cost: aircraftBuyCost(spec, (b) => this.prices.computeBase(b)), planeId: plane.id };
   }
@@ -245,9 +365,18 @@ export class WaterAirManager {
 
   tick(): void {
     const tick = this.hooks.currentTick?.() ?? 0;
+    const newDay = this.breakdownsEnabled && this.bdTick % DAY_TICKS === 0;
 
     for (const ship of this.ships.values()) {
       if (ship.state === VState.Moving) {
+        // P4f: a broken ship holds until its breakdown delay expires.
+        if (this.breakdownsEnabled && ship.breakdown && this.stepBreakdown(ship.breakdown, ship.curSpeed, newDay)) {
+          ship.curSpeed = 0;
+          ship.subspeed = 0;
+          ship.breakdownFlag = true;
+          continue;
+        }
+        ship.breakdownFlag = false;
         this.moveShip(ship);
       } else if (ship.state === VState.AtStop && ship.stops.length > 0) {
         ship.loadCycle++;
@@ -259,8 +388,9 @@ export class WaterAirManager {
     }
 
     for (const plane of this.aircraft.values()) {
-      this.tickAircraft(plane, tick);
+      this.tickAircraft(plane, tick, newDay);
     }
+    if (this.breakdownsEnabled) this.bdTick++;
   }
 
   private moveShip(ship: Ship): void {
@@ -304,7 +434,7 @@ export class WaterAirManager {
     this.routeShip(ship);
   }
 
-  private tickAircraft(plane: Aircraft, tick: number): void {
+  private tickAircraft(plane: Aircraft, tick: number, newDay: boolean): void {
     switch (plane.state) {
       case VState.AtStop: {
         if (plane.stops.length === 0) return;
@@ -335,6 +465,12 @@ export class WaterAirManager {
         return;
       }
       case VState.Cruising: {
+        // P4f: engine trouble mid-air freezes cruise until the delay expires.
+        if (this.breakdownsEnabled && plane.breakdown && this.stepBreakdown(plane.breakdown, plane.spec.maxSpeedUnits, newDay)) {
+          plane.breakdownFlag = true;
+          return;
+        }
+        plane.breakdownFlag = false;
         // speed: maxSpeedUnits × ~1 progress/tick scale
         plane.cruiseProgress += Math.max(1, plane.spec.maxSpeedUnits >> 3);
         if (plane.cruiseProgress >= plane.cruiseLength) {

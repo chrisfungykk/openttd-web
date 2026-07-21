@@ -20,7 +20,7 @@ import type { VehicleBreakdown } from './breakdown';
 import type { EconomyEntry } from './ledger';
 import type { Subsidy } from './subsidy';
 import { RoadVehicle, type RoadVehManagerState } from './road';
-import { Ship, Aircraft } from './watervehicles';
+import { Ship, Aircraft, type WaterAirManagerState } from './watervehicles';
 import { ROAD_ENGINES } from './data/road_engines';
 import { SHIP_ENGINES, AIRCRAFT_ENGINES } from './data/water_air_engines';
 
@@ -79,6 +79,8 @@ interface SaveData {
   trainMeta: TrainManagerState;
   /** Road-vehicle-manager breakdown flags (P4e). */
   roadVehMeta?: RoadVehManagerState;
+  /** Water/air-manager breakdown flags (P4f). */
+  waterAirMeta?: WaterAirManagerState;
   /** Quarterly company economy ledger (P12c) — observational, restored verbatim. */
   ledger: { cur: EconomyEntry; old: EconomyEntry[]; numValid: number };
   /** Subsidy offers/awards + dedicated RNG state (P9c); present only when enabled. */
@@ -193,6 +195,8 @@ export function saveGame(sim: Simulation): Uint8Array {
       stops: sh.stops,
       currentStop: sh.currentStop,
       loadCycle: sh.loadCycle,
+      breakdown: sh.breakdown,
+      breakdownFlag: sh.breakdownFlag,
     })),
     aircraft: [...s.waterAir.aircraft.values()].map((ac) => ({
       id: ac.id,
@@ -209,6 +213,8 @@ export function saveGame(sim: Simulation): Uint8Array {
       mailAboard: ac.mailAboard,
       cargoSource: ac.cargoSource,
       cargoLoadTick: ac.cargoLoadTick,
+      breakdown: ac.breakdown,
+      breakdownFlag: ac.breakdownFlag,
     })),
     stations: [...s.stationManager.stations.values()].map((st) => ({
       id: st.id,
@@ -259,6 +265,7 @@ export function saveGame(sim: Simulation): Uint8Array {
     newTownsEnabled: s.townManager.newTownsEnabled || undefined,
     trainMeta: s.trainManager.serializeState(),
     roadVehMeta: s.roadVehicles.serializeState(),
+    waterAirMeta: s.waterAir.serializeState(),
     ledger: { cur: s.ledger.cur, old: s.ledger.old, numValid: s.ledger.numValid },
     subsidies: s.subsidyManager ? s.subsidyManager.serialize() : undefined,
   };
@@ -378,7 +385,8 @@ export function loadGame(bytes: Uint8Array): Simulation {
     s.roadVehicles.vehicles.set(rv.id, rv);
   }
 
-  // Ships (P13c)
+  // Ships + aircraft (P13c) + water/air breakdown flags (P4f)
+  if (data.waterAirMeta) s.waterAir.restoreState(data.waterAirMeta);
   for (const shd of data.ships ?? []) {
     const spec = SHIP_ENGINES.find((e) => e.id === shd['engineId']);
     if (!spec) continue;
@@ -396,6 +404,8 @@ export function loadGame(bytes: Uint8Array): Simulation {
     sh.stops = shd['stops'] as number[];
     sh.currentStop = shd['currentStop'] as number;
     sh.loadCycle = shd['loadCycle'] as number;
+    sh.breakdown = (shd['breakdown'] as VehicleBreakdown | null) ?? null;
+    sh.breakdownFlag = (shd['breakdownFlag'] as boolean) ?? false;
     s.waterAir.ships.set(sh.id, sh);
   }
 
@@ -416,6 +426,8 @@ export function loadGame(bytes: Uint8Array): Simulation {
     ac.mailAboard = acd['mailAboard'] as number;
     ac.cargoSource = acd['cargoSource'] as number;
     ac.cargoLoadTick = acd['cargoLoadTick'] as number;
+    ac.breakdown = (acd['breakdown'] as VehicleBreakdown | null) ?? null;
+    ac.breakdownFlag = (acd['breakdownFlag'] as boolean) ?? false;
     s.waterAir.aircraft.set(ac.id, ac);
   }
 
