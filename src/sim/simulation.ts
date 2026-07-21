@@ -205,6 +205,18 @@ export class Simulation {
         h.u32(t.roadBuildMonths).u32(t.fundBuildingsMonths);
         for (const c of t.statues) h.u32(c);
       }
+      // Vanilla-towns per-town state (T1) — hashed only when enabled, so default
+      // play stays byte-identical.
+      if (s.townManager.vanillaTownsEnabled) {
+        h.u32(t.isCity ? 1 : 0);
+        h.u32(t.timeUntilRebuild >>> 0);
+      }
+    }
+    // Vanilla-towns manager state (T1): growth-speed + the dedicated RNG state.
+    if (s.townManager.vanillaTownsEnabled) {
+      h.u32(s.townManager.growthSpeed);
+      const rs = s.townManager.townExtRngState();
+      h.u32(rs[0] >>> 0).u32(rs[1] >>> 0);
     }
     for (const st of s.stationManager.stations.values()) {
       h.u32(st.id);

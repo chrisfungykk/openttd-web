@@ -31,7 +31,11 @@ import { SHIP_ENGINES, AIRCRAFT_ENGINES } from './data/water_air_engines';
 // breakdown state, the train-manager opt-in flags, and subsidy offers/awards.
 // Version 2 added the loaded-NewGRF list (`grfs`) so roster overrides survive
 // a round-trip (P14h; upstream persists the GRF list).
-export const SAVE_VERSION = 4;
+// v5 (T1): town vanilla-completeness — townMeta {vanillaTownsEnabled, growthSpeed,
+// extRngState} + per-town isCity. v4 saves load with the flag off (?? defaults).
+export const SAVE_VERSION = 5;
+/** Oldest save version this build can load. */
+const MIN_SAVE_VERSION = 4;
 
 function b64(arr: Uint8Array): string {
   let s = '';
@@ -79,6 +83,8 @@ interface SaveData {
   ledger: { cur: EconomyEntry; old: EconomyEntry[]; numValid: number };
   /** Subsidy offers/awards + dedicated RNG state (P9c); present only when enabled. */
   subsidies?: { subsidies: Subsidy[]; rngState: [number, number] } | undefined;
+  /** Vanilla-towns manager state (T1); present only when the flag is on. */
+  townMeta?: { growthSpeed: number; extRngState: [number, number] } | undefined;
 }
 
 export function saveGame(sim: Simulation): Uint8Array {
@@ -226,6 +232,9 @@ export function saveGame(sim: Simulation): Uint8Array {
       ratings: [...t.ratings.entries()],
       unwanted: [...t.unwanted.entries()],
       statues: [...t.statues],
+      // Vanilla towns (T1) — only meaningful when the flag is on.
+      isCity: t.isCity,
+      timeUntilRebuild: t.timeUntilRebuild,
     })),
     industries: [...s.industryManager.industries.values()].map((i) => ({
       id: i.id,
@@ -236,6 +245,12 @@ export function saveGame(sim: Simulation): Uint8Array {
       waiting: i.waiting,
     })),
     cargoGenerators: s.cargoGenerators,
+    // Vanilla-towns manager state (T1) — flag + growth-speed + dedicated RNG
+    // state (the RNG advances on city/replacement rolls, so the state, not just
+    // the seed, must round-trip). Omitted when off so v4-shaped saves are natural.
+    townMeta: s.townManager.vanillaTownsEnabled
+      ? { growthSpeed: s.townManager.growthSpeed, extRngState: s.townManager.townExtRngState() }
+      : undefined,
     trainMeta: s.trainManager.serializeState(),
     roadVehMeta: s.roadVehicles.serializeState(),
     ledger: { cur: s.ledger.cur, old: s.ledger.old, numValid: s.ledger.numValid },
@@ -247,7 +262,7 @@ export function saveGame(sim: Simulation): Uint8Array {
 
 export function loadGame(bytes: Uint8Array): Simulation {
   const data = JSON.parse(strFromU8(inflateSync(bytes))) as SaveData;
-  if (data.version !== SAVE_VERSION) {
+  if (data.version < MIN_SAVE_VERSION || data.version > SAVE_VERSION) {
     throw new Error(`unsupported save version ${data.version}`);
   }
 
@@ -440,8 +455,18 @@ export function loadGame(bytes: Uint8Array): Simulation {
     town.ratings = new Map((td['ratings'] as [number, number][]) ?? []);
     town.unwanted = new Map((td['unwanted'] as [number, number][]) ?? []);
     town.statues = new Set((td['statues'] as number[]) ?? []);
+    // Vanilla towns (T1) — v4 saves lack these → flag-off defaults.
+    town.isCity = (td['isCity'] as boolean) ?? false;
+    town.timeUntilRebuild = (td['timeUntilRebuild'] as number) ?? 0;
     s.townManager.updateRadius(town);
     s.townManager.towns.set(town.id, town);
+  }
+  // Vanilla-towns manager state (T1): restore the flag + growth-speed + the
+  // dedicated RNG state (the RNG advances, so its state — not just a seed — must
+  // round-trip). Absent in v4 saves → the flag stays off.
+  if (data.townMeta) {
+    s.townManager.vanillaTownsEnabled = true;
+    s.townManager.restoreTownExtRng(data.townMeta.growthSpeed, data.townMeta.extRngState);
   }
 
   // Industries

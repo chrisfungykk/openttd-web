@@ -1,6 +1,6 @@
 # Progress
 
-Current phase: **Camera/perf/towns run (v0.20.x→v0.21.x, 4 STOP-gated phases). C1 (camera: bounded zoom + free-orbit/90° snap rotation + 512² disabled) + R1 (perf/memory: rail+road GPU-leak fix, buildVersion-gated rebuilds replacing the per-day full-map scans, InstancePool buffer right-sizing, picking throttle, accumulator clamp, HOUSE_BY_ID, terrain Uint16, Perf HUD) shipped 2026-07-21 — 395 tests green, zero determinism-snapshot churn. 512 sim soak: 0.017 ms/tick (sim was never the bottleneck; render causes fixed); real-GPU fps flip owner-gated so 512 stays disabled. Next: T1 (towns vanilla completeness). Prior: Missing-mechanics + UI run — 382 tests, all green. U1 landing + in-game UI redesign (transit-console theme, OpenTTD layout, on-device verified). Mechanics run shipped 13 phases: P9d level crossings, P8b trams (infrastructure), P7c canals + locks, P17e news system, P4e road-vehicle breakdowns, P10b town local authority (rating + actions), P13c save RV/ship/aircraft (real bug fix), P6c transfer/feeder orders, P11f autorenew-on-age, P4d train crashes/collisions, P13b save-state completeness, P12c rating live-wiring, P11e timetables + auto-separation. Entire named-mechanics + breadth backlog now cleared; remaining deferrals are asset/GPU/deploy-gated or documented sub-refinements. Shipped 12+ phases: timetables (P11e), autoreplace (P11d), GRF save/load (P14i), sprite resolver (P14j), WebGPU verify+fix (P18c), desync detection (P16c), industry processing chains (P9b), breakdown engine + train wiring (P4b/P4c), performance rating + value (P12b), order flags (P6b), subsidies (P9c), conditional orders (P11c). Only non-GPU blockers = real .grf/MIDI assets + deploy (owner). Remaining mechanics backlog: timetables + auto-separation, autoreplace/autorenew, P12c rating live-wiring (needs quarterly economy ledger), breakdowns for RVs/ships/aircraft, transfer/feeder orders, save-state for opt-in subsystems (breakdowns/subsidies/disasters), + breadth (trams, canals/locks, vehicle crashes, town-authority actions, news, level crossings). GPU/asset/deploy items unchanged (three/webgpu migration, 4096² perf, live sprite billboards, MIDI, Pages deploy).**
+Current phase: **Camera/perf/towns run (v0.20.x→v0.21.x, 4 STOP-gated phases). C1 (camera: bounded zoom + free-orbit/90° snap rotation + 512² disabled) + R1 (perf/memory: rail+road GPU-leak fix, buildVersion-gated rebuilds replacing the per-day full-map scans, InstancePool buffer right-sizing, picking throttle, accumulator clamp, HOUSE_BY_ID, terrain Uint16, Perf HUD) shipped 2026-07-21 — 395 tests green, zero determinism-snapshot churn. 512 sim soak: 0.017 ms/tick (sim was never the bottleneck; render causes fixed); real-GPU fps flip owner-gated so 512 stays disabled. T1 (towns vanilla completeness — opt-in cities + growth-speed 0..4 + house modernization, dedicated RNG, guarded hash, save v5) shipped 2026-07-21: 402 tests green, zero determinism churn, on-device cities present. Next: T2+D1 (New Towns opt-in layer + roadmap v2). Prior: Missing-mechanics + UI run — 382 tests, all green. U1 landing + in-game UI redesign (transit-console theme, OpenTTD layout, on-device verified). Mechanics run shipped 13 phases: P9d level crossings, P8b trams (infrastructure), P7c canals + locks, P17e news system, P4e road-vehicle breakdowns, P10b town local authority (rating + actions), P13c save RV/ship/aircraft (real bug fix), P6c transfer/feeder orders, P11f autorenew-on-age, P4d train crashes/collisions, P13b save-state completeness, P12c rating live-wiring, P11e timetables + auto-separation. Entire named-mechanics + breadth backlog now cleared; remaining deferrals are asset/GPU/deploy-gated or documented sub-refinements. Shipped 12+ phases: timetables (P11e), autoreplace (P11d), GRF save/load (P14i), sprite resolver (P14j), WebGPU verify+fix (P18c), desync detection (P16c), industry processing chains (P9b), breakdown engine + train wiring (P4b/P4c), performance rating + value (P12b), order flags (P6b), subsidies (P9c), conditional orders (P11c). Only non-GPU blockers = real .grf/MIDI assets + deploy (owner). Remaining mechanics backlog: timetables + auto-separation, autoreplace/autorenew, P12c rating live-wiring (needs quarterly economy ledger), breakdowns for RVs/ships/aircraft, transfer/feeder orders, save-state for opt-in subsystems (breakdowns/subsidies/disasters), + breadth (trams, canals/locks, vehicle crashes, town-authority actions, news, level crossings). GPU/asset/deploy items unchanged (three/webgpu migration, 4096² perf, live sprite billboards, MIDI, Pages deploy).**
 
 ## Session summary (2026-07-20 full-implementation run)
 
@@ -16,6 +16,54 @@ every phase tagged and CI-verified on GitHub.
 - P18: WebGPU pass, post-processing, PWA, perf tuning at 4096², public deploy (deploy.yml ready; **blocked on repo being private — Pages needs a public repo**, owner decision)
 
 ## Phase log
+
+### T1 — Towns: vanilla completeness (opt-in `vanillaTownsEnabled`) (2026-07-21)
+
+Third phase of the camera/perf/towns run. Faithful OpenTTD town gaps behind one opt-in flag (default
+OFF → determinism fixtures byte-identical; boot() enables it for new games **before** generateTowns so
+cities exist at worldgen). All extra randomness draws from a dedicated salted `townExtRng`
+(`gameSeed ^ 0x704e5f43`) off the shared stream; new state is hashed only when the flag is on and
+round-trips through **save v5**. Upstream formulas located by two `caveman:cavecrew-investigator` runs
+(town_cmd.cpp growth/city/replacement + station acceptance); spec `docs/spec/10-towns.md` + PROVENANCE.
+
+- **City distinction (item 1)** — `Town.isCity` (town.h:150 `larger_town`), rolled `Chance16(1, larger_towns=4)`
+  on `townExtRng` at `foundTown` (1-in-4 towns). A city seeds `initial_city_size`×2 the houses
+  (24 vs 12 grows) and its growth-rate counter is halved (`if larger_town m/=2`, town_cmd.cpp:3854) —
+  cities grow bigger and twice as fast.
+- **Growth-speed setting (item 2)** — `computeGrowthRate` now shifts `m` by `growthSpeed − 1`
+  (economy.town_growth_rate 0..4, GetNormalGrowthRate town_cmd.cpp:3836-3857). The default (2) is a
+  `>> 1` shift, byte-identical to the pre-T1 hardcoded value; higher settings grow faster (verified
+  monotonic).
+- **House modernization (item 3)** — `houseTileLoop` runs a per-town rebuild countdown (`timeUntilRebuild`,
+  reset `GB(r,16,8)+192` → 192..447); at 0 it demolishes a house and, if `GB(r,24,8) >= 12` (~95.3%),
+  rebuilds via `tryBuildHouse` — which filters `minYear <= currentYear`, so towns modernize into newer
+  house specs as the calendar advances (TileLoop_Town, town_cmd.cpp:663-683). Dedicated RNG, strictly
+  after the shared-stream pax/mail draws. New `demolishHouse` credits `numHouses`/`population` back +
+  bumps the R1 render counter.
+- **Save v5** — `SAVE_VERSION 4→5`; loader accepts v4+v5 (`MIN_SAVE_VERSION`). `townMeta`
+  {growthSpeed, extRngState} + per-town `isCity`/`timeUntilRebuild`; v4 saves load flag-off via
+  `?? default`. The dedicated RNG *state* (not just the seed) round-trips.
+- **Hash** — per-town `isCity`/`timeUntilRebuild` + manager `growthSpeed`/`townExtRng` state guarded on
+  the flag (style `simulation.ts` authority guard).
+- Tests: `test/sim/town_vanilla.test.ts` — flag-off (no cities/countdown), same-seed-twice hash-identical,
+  reproducible city/normal mix, growth-speed monotonic, **modernization keeps `Σ numHouses == map house
+  tiles`**, save round-trip flag-on continues hash-identical, flag-off save loads flag-off. **402 tests**
+  (395 + 7), **zero determinism-snapshot churn**.
+
+**Gate checklist**
+- [x] Cities (larger_towns roll, initial-size ×2, growth ×2) + growth-speed 0..4 (default = pre-T1) exact
+- [x] House modernization (per-town rebuild countdown → demolish + rebuild newer spec) — bookkeeping invariant
+- [x] Dedicated `townExtRng`, guarded hash, save v5 (v4 loads flag-off), RNG state round-trips
+- [x] typecheck + lint + build green; 402 tests; zero determinism churn
+- [x] On-device (`/browse`): new game boots with `vanillaTownsEnabled` true, cities present (2 of 4 towns),
+      canvas renders, zero JS errors
+
+**Deferred (documented, T1 cut line + roadmap)**: **item 4** house cargo-acceptance consumer (station
+`UpdateStationAcceptance` sum ≥ 8 threshold, catchment radii CA_TRAIN 4/BUS·TRUCK 3/DOCK 5, gating
+town-cargo income on acceptance — formula captured in the spec from investigator B); **item 5**
+construction rating deltas (nearestTown + changeTownRating from clear/tree/station/bridge commands);
+per-tile house-age + `minimum_life`/`CanDeleteHouse` gates (no per-tile age tracking); the `growthSpeed 0
+= no-growth` separate gate (default 2); multi-tile houses + the 4 town road layouts.
 
 ### R1 — Perf & memory: leak fix, incremental rebuilds, buffer right-sizing, HUD (2026-07-21)
 

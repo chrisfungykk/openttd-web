@@ -94,6 +94,15 @@ export class GameState {
   /** Subsidies (P9c). Opt-in — null unless enabled (own RNG, doesn't perturb fixtures). */
   subsidyManager: SubsidyManager | null = null;
 
+  /**
+   * Turn on vanilla-town completeness (T1): cities, growth-speed setting, house
+   * modernization. Must be called before generateTowns so cities exist at
+   * worldgen. Off by default → determinism fixtures byte-identical.
+   */
+  enableVanillaTowns(growthSpeed = 2): void {
+    this.townManager.enableVanillaTowns(this.seed, growthSpeed);
+  }
+
   /** Turn subsidies on (offers appear monthly; awarded routes pay ×3). */
   enableSubsidies(): void {
     this.subsidyManager = new SubsidyManager(this.seed);

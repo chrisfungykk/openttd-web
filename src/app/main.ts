@@ -50,6 +50,7 @@ async function boot(cfg: StartConfig): Promise<void> {
   } else {
     sim = new Simulation(cfg.seed, { mapSizeX: cfg.size, mapSizeY: cfg.size, landscape: cfg.landscape });
     sim.generateWorld();
+    sim.state.enableVanillaTowns(); // T1: cities/growth-speed/modernization for new games (before generateTowns)
     sim.state.townManager.generateTowns(Math.max(2, cfg.size >> 6));
     sim.state.industryManager.generate(Math.max(4, cfg.size >> 5));
   }

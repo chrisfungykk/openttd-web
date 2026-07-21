@@ -16,7 +16,7 @@
  */
 
 import { GameMap, Slope, TileType } from './map';
-import type { Randomizer } from './random';
+import { Randomizer, chance16I } from './random';
 import { ClearGround, getClearGround, makeClear } from './clear';
 import { RoadBits, RoadBuilder, isRoadTile, makeRoadNormal } from './road';
 import { HOUSE_SPECS, HOUSE_BY_ID, HouseSpec } from './data/houses';
@@ -30,6 +30,10 @@ import {
 } from './town_authority';
 
 export const TOWN_GROWTH_TICKS = 70;
+
+/** Salt for the dedicated vanilla-town RNG stream (T1) — keeps it off the shared
+ *  game RNG so flag-off play stays byte-identical (pattern: subsidy.ts). */
+const TOWN_EXT_SEED_SALT = 0x704e5f43;
 
 /** UpdateTownRadius data — town_cmd.cpp:1958-1982, verbatim. */
 const ZONE_RADIUS_TABLE: ReadonlyArray<readonly [number, number, number, number, number]> = [
@@ -46,6 +50,16 @@ const GROW_COUNT_VALUES = [
   [120, 120, 120, 100, 80, 60], // funded
   [320, 420, 300, 220, 160, 100], // normal
 ] as const;
+
+// --- Vanilla-towns (T1) upstream constants --------------------------------
+/** economy.larger_towns default (economy_settings.ini) — 1-in-N towns is a city. */
+const LARGER_TOWNS: number = 4;
+/** economy.initial_city_size default — a city's initial size ×2 (town_cmd.cpp:2092). */
+const INITIAL_CITY_SIZE = 2;
+/** House rebuild countdown base: GB(r,16,8) + 192 → 192..447 (town_cmd.cpp:676). */
+const HOUSE_REBUILD_BASE = 192;
+/** Rebuild-after-demolish gate: GB(r,24,8) >= 12 → ~95.3% (town_cmd.cpp:681). */
+const HOUSE_REBUILD_CHANCE_MIN = 12;
 
 /** TownTicksToGameTicks — town.h:348. */
 function townTicksToGameTicks(ticks: number): number {
@@ -64,6 +78,13 @@ export class Town {
   growing = true;
   fundBuildingsMonths = 0;
   zoneRadius: readonly number[] = ZONE_RADIUS_TABLE[0]!;
+
+  /** Vanilla-towns "city" flag (T1, town.h:150 larger_town) — only set when
+   *  vanillaTownsEnabled; guarded out of the hash otherwise. */
+  isCity = false;
+  /** Per-town house-rebuild countdown (T1, town.h time_until_rebuild) — reaches
+   *  0 → one house modernized. Only advanced when vanillaTownsEnabled. */
+  timeUntilRebuild = 0;
 
   /** Local-authority state (P10b, town.h:82-86). Lazily populated — empty in
    *  normal play, so guarded out of the hash until used. */
@@ -119,6 +140,18 @@ export class TownManager {
    */
   buildVersion = 0;
 
+  /**
+   * Vanilla-towns completeness (T1) — opt-in; default OFF so every determinism
+   * fixture is byte-identical. boot() enables it for new games before
+   * generateTowns. When on: cities (larger, faster towns), a configurable growth
+   * speed, and house modernization. All extra RNG draws use `townExtRng`, a
+   * dedicated salted stream off the shared game RNG.
+   */
+  vanillaTownsEnabled = false;
+  /** Town growth-speed setting 0..4 (difficulty.town_growth_rate); 2 = normal. */
+  growthSpeed = 2;
+  private _townExtRng: Randomizer | null = null;
+
   constructor(
     private map: GameMap,
     private rng: Randomizer,
@@ -128,6 +161,37 @@ export class TownManager {
     public currentYear = 1970,
   ) {
     this.roadBuilder = new RoadBuilder(map, this.prices);
+  }
+
+  /**
+   * Turn on vanilla-town completeness with its own RNG seeded off the game seed
+   * (pattern: subsidy.ts). Call before generateTowns so cities exist at worldgen.
+   */
+  enableVanillaTowns(gameSeed: number, growthSpeed = 2): void {
+    this.vanillaTownsEnabled = true;
+    this.growthSpeed = growthSpeed;
+    this._townExtRng = new Randomizer();
+    this._townExtRng.setSeed((gameSeed ^ TOWN_EXT_SEED_SALT) >>> 0);
+  }
+
+  /** The dedicated vanilla-town RNG (lazily seeded if enabled without a seed). */
+  private get townExtRng(): Randomizer {
+    if (!this._townExtRng) {
+      this._townExtRng = new Randomizer();
+      this._townExtRng.setSeed(TOWN_EXT_SEED_SALT >>> 0);
+    }
+    return this._townExtRng;
+  }
+
+  /** Serialize the vanilla-town RNG state (save v5). */
+  townExtRngState(): [number, number] {
+    const r = this.townExtRng;
+    return [r.state[0], r.state[1]];
+  }
+  restoreTownExtRng(growthSpeed: number, state: [number, number]): void {
+    this.growthSpeed = growthSpeed;
+    this._townExtRng = new Randomizer();
+    this._townExtRng.state = [state[0] >>> 0, state[1] >>> 0];
   }
 
   // --- Local authority (P10b) ---------------------------------------------
@@ -278,21 +342,35 @@ export class TownManager {
       if (map.getTileType(nt) === TileType.Clear) makeRoadNormal(map, nt, bits, 0);
     }
 
-    // Seed houses: grow a few times immediately
+    // Vanilla towns (T1): 1-in-larger_towns towns is a city (GenerateTowns
+    // seeding, economy.larger_towns) — rolled on the dedicated RNG so flag-off
+    // worldgen is byte-identical. A city seeds initial_city_size× the houses
+    // (town_cmd.cpp:2090-2101) and gets a house-rebuild countdown.
+    if (this.vanillaTownsEnabled) {
+      town.isCity = LARGER_TOWNS !== 0 && chance16I(1, LARGER_TOWNS, this.townExtRng.next());
+      town.timeUntilRebuild = (this.townExtRng.next() & 0xff) + HOUSE_REBUILD_BASE;
+    }
+
+    // Seed houses: grow a few times immediately (cities larger).
     this.updateRadius(town);
-    for (let i = 0; i < 12; i++) this.growTown(town);
+    const grows = town.isCity ? 12 * INITIAL_CITY_SIZE : 12;
+    for (let i = 0; i < grows; i++) this.growTown(town);
     town.growthRate = this.computeGrowthRate(town);
     town.growCounter = town.growthRate;
     return town;
   }
 
-  /** Growth rate — town_cmd.cpp:3843-3857. */
+  /** GetNormalGrowthRate — town_cmd.cpp:3836-3857. */
   private computeGrowthRate(t: Town): number {
     const n = this.countActiveStations(t);
-    const m = GROW_COUNT_VALUES[t.fundBuildingsMonths !== 0 ? 0 : 1]![Math.min(n, 5)]!;
-    // town_growth_rate setting def 2 (normal): multiplier = 2-1 = 1
-    const shifted = m >> 1;
-    return townTicksToGameTicks(Math.trunc(shifted / (Math.trunc(t.numHouses / 50) + 1)));
+    let m: number = GROW_COUNT_VALUES[t.fundBuildingsMonths !== 0 ? 0 : 1]![Math.min(n, 5)]!;
+    // Shift by (town_growth_rate − 1); the default (growthSpeed 2) is >> 1,
+    // byte-identical to the pre-T1 behaviour. Setting 0 → shift 1 (upstream
+    // handles the "no growth" case with a separate gate; deferred).
+    const growthMultiplier = this.growthSpeed !== 0 ? this.growthSpeed - 1 : 1;
+    m >>= growthMultiplier;
+    if (t.isCity) m = Math.trunc(m / 2); // cities grow twice as fast (town_cmd.cpp:3854)
+    return townTicksToGameTicks(Math.trunc(m / (Math.trunc(t.numHouses / 50) + 1)));
   }
 
   private countActiveStations(t: Town): number {
@@ -426,6 +504,38 @@ export class TownManager {
       const amount = (((r >>> 8) & 0xff) >> 3) + 1;
       this.deliverToStation(tile, 'mail', amount, tick);
     }
+
+    // House modernization (T1, TileLoop_Town town_cmd.cpp:663-683) — strictly
+    // AFTER the shared-stream pax/mail draws, on the dedicated RNG, so flag-off
+    // play is byte-identical. Per-town countdown throttles it; when it hits 0 a
+    // house is demolished and (usually) rebuilt from the current-year catalogue,
+    // so towns modernize as newer house specs unlock. We don't track per-tile
+    // house age, so the minimum_life / CanDeleteHouse gates are omitted (spec).
+    if (this.vanillaTownsEnabled) {
+      const town = this.towns.get(getHouseTownId(this.map, tile));
+      if (town && town.growing) {
+        if (town.timeUntilRebuild <= 0) {
+          town.timeUntilRebuild = ((this.townExtRng.next() >>> 16) & 0xff) + HOUSE_REBUILD_BASE;
+        } else if (--town.timeUntilRebuild === 0) {
+          const rr = this.townExtRng.next();
+          town.timeUntilRebuild = ((rr >>> 16) & 0xff) + HOUSE_REBUILD_BASE;
+          this.demolishHouse(tile);
+          if (((rr >>> 24) & 0xff) >= HOUSE_REBUILD_CHANCE_MIN) this.tryBuildHouse(town, tile, rr);
+        }
+      }
+    }
+  }
+
+  /** Remove a house tile, crediting the town's counts back (T1, ClearTownHouse). */
+  private demolishHouse(tile: number): void {
+    const spec = HOUSE_BY_ID.get(getHouseType(this.map, tile));
+    const town = this.towns.get(getHouseTownId(this.map, tile));
+    if (town && spec) {
+      town.numHouses = Math.max(0, town.numHouses - 1);
+      town.population = Math.max(0, town.population - spec.population);
+    }
+    makeClear(this.map, tile, ClearGround.Grass, 3);
+    this.buildVersion++; // render dirty-counter (R1.1)
   }
 
   private deliverToStation(tile: number, cargo: string, amount: number, tick: number): void {

@@ -39,3 +39,54 @@ TileLoop_House: population-based passenger/mail generation using Random() draws:
 ## Authority (P8 subset)
 
 Ratings per company: start 0? (upstream RATING_INITIAAL... constants town_type.h: RATING_MINIMUM -1000, RATING_INITIAL... verify). Actions: fund buildings (grows faster), advertising (rating+); bribe deferred P9 (with subsidy/economy pass). Rating changes from tree cut/tunnel etc. wired where P2/P3 stubs noted.
+
+---
+
+## T1 — Vanilla-town completeness (2026-07-21)
+
+Opt-in (`enableVanillaTowns`, default OFF → flag-off byte-identical). All extra
+randomness draws from a dedicated salted RNG (`townExtRng`, seeded
+`gameSeed ^ 0x704e5f43`) off the shared game stream, so flag-off worldgen and
+play stay byte-identical. New per-town + manager state is hashed only when the
+flag is on, and round-trips through save v5 (`townMeta` + per-town `isCity` /
+`timeUntilRebuild`; v4 saves load flag-off via `?? default`).
+
+### City distinction (item 1)
+- `Town.isCity` — town.h:150 `larger_town`. A town is a city with probability
+  `1 / economy.larger_towns` (default 4) — `Chance16(1, larger_towns)` in the
+  GenerateTowns seeding, rolled on `townExtRng`. Cite: town_cmd.cpp:2088
+  (`t->larger_town = city`), economy_settings.ini `larger_towns` def 4.
+- Initial size: a city seeds `initial_city_size`× (default 2) the base house
+  count — `x *= initial_city_size` (town_cmd.cpp:2092). We scale our fixed
+  12-grow seed to `12 × 2 = 24` grows for a city (simplified base count).
+- Growth: `if (larger_town) m /= 2` (town_cmd.cpp:3854) — cities grow twice as
+  fast (integer halve of the growth-rate counter).
+
+### Growth-speed setting (item 2)
+- `GetNormalGrowthRate` (town_cmd.cpp:3836-3857): `m = _grow_count_values[...]`,
+  then `m >>= (town_growth_rate != 0 ? town_growth_rate - 1 : 1)`, then the city
+  halve, then `TownTicksToGameTicks(m / (num_houses/50 + 1))`.
+- `growthSpeed` 0..4 (economy.town_growth_rate, def 2). The default (2) gives a
+  `>> 1` shift — byte-identical to the pre-T1 hardcoded value. (The `0 = no
+  growth` special case is a separate upstream gate; deferred — default is 2.)
+
+### House modernization (item 3)
+- `TileLoop_Town` replacement (town_cmd.cpp:663-683): when the per-town countdown
+  `--time_until_rebuild == 0`, `ClearTownHouse` then, if `GB(r,24,8) >= 12`
+  (~95.3%), `TryBuildTownHouse`; the counter resets to `GB(r,16,8) + 192`
+  (192..447). Drawn on `townExtRng` (strictly after the shared-stream pax/mail
+  draws). We omit the `GetHouseAge >= minimum_life` / `CanDeleteHouse` gates (no
+  per-tile house-age tracking; `HouseSpec` has no `minimum_life`) — documented.
+  Because `tryBuildHouse` filters by `minYear <= currentYear`, towns modernize
+  into newer house specs as the calendar advances.
+
+### Deferred to roadmap (T1 cut line, bottom-up)
+- **Item 4 — house cargo-acceptance consumer.** Station acceptance is
+  `UpdateStationAcceptance` (station_cmd.cpp:611): sum each catchment tile's
+  accepted cargo (houses via `AddAcceptedCargoOfHouse`, town_cmd.cpp:805, reading
+  `HouseSpec.accept{Passengers,Mail,Goods}`), then `accepts X` iff the summed
+  amount `>= 8` (station_cmd.cpp:634); catchment radii CA_TRAIN 4 / BUS·TRUCK 3 /
+  DOCK 5 (station_type.h). Gating town-cargo income on this acceptance is the
+  follow-up.
+- **Item 5 — construction rating deltas** (nearestTown + changeTownRating from
+  clear/tree/station/tunnelbridge commands).
