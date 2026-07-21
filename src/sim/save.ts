@@ -15,9 +15,11 @@ import { Station } from './station';
 import { Town } from './town';
 import { Industry } from './industry';
 import { INDUSTRY_SPECS } from './data/industries';
-import { RAIL_ENGINES } from './data/rail_engines';
+import { applyGrfToState } from './newgrf_apply';
 
-export const SAVE_VERSION = 1;
+// Version 2 adds the loaded-NewGRF list (`grfs`) so roster overrides survive
+// a save/load round-trip (P14h wiring; upstream persists the GRF list).
+export const SAVE_VERSION = 2;
 
 function b64(arr: Uint8Array): string {
   let s = '';
@@ -48,6 +50,7 @@ interface SaveData {
   rng: { random: [number, number]; interactive: [number, number] };
   economy: { inflationPrices: number; inflationPayment: number; day: number; month: number; year: number; dayTickAccum: number };
   map: Record<string, string>; // base64 deflated arrays
+  grfs: string[]; // base64 deflated raw NewGRF buffers, in load order
   trains: Array<Record<string, unknown>>;
   stations: Array<Record<string, unknown>>;
   towns: Array<Record<string, unknown>>;
@@ -97,6 +100,7 @@ export function saveGame(sim: Simulation): Uint8Array {
       dayTickAccum: s.economy.dayTickAccum,
     },
     map: mapArrays,
+    grfs: s.loadedGrfs.map((g) => b64(deflateSync(g))),
     trains: [...s.trainManager.trains.values()].map((t) => ({
       id: t.id,
       state: t.state,
@@ -185,6 +189,12 @@ export function loadGame(bytes: Uint8Array): Simulation {
     target.set(src);
   }
 
+  // NewGRFs — re-apply in load order to rebuild the roster overrides BEFORE
+  // trains are restored, so restored consists use the overridden engine specs.
+  for (const g of data.grfs ?? []) {
+    applyGrfToState(s, inflateSync(unb64(g)));
+  }
+
   // Trains
   for (const td of data.trains) {
     const train = new Train(td['depotTile'] as number);
@@ -192,7 +202,8 @@ export function loadGame(bytes: Uint8Array): Simulation {
     // saved ids preserved by insertion into the map keyed by saved id)
     (train as unknown as { id: number }).id = td['id'] as number;
     for (const engineId of td['engineIds'] as number[]) {
-      const spec = RAIL_ENGINES[engineId];
+      // Restore from the active (possibly GRF-overridden) roster, not the module const.
+      const spec = s.trainManager.roster[engineId];
       if (spec) train.parts.push({ spec, cargoWeight: 0, slopeDir: 0 });
     }
     train.recache();

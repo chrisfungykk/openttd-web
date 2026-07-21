@@ -72,6 +72,14 @@ export class GameState {
   nextDepotId = 1;
 
   /**
+   * Raw NewGRF buffers applied to this game, in load order (P14h wiring).
+   * Recorded so save/load can rebuild the roster overrides on restore
+   * (upstream persists the GRF list in the `NGRF`/`_grfconfig` save chunk,
+   * saveload.cpp; we embed the bytes so saves stay self-contained).
+   */
+  loadedGrfs: Uint8Array[] = [];
+
+  /**
    * P6 cargo source stubs: feed `amountPerDay` of `cargo` to a station
    * daily. Replaced by real houses (P8) and industries (P9).
    */

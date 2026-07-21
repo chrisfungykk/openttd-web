@@ -18,9 +18,15 @@ import { registerStationCommands } from './commands/station';
 import { registerRoadCommands } from './commands/road';
 import { registerWaterAirCommands } from './commands/waterair';
 import { registerCheatCommands } from './commands/cheats';
+import { applyGrfToState } from './newgrf_apply';
 import { TgpGenerator, DEFAULT_TGP, TgpSettings } from './tgp';
 
 let commandsRegistered = false;
+
+export interface SimulationOptions extends GameStateOptions {
+  /** NewGRFs to apply at boot, in load order (P14h wiring — GRF-selection config). */
+  grfs?: Uint8Array[];
+}
 
 export class Simulation {
   readonly state: GameState;
@@ -28,7 +34,7 @@ export class Simulation {
   /** Optional AI driver (P15). Runs each tick before commands execute. Null = none. */
   ai: { run(state: GameState, tick: number, commands: CommandQueue): void } | null = null;
 
-  constructor(seed: number, opts: GameStateOptions = {}) {
+  constructor(seed: number, opts: SimulationOptions = {}) {
     if (!commandsRegistered) {
       registerLandscapeCommands();
       registerRailCommands();
@@ -41,6 +47,11 @@ export class Simulation {
       commandsRegistered = true;
     }
     this.state = new GameState(seed, opts);
+    // Apply boot-selected NewGRFs before any gameplay so the roster is overridden
+    // from tick 0 (deterministic; recorded in state.loadedGrfs for save/load).
+    if (opts.grfs) {
+      for (const grf of opts.grfs) applyGrfToState(this.state, grf);
+    }
   }
 
   /** Run TGP worldgen on the state's map (consumes the game RNG stream). */

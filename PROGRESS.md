@@ -1,6 +1,6 @@
 # Progress
 
-Current phase: **P14h (NewGRF live wiring — GRF overrides affect gameplay) shipped. All headlessly-verifiable planned phases complete. Remaining = GPU/asset/browser-gated items (full WebGPU node materials, post-processing, on-device QA) + deploy (deferred until owner flips repo public)**
+Current phase: **P14i (GRF-aware save/load + boot-selection config) shipped. All headlessly-verifiable planned phases complete. Remaining = GPU/asset/browser-gated items (full WebGPU node materials, post-processing, live sprite graphics, MIDI, on-device QA) + deploy (deferred until owner flips repo public)**
 
 ## Session summary (2026-07-20 full-implementation run)
 
@@ -16,6 +16,34 @@ every phase tagged and CI-verified on GitHub.
 - P18: WebGPU pass, post-processing, PWA, perf tuning at 4096², public deploy (deploy.yml ready; **blocked on repo being private — Pages needs a public repo**, owner decision)
 
 ## Phase log
+
+### P14i — GRF-aware save/load + boot-selection config (2026-07-21)
+
+- `src/sim/state.ts`: `GameState.loadedGrfs: Uint8Array[]` records the raw NewGRF buffers
+  applied to a game, in load order (upstream persists the GRF list in its save chunk; we
+  embed the bytes so saves stay self-contained). `src/sim/newgrf_apply.ts`: `applyGrfToState`
+  now appends the buffer to `state.loadedGrfs`. `src/sim/save.ts` (**SAVE_VERSION 1→2**):
+  serializes `grfs` (base64+deflate, same as map arrays); on load re-applies each GRF **before**
+  trains are restored, and restores each consist's part specs from the active (GRF-overridden)
+  `trainManager.roster` instead of the `RAIL_ENGINES` module const — fixing a latent bug where a
+  save/load round-trip silently reverted engine overrides. `src/sim/simulation.ts`:
+  `SimulationOptions.grfs?` applies boot-selected GRFs from the constructor, so the roster is
+  overridden from tick 0 (the sim-layer half of GRF-selection config; UI stays browser-gated).
+- Tests: 265 passing (2 new: **loaded-GRF roster overrides survive a save/load round-trip**
+  (roster + restored consist spec = 222; round-trip hash-identical); boot-selected GRF from the
+  `Simulation` constructor overrides the roster + records `loadedGrfs`).
+
+**Gate checklist**
+- [x] Loaded GRFs recorded in game state + embedded in the save
+- [x] Save/load re-applies GRFs before train restore; consists use the overridden roster
+- [x] Round-trip stays hash-identical with an override in effect
+- [x] Boot-selection config applies GRFs from the Simulation constructor
+- [x] 265 tests green; determinism + build green
+
+**Deferred (documented)**: upstream-compatible GRF identity matching (grfid/md5 against an
+external file store instead of embedding bytes), GRF param persistence, GRF-selection UI
+(browser), missing-GRF-on-load handling, non-train feature overrides into their subsystems,
+live sprite/VarAction2 graphics onto vehicles/houses (needs real .grf assets + on-screen QA).
 
 ### P14h — NewGRF live wiring (GRF overrides affect gameplay) (2026-07-21)
 

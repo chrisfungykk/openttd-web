@@ -61,4 +61,14 @@ describe('NewGRF live wiring', () => {
     expect(info.disabled).toBe(true);
     expect(sim.state.trainManager.roster).toBe(base);
   });
+
+  it('applies boot-selected GRFs from the Simulation constructor', () => {
+    const sim = new Simulation(0x99, {
+      mapSizeX: 64,
+      mapSizeY: 64,
+      grfs: [grf(act0(0x00, 1, 0, [[0x09, ...w(222)]]))],
+    });
+    expect(sim.state.trainManager.roster[0]!.maxSpeed).toBe(222);
+    expect(sim.state.loadedGrfs.length).toBe(1);
+  });
 });

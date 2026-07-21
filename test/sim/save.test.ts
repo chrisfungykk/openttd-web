@@ -11,6 +11,20 @@ import { RailType, Track } from '../../src/sim/rail';
 import { resetTrainIds } from '../../src/sim/train';
 import { resetRvIds } from '../../src/sim/road';
 import { resetWaterAirIds } from '../../src/sim/watervehicles';
+import { ClearGround as CG, makeClear as mc } from '../../src/sim/clear';
+import { applyGrfToState } from '../../src/sim/newgrf_apply';
+
+// Minimal Action-0 GRF builder (same shape as newgrf_apply.test.ts).
+const gw = (v: number): number[] => [v & 0xff, (v >> 8) & 0xff];
+const gact0 = (feature: number, numInfo: number, firstId: number, props: number[][]): number[] => [
+  0x00, feature, props.length, numInfo, firstId & 0xff, ...props.flat(),
+];
+function gGrf(...payloads: number[][]): Uint8Array {
+  const recs = payloads.flatMap((p) => [p.length & 0xff, (p.length >> 8) & 0xff, 0xff, ...p]);
+  return new Uint8Array([...recs, 0, 0]);
+}
+// GRF that overrides rail engine 0's max speed to 222.
+const speedGrf = () => gGrf(gact0(0x00, 1, 0, [[0x09, ...gw(222)]]));
 
 beforeEach(() => {
   resetTrainIds();
@@ -75,5 +89,32 @@ describe('save/load', () => {
     const bytes = saveGame(sim);
     // Raw map alone = 128×128×12 bytes ≈ 196k; flat world compresses hard
     expect(bytes.length).toBeLessThan(60000);
+  });
+
+  it('preserves loaded-NewGRF roster overrides across save/load', () => {
+    const sim = new Simulation(0x246, { mapSizeX: 64, mapSizeY: 64 });
+    const s = sim.state;
+    s.map.height.fill(2);
+    for (let t = 0; t < s.map.size; t++) mc(s.map, t, CG.Grass, 0);
+    const depot = s.map.tileXY(10, 10);
+    sim.commands.submit({ tick: 0, type: 'build_rail_depot', payload: { tile: depot, railtype: 0, dir: 0 } });
+    sim.run(1);
+    applyGrfToState(s, speedGrf());
+    sim.commands.submit({ tick: 1, type: 'buy_vehicle', payload: { depot, engine: 0 } });
+    sim.run(2);
+    expect(s.trainManager.roster[0]!.maxSpeed).toBe(222);
+    const hashBefore = sim.hash();
+
+    const bytes = saveGame(sim);
+    resetTrainIds();
+    const loaded = loadGame(bytes);
+
+    // GRF list restored; roster + restored consist use the overridden spec.
+    expect(loaded.state.loadedGrfs.length).toBe(1);
+    expect(loaded.state.trainManager.roster[0]!.maxSpeed).toBe(222);
+    const train = [...loaded.state.trainManager.trains.values()][0];
+    expect(train!.parts[0]!.spec.maxSpeed).toBe(222);
+    // Round-trip stays hash-identical.
+    expect(loaded.hash()).toBe(hashBefore);
   });
 });

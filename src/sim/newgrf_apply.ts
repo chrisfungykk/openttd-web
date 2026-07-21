@@ -20,5 +20,7 @@ export function applyGrfToState(state: GameState, grfBuf: Uint8Array): GrfInfo {
   if (!info.disabled && info.trainOverrides.size > 0) {
     state.trainManager.roster = applyTrainOverrides(RAIL_ENGINES, info.trainOverrides);
   }
+  // Record the loaded GRF so save/load can reproduce the roster on restore.
+  state.loadedGrfs.push(grfBuf);
   return info;
 }
