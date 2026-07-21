@@ -1,6 +1,6 @@
 # Progress
 
-Current phase: **Missing-mechanics run (2026-07-21) — 371 tests, all green. This run shipped 10 phases: P17e news system, P4e road-vehicle breakdowns, P10b town local authority (rating + actions), P13c save RV/ship/aircraft (real bug fix), P6c transfer/feeder orders, P11f autorenew-on-age, P4d train crashes/collisions, P13b save-state completeness, P12c rating live-wiring, P11e timetables + auto-separation. Shipped 12+ phases: timetables (P11e), autoreplace (P11d), GRF save/load (P14i), sprite resolver (P14j), WebGPU verify+fix (P18c), desync detection (P16c), industry processing chains (P9b), breakdown engine + train wiring (P4b/P4c), performance rating + value (P12b), order flags (P6b), subsidies (P9c), conditional orders (P11c). Only non-GPU blockers = real .grf/MIDI assets + deploy (owner). Remaining mechanics backlog: timetables + auto-separation, autoreplace/autorenew, P12c rating live-wiring (needs quarterly economy ledger), breakdowns for RVs/ships/aircraft, transfer/feeder orders, save-state for opt-in subsystems (breakdowns/subsidies/disasters), + breadth (trams, canals/locks, vehicle crashes, town-authority actions, news, level crossings). GPU/asset/deploy items unchanged (three/webgpu migration, 4096² perf, live sprite billboards, MIDI, Pages deploy).**
+Current phase: **Missing-mechanics run (2026-07-21) — 375 tests, all green. This run shipped 11 phases: P7c canals + locks, P17e news system, P4e road-vehicle breakdowns, P10b town local authority (rating + actions), P13c save RV/ship/aircraft (real bug fix), P6c transfer/feeder orders, P11f autorenew-on-age, P4d train crashes/collisions, P13b save-state completeness, P12c rating live-wiring, P11e timetables + auto-separation. Shipped 12+ phases: timetables (P11e), autoreplace (P11d), GRF save/load (P14i), sprite resolver (P14j), WebGPU verify+fix (P18c), desync detection (P16c), industry processing chains (P9b), breakdown engine + train wiring (P4b/P4c), performance rating + value (P12b), order flags (P6b), subsidies (P9c), conditional orders (P11c). Only non-GPU blockers = real .grf/MIDI assets + deploy (owner). Remaining mechanics backlog: timetables + auto-separation, autoreplace/autorenew, P12c rating live-wiring (needs quarterly economy ledger), breakdowns for RVs/ships/aircraft, transfer/feeder orders, save-state for opt-in subsystems (breakdowns/subsidies/disasters), + breadth (trams, canals/locks, vehicle crashes, town-authority actions, news, level crossings). GPU/asset/deploy items unchanged (three/webgpu migration, 4096² perf, live sprite billboards, MIDI, Pages deploy).**
 
 ## Session summary (2026-07-20 full-implementation run)
 
@@ -16,6 +16,27 @@ every phase tagged and CI-verified on GitHub.
 - P18: WebGPU pass, post-processing, PWA, perf tuning at 4096², public deploy (deploy.yml ready; **blocked on repo being private — Pages needs a public repo**, owner decision)
 
 ## Phase log
+
+### P7c — Canals + locks (2026-07-21)
+
+- `src/sim/water.ts`: canal + lock tile encoding (water_map.h) — `WaterClass` (m1[5:6]), `WaterTileType`
+  (m5[4:7]), `LockPart` (m5[2:3]) + accessors (`isCanal`/`isLock`/`getLockPart`/`getLockDirection`),
+  `makeCanal`/`makeLockTile`. `WaterBuilder.buildCanal` (clearable tile → Canal water, cost
+  PR_BUILD_CANAL=5000) and `buildLock` (inclined middle tile + `lower=t−delta`/`upper=t+delta` flanks along
+  a DiagDirection, cost PR_BUILD_LOCK=7500). Canal + lock tiles are `TileType.Water`, so the existing ship
+  BFS routes over them. `src/sim/commands/water.ts`: deterministic `build_canal` / `build_lock` commands.
+- Tests: 375 passing (4 new: build_canal → navigable Canal tile + cost charged; lock encoding round-trips
+  part+direction; **buildLock rejects a flat middle, writes a 3-tile Middle/Lower/Upper structure on an
+  incline**; canal tiles round-trip through save hash-identical via the map arrays).
+
+**Gate checklist**
+- [x] Canal/lock tile encoding (WaterClass/WaterTileType/LockPart) exact
+- [x] buildCanal (navigable) + buildLock (3-tile ramp) with upstream costs
+- [x] Deterministic commands; inert by default → fixtures byte-identical (375 green; det+build green)
+
+**Deferred (documented)**: ship z up/down lock transit (ShipMoveUpDownOnLock — our ships don't track z on
+water), aqueducts (water bridges), canal/lock removal + clear costs, river generation, coast/flat-edge
+rules, GetInclinedSlopeDirection inference (explicit dir passed), infrastructure-cost accounting.
 
 ### P17e — News system (deterministic event log) (2026-07-21)
 

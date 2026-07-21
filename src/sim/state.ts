@@ -20,6 +20,7 @@ import { RoadBuilder, RoadVehicleManager } from './road';
 import { TownManager } from './town';
 import { Economy, IndustryManager } from './industry';
 import { WaterAirManager } from './watervehicles';
+import { WaterBuilder } from './water';
 import { LinkGraph, FleetManager } from './linkgraph';
 import { SubsidyManager } from './subsidy';
 import { NewsManager, NewsType } from './news';
@@ -65,6 +66,7 @@ export class GameState {
   readonly industryManager: IndustryManager;
   readonly economy = new Economy();
   readonly waterAir: WaterAirManager;
+  readonly water: WaterBuilder;
   readonly linkGraph: LinkGraph;
   readonly fleet = new FleetManager();
 
@@ -133,6 +135,7 @@ export class GameState {
     this.townManager = new TownManager(this.map, this.rng.random, this.prices, this.stationManager);
     this.industryManager = new IndustryManager(this.map, this.rng.random, this.stationManager);
     this.waterAir = new WaterAirManager(this.map, this.prices, this.stationManager);
+    this.water = new WaterBuilder(this.map, this.prices);
     this.linkGraph = new LinkGraph(this.stationManager);
     this.wireTrainHooks();
   }
