@@ -278,6 +278,7 @@ export function loadGame(bytes: Uint8Array): Simulation {
         ge.maxWaitingCargo = g['maxWaitingCargo'] as number;
         ge.hasRating = g['hasRating'] as boolean;
         ge.enqueueTick = g['enqueueTick'] as number;
+        ge.transferQueue = (g['transferQueue'] as typeof ge.transferQueue) ?? [];
       }
     }
     s.stationManager.stations.set(st.id, st);

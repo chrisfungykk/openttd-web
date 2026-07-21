@@ -1,6 +1,6 @@
 # Progress
 
-Current phase: **Missing-mechanics run (2026-07-21) — 350 tests, all green. Latest: P11f autorenew-on-age (opt-in) + P4d train crashes/collisions + P13b save-state completeness + P12c rating live-wiring + P11e timetables. Shipped 12+ phases: timetables (P11e), autoreplace (P11d), GRF save/load (P14i), sprite resolver (P14j), WebGPU verify+fix (P18c), desync detection (P16c), industry processing chains (P9b), breakdown engine + train wiring (P4b/P4c), performance rating + value (P12b), order flags (P6b), subsidies (P9c), conditional orders (P11c). Only non-GPU blockers = real .grf/MIDI assets + deploy (owner). Remaining mechanics backlog: timetables + auto-separation, autoreplace/autorenew, P12c rating live-wiring (needs quarterly economy ledger), breakdowns for RVs/ships/aircraft, transfer/feeder orders, save-state for opt-in subsystems (breakdowns/subsidies/disasters), + breadth (trams, canals/locks, vehicle crashes, town-authority actions, news, level crossings). GPU/asset/deploy items unchanged (three/webgpu migration, 4096² perf, live sprite billboards, MIDI, Pages deploy).**
+Current phase: **Missing-mechanics run (2026-07-21) — 354 tests, all green. This run shipped 6 mechanics phases: P6c transfer/feeder orders, P11f autorenew-on-age, P4d train crashes/collisions, P13b save-state completeness, P12c rating live-wiring, P11e timetables + auto-separation. Shipped 12+ phases: timetables (P11e), autoreplace (P11d), GRF save/load (P14i), sprite resolver (P14j), WebGPU verify+fix (P18c), desync detection (P16c), industry processing chains (P9b), breakdown engine + train wiring (P4b/P4c), performance rating + value (P12b), order flags (P6b), subsidies (P9c), conditional orders (P11c). Only non-GPU blockers = real .grf/MIDI assets + deploy (owner). Remaining mechanics backlog: timetables + auto-separation, autoreplace/autorenew, P12c rating live-wiring (needs quarterly economy ledger), breakdowns for RVs/ships/aircraft, transfer/feeder orders, save-state for opt-in subsystems (breakdowns/subsidies/disasters), + breadth (trams, canals/locks, vehicle crashes, town-authority actions, news, level crossings). GPU/asset/deploy items unchanged (three/webgpu migration, 4096² perf, live sprite billboards, MIDI, Pages deploy).**
 
 ## Session summary (2026-07-20 full-implementation run)
 
@@ -16,6 +16,34 @@ every phase tagged and CI-verified on GitHub.
 - P18: WebGPU pass, post-processing, PWA, perf tuning at 4096², public deploy (deploy.yml ready; **blocked on repo being private — Pages needs a public repo**, owner decision)
 
 ## Phase log
+
+### P6c — Transfer orders + feeder-share payment (2026-07-21)
+
+- `src/sim/train.ts`: `TrainOrder` gains `transfer` (OUFB_TRANSFER, order_type.h:67); cargo aboard gains
+  `feederShare`. On a transfer unload (economy.cpp:1235) the vehicle is credited
+  `tp = trunc((legIncome(source→here) − feederShare)×75/100)` to `profitThisYear` (visual_transfer, **no
+  company money**) and the batch is re-queued at the station with `feederShare += tp`, its source +
+  original loadTick preserved. On a final delivery (economy.cpp:1217) the company gets the full route
+  income and the vehicle shows `income − feederShare` (visual_profit). Loads draw from the station's
+  transfer queue first, keeping provenance. `FEEDER_PAYMENT_SHARE = 75` (economy_settings.ini:207).
+- `src/sim/station.ts`: `GoodsEntry.transferQueue` (`TransferPacket[]` — amount/source/feederShare/
+  loadTick); `src/sim/state.ts`: `takeCargo` drains the transfer queue first, new `transferValue`
+  (raw leg income, no side effects) + `transferCargo` (enqueue) hooks. Transfer queue hashed only when
+  non-empty (guarded) + round-trips in save; cargo `feederShare` rides the train serialization.
+- Tests: 354 passing (4 new: a transfer re-queues cargo + credits feeder profit with **no company
+  money**; **final delivery pays full route income and the vehicle profit = money delta − feeder share**
+  (exact invariant); transfer queue + feeder share round-trip through save hash-identical; replay-
+  deterministic transfer route). Closes the P6b transfer/feeder deferral.
+
+**Gate checklist**
+- [x] Transfer credits feeder profit (75%) + re-queues cargo with provenance; no company money
+- [x] Final delivery pays full route income; vehicle profit = income − accumulated feeder share
+- [x] Loads prefer the transfer queue; transfers inert by default (354 green; det + build green)
+- [x] Transfer queue + feeder share hashed (guarded) + save round-trip continues hash-identical
+
+**Deferred (documented)**: true source_xy tile distance (station-id Manhattan used, as elsewhere),
+forced-Unload flag, transfer-and-take-cargo ordering nuances, explicit RV/ship/aircraft transfer tests
+(the shared cargo hook already lets them consume transferred cargo), packet merge/aging.
 
 ### P11f — Autorenew on age (opt-in) (2026-07-21)
 

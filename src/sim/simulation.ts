@@ -188,6 +188,14 @@ export class Simulation {
       for (const ge of st.goods.values()) {
         h.u32(ge.waiting);
         h.u32(ge.rating);
+        // Transfer queue (P6c) — hashed only when non-empty, so normal play is
+        // byte-identical to pre-P6c.
+        if (ge.transferQueue.length > 0) {
+          h.u32(ge.transferQueue.length);
+          for (const p of ge.transferQueue) {
+            h.u32(p.amount).u32(p.source >>> 0).u32(p.feederShare | 0).u32(p.loadTick >>> 0);
+          }
+        }
       }
     }
     for (const train of s.trainManager.trains.values()) {

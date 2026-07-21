@@ -56,6 +56,8 @@ const CRASH_SEED_SALT = 0x0c7a5400;
 const CRASH_ANIM_MAX = 4440;
 /** Days per year for max_age (engine.cpp:445 uses DAYS_IN_LEAP_YEAR). */
 const DAYS_IN_LEAP_YEAR = 366;
+/** feeder_payment_share default % (economy_settings.ini:207). */
+const FEEDER_PAYMENT_SHARE = 75;
 
 export enum TrainState {
   InDepot = 0,
@@ -80,6 +82,8 @@ export interface TrainOrder {
   noLoad?: boolean;
   /** Do not drop cargo here (OUFB_NO_UNLOAD). */
   noUnload?: boolean;
+  /** Transfer cargo here for onward carriage (OUFB_TRANSFER, P6c). */
+  transfer?: boolean;
   /** Conditional order: variable to test. */
   condVariable?: OrderCondVariable;
   /** Conditional order: comparator. */
@@ -133,8 +137,8 @@ export class Train {
   /** PBS: path index up to which the train holds reservations. */
   reservedTo = 0;
 
-  /** Cargo aboard: type → { amount, sourceStation, loadTick }. */
-  cargo: Array<{ type: string; amount: number; sourceStation: number; loadTick: number }> = [];
+  /** Cargo aboard. `feederShare` accumulates transfer credits (P6c; 0 for normal). */
+  cargo: Array<{ type: string; amount: number; sourceStation: number; loadTick: number; feederShare?: number }> = [];
   /** Loading state at a station (ticks remaining in current load cycle). */
   loadingAtStation = 0;
   loadCycle = 0;
@@ -207,10 +211,16 @@ export interface TrainManagerState {
 export interface TrainHooks {
   /** Station id at a tile, or undefined. */
   stationAt?: (tile: number) => number | undefined;
-  /** Load cargo: returns loaded amount of `type` (take from station). */
-  takeCargo?: (stationId: number, type: string, maxAmount: number, tick: number) => { amount: number; enqueueTick: number };
-  /** Deliver cargo: returns income. */
+  /** Load cargo: returns loaded amount of `type`. `source`/`feederShare` are set
+   *  when the batch came from the station's transfer queue (P6c). */
+  takeCargo?: (stationId: number, type: string, maxAmount: number, tick: number) =>
+    { amount: number; enqueueTick: number; source?: number; feederShare?: number };
+  /** Deliver cargo (final): returns full-route income + runs industry/subsidy/ledger. */
   deliver?: (cargoType: string, amount: number, sourceStation: number, destStation: number, loadTick: number, tick: number) => number;
+  /** Raw transported income for a leg, no side effects (P6c transfer payment). */
+  transferValue?: (cargoType: string, amount: number, sourceStation: number, atStation: number, loadTick: number, tick: number) => number;
+  /** Re-queue a transferred batch at a station, keeping its provenance (P6c). */
+  transferCargo?: (atStation: number, cargoType: string, amount: number, source: number, feederShare: number, loadTick: number) => void;
   /** Report loading visit (rating inputs). */
   visited?: (stationId: number, speed: number) => void;
   onIncome?: (income: number) => void;
@@ -1067,9 +1077,21 @@ export class TrainManager {
       for (let i = train.cargo.length - 1; i >= 0; i--) {
         const c = train.cargo[i]!;
         if (c.sourceStation === stationId) continue;
-        const income = this.hooks.deliver?.(c.type, c.amount, c.sourceStation, stationId, c.loadTick, tick) ?? 0;
-        this.hooks.onIncome?.(income);
-        train.profitThisYear += income; // P12c per-vehicle profit
+        const feeder = c.feederShare ?? 0;
+        if (order.transfer) {
+          // Transfer (economy.cpp:1235): credit the feeder share to the vehicle's
+          // profit (no company money) and re-queue the batch for onward carriage.
+          const legIncome = this.hooks.transferValue?.(c.type, c.amount, c.sourceStation, stationId, c.loadTick, tick) ?? 0;
+          const tp = Math.trunc(((legIncome - feeder) * FEEDER_PAYMENT_SHARE) / 100);
+          train.profitThisYear += tp; // visual_transfer
+          this.hooks.transferCargo?.(stationId, c.type, c.amount, c.sourceStation, feeder + tp, c.loadTick);
+        } else {
+          // Final delivery (economy.cpp:1217): full route income to the company;
+          // shown profit is the remainder after the feeder shares already paid.
+          const income = this.hooks.deliver?.(c.type, c.amount, c.sourceStation, stationId, c.loadTick, tick) ?? 0;
+          this.hooks.onIncome?.(income);
+          train.profitThisYear += income - feeder; // visual_profit
+        }
         train.cargo.splice(i, 1);
         unloaded = true;
         break; // one batch per cycle (load_amount pacing simplified per-batch)
@@ -1093,7 +1115,15 @@ export class TrainManager {
         if (space <= 0) continue;
         const res = this.hooks.takeCargo?.(stationId, cargoType, space, tick);
         if (res && res.amount > 0) {
-          train.cargo.push({ type: cargoType, amount: res.amount, sourceStation: stationId, loadTick: res.enqueueTick });
+          // Transferred cargo keeps its original source + feeder share (P6c);
+          // normal cargo is sourced here with no feeder share.
+          train.cargo.push({
+            type: cargoType,
+            amount: res.amount,
+            sourceStation: res.source ?? stationId,
+            loadTick: res.enqueueTick,
+            feederShare: res.feederShare ?? 0,
+          });
           loadedAny = true;
           break;
         }

@@ -23,6 +23,17 @@ export const MAX_STATION_RATING = 255;
 export const STATION_RATING_TICKS = 185;
 export const CA_TRAIN = 4;
 
+/** A re-queued transferred cargo batch (P6c) — keeps its original provenance. */
+export interface TransferPacket {
+  amount: number;
+  /** Original source station id (for full-route distance at final delivery). */
+  source: number;
+  /** Feeder share credited so far across transfer legs. */
+  feederShare: number;
+  /** Original load tick (transit aging start for the whole journey). */
+  loadTick: number;
+}
+
 export interface GoodsEntry {
   waiting: number;
   rating: number;
@@ -34,6 +45,8 @@ export interface GoodsEntry {
   hasRating: boolean;
   /** Tick when the oldest waiting batch arrived (transit aging start). */
   enqueueTick: number;
+  /** Transferred cargo waiting for onward carriage (P6c). Empty in normal play. */
+  transferQueue: TransferPacket[];
 }
 
 export class Station {
@@ -57,6 +70,7 @@ export class Station {
         maxWaitingCargo: 0,
         hasRating: false,
         enqueueTick: 0,
+        transferQueue: [],
       });
     }
   }

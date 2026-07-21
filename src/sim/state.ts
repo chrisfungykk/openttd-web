@@ -141,7 +141,20 @@ export class GameState {
       takeCargo: (stationId, type, maxAmount, tick) => {
         const st = sm.stations.get(stationId);
         const ge = st?.goods.get(type);
-        if (!st || !ge || ge.waiting === 0) return { amount: 0, enqueueTick: 0 };
+        if (!st || !ge) return { amount: 0, enqueueTick: 0 };
+        // Transferred cargo takes priority (FIFO), preserving provenance (P6c).
+        if (ge.transferQueue.length > 0) {
+          const pkt = ge.transferQueue[0]!;
+          const amount = Math.min(pkt.amount, maxAmount);
+          const feederShare = pkt.amount > 0 ? Math.trunc((pkt.feederShare * amount) / pkt.amount) : 0;
+          pkt.amount -= amount;
+          pkt.feederShare -= feederShare;
+          if (pkt.amount <= 0) ge.transferQueue.shift();
+          ge.timeSincePickup = 0;
+          ge.hasRating = true;
+          return { amount, enqueueTick: pkt.loadTick, source: pkt.source, feederShare };
+        }
+        if (ge.waiting === 0) return { amount: 0, enqueueTick: 0 };
         const amount = Math.min(ge.waiting, maxAmount);
         ge.waiting -= amount;
         ge.timeSincePickup = 0;
@@ -150,6 +163,21 @@ export class GameState {
         // Remaining cargo ages from now (oldest batch just left)
         ge.enqueueTick = tick;
         return { amount, enqueueTick };
+      },
+      transferValue: (cargoType, amount, sourceStation, atStation, loadTick, tick) => {
+        const src = sm.stations.get(sourceStation);
+        const at = sm.stations.get(atStation);
+        const spec = CARGO_SPECS[cargoType];
+        if (!src || !at || !spec) return 0;
+        const dist = sm.distance(src, at);
+        const transit = Math.trunc((tick - loadTick) / CARGO_AGING_TICKS);
+        const payment = Math.floor((spec.initialPayment * this.economy.inflationPayment) / 65536);
+        return transportedGoodsIncome(amount, dist, transit, spec, payment);
+      },
+      transferCargo: (atStation, cargoType, amount, source, feederShare, loadTick) => {
+        const ge = sm.stations.get(atStation)?.goods.get(cargoType);
+        if (!ge) return;
+        ge.transferQueue.push({ amount, source, feederShare, loadTick });
       },
       deliver: (cargoType, amount, sourceStation, destStation, loadTick, tick) => {
         const src = sm.stations.get(sourceStation);
