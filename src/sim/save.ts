@@ -10,16 +10,22 @@
 import { deflateSync, inflateSync, strToU8, strFromU8 } from 'fflate';
 import { GameState } from './state';
 import { Simulation } from './simulation';
-import { Train, TrainState } from './train';
+import { Train, TrainState, type TrainManagerState } from './train';
 import { Station } from './station';
 import { Town } from './town';
 import { Industry } from './industry';
 import { INDUSTRY_SPECS } from './data/industries';
 import { applyGrfToState } from './newgrf_apply';
+import type { VehicleBreakdown } from './breakdown';
+import type { EconomyEntry } from './ledger';
+import type { Subsidy } from './subsidy';
 
-// Version 2 adds the loaded-NewGRF list (`grfs`) so roster overrides survive
-// a save/load round-trip (P14h wiring; upstream persists the GRF list).
-export const SAVE_VERSION = 2;
+// Version 3 (P13b) persists opt-in / observational subsystems that previously
+// reset on load: the quarterly economy ledger, per-vehicle timetable + profit +
+// breakdown state, the train-manager opt-in flags, and subsidy offers/awards.
+// Version 2 added the loaded-NewGRF list (`grfs`) so roster overrides survive
+// a round-trip (P14h; upstream persists the GRF list).
+export const SAVE_VERSION = 3;
 
 function b64(arr: Uint8Array): string {
   let s = '';
@@ -56,6 +62,12 @@ interface SaveData {
   towns: Array<Record<string, unknown>>;
   industries: Array<Record<string, unknown>>;
   cargoGenerators: Array<{ stationId: number; cargo: string; amountPerDay: number }>;
+  /** Train-manager opt-in flags (timetables/breakdowns + seed/tick/months) (P13b). */
+  trainMeta: TrainManagerState;
+  /** Quarterly company economy ledger (P12c) — observational, restored verbatim. */
+  ledger: { cur: EconomyEntry; old: EconomyEntry[]; numValid: number };
+  /** Subsidy offers/awards + dedicated RNG state (P9c); present only when enabled. */
+  subsidies?: { subsidies: Subsidy[]; rngState: [number, number] } | undefined;
 }
 
 export function saveGame(sim: Simulation): Uint8Array {
@@ -115,6 +127,16 @@ export function saveGame(sim: Simulation): Uint8Array {
       reservedTo: t.reservedTo,
       cargo: t.cargo,
       loadCycle: t.loadCycle,
+      // Timetable (P11e) + profit (P12c) + breakdown (P4c) per-vehicle state.
+      currentOrderTime: t.currentOrderTime,
+      latenessCounter: t.latenessCounter,
+      timetableStart: t.timetableStart,
+      timetableStarted: t.timetableStarted,
+      profitThisYear: t.profitThisYear,
+      profitLastYear: t.profitLastYear,
+      buildTick: t.buildTick,
+      breakdown: t.breakdown,
+      breakdownFlag: t.breakdownFlag,
     })),
     stations: [...s.stationManager.stations.values()].map((st) => ({
       id: st.id,
@@ -142,6 +164,9 @@ export function saveGame(sim: Simulation): Uint8Array {
       waiting: i.waiting,
     })),
     cargoGenerators: s.cargoGenerators,
+    trainMeta: s.trainManager.serializeState(),
+    ledger: { cur: s.ledger.cur, old: s.ledger.old, numValid: s.ledger.numValid },
+    subsidies: s.subsidyManager ? s.subsidyManager.serialize() : undefined,
   };
 
   return deflateSync(strToU8(JSON.stringify(data)));
@@ -195,6 +220,9 @@ export function loadGame(bytes: Uint8Array): Simulation {
     applyGrfToState(s, inflateSync(unb64(g)));
   }
 
+  // Train-manager opt-in flags (before trains so the breakdown seed is set).
+  if (data.trainMeta) s.trainManager.restoreState(data.trainMeta);
+
   // Trains
   for (const td of data.trains) {
     const train = new Train(td['depotTile'] as number);
@@ -217,6 +245,16 @@ export function loadGame(bytes: Uint8Array): Simulation {
     train.reservedTo = td['reservedTo'] as number;
     train.cargo = td['cargo'] as Train['cargo'];
     train.loadCycle = td['loadCycle'] as number;
+    // Timetable (P11e) + profit (P12c) + breakdown (P4c) per-vehicle state.
+    train.currentOrderTime = (td['currentOrderTime'] as number) ?? 0;
+    train.latenessCounter = (td['latenessCounter'] as number) ?? 0;
+    train.timetableStart = (td['timetableStart'] as number) ?? 0;
+    train.timetableStarted = (td['timetableStarted'] as boolean) ?? false;
+    train.profitThisYear = (td['profitThisYear'] as number) ?? 0;
+    train.profitLastYear = (td['profitLastYear'] as number) ?? 0;
+    train.buildTick = (td['buildTick'] as number) ?? 0;
+    train.breakdown = (td['breakdown'] as VehicleBreakdown | null) ?? null;
+    train.breakdownFlag = (td['breakdownFlag'] as boolean) ?? false;
     s.trainManager.trains.set(train.id, train);
   }
 
@@ -267,6 +305,19 @@ export function loadGame(bytes: Uint8Array): Simulation {
     ind.rates = idd['rates'] as number[];
     ind.waiting = idd['waiting'] as number[];
     s.industryManager.industries.set(ind.id, ind);
+  }
+
+  // Quarterly economy ledger (P12c) — restore verbatim.
+  if (data.ledger) {
+    s.ledger.cur = data.ledger.cur;
+    s.ledger.old = data.ledger.old;
+    s.ledger.numValid = data.ledger.numValid;
+  }
+
+  // Subsidies (P9c) — recreate the manager (own RNG) then restore offers + state.
+  if (data.subsidies) {
+    s.enableSubsidies();
+    s.subsidyManager!.restore(data.subsidies);
   }
 
   s.trainManager.signalsDirty = true;

@@ -175,6 +175,17 @@ export class Train {
   }
 }
 
+/** Manager-level opt-in flags persisted in save/load (P13b). */
+export interface TrainManagerState {
+  timetablesEnabled: boolean;
+  breakdownsEnabled: boolean;
+  breakdownSeed: number;
+  bdTick: number;
+  gameMonths: number;
+  /** Live breakdown-RNG state (advances with daily rolls); null if never used. */
+  bdRngState: [number, number] | null;
+}
+
 export interface TrainHooks {
   /** Station id at a tile, or undefined. */
   stationAt?: (tile: number) => number | undefined;
@@ -240,6 +251,32 @@ export class TrainManager {
     for (const train of this.trains.values()) {
       train.profitLastYear = train.profitThisYear;
       train.profitThisYear = 0;
+    }
+  }
+
+  /** Manager-level opt-in flags for save/load (P13b). Per-train state rides the
+   *  train serialization; the engineParams cache rebuilds lazily from the seed. */
+  serializeState(): TrainManagerState {
+    return {
+      timetablesEnabled: this.timetablesEnabled,
+      breakdownsEnabled: this.breakdownsEnabled,
+      breakdownSeed: this.breakdownSeed,
+      bdTick: this.bdTick,
+      gameMonths: this.gameMonths,
+      bdRngState: this._bdRng ? [this._bdRng.state[0], this._bdRng.state[1]] : null,
+    };
+  }
+  restoreState(st: TrainManagerState): void {
+    this.timetablesEnabled = st.timetablesEnabled;
+    this.breakdownsEnabled = st.breakdownsEnabled;
+    this.breakdownSeed = st.breakdownSeed;
+    this.bdTick = st.bdTick;
+    this.gameMonths = st.gameMonths;
+    if (st.bdRngState) {
+      this._bdRng = new Randomizer();
+      this._bdRng.state = [st.bdRngState[0] >>> 0, st.bdRngState[1] >>> 0];
+    } else {
+      this._bdRng = null;
     }
   }
 

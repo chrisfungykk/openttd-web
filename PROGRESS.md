@@ -1,6 +1,6 @@
 # Progress
 
-Current phase: **Missing-mechanics run (2026-07-21) — 336 tests, all green. Latest: P12c rating live-wiring (quarterly ledger) + P11e timetables + auto-separation (opt-in). Shipped 12+ phases: timetables (P11e), autoreplace (P11d), GRF save/load (P14i), sprite resolver (P14j), WebGPU verify+fix (P18c), desync detection (P16c), industry processing chains (P9b), breakdown engine + train wiring (P4b/P4c), performance rating + value (P12b), order flags (P6b), subsidies (P9c), conditional orders (P11c). Only non-GPU blockers = real .grf/MIDI assets + deploy (owner). Remaining mechanics backlog: timetables + auto-separation, autoreplace/autorenew, P12c rating live-wiring (needs quarterly economy ledger), breakdowns for RVs/ships/aircraft, transfer/feeder orders, save-state for opt-in subsystems (breakdowns/subsidies/disasters), + breadth (trams, canals/locks, vehicle crashes, town-authority actions, news, level crossings). GPU/asset/deploy items unchanged (three/webgpu migration, 4096² perf, live sprite billboards, MIDI, Pages deploy).**
+Current phase: **Missing-mechanics run (2026-07-21) — 341 tests, all green. Latest: P13b save-state for opt-in subsystems (ledger/timetable/breakdown/subsidy round-trip, continued-run hash-identical) + P12c rating live-wiring + P11e timetables. Shipped 12+ phases: timetables (P11e), autoreplace (P11d), GRF save/load (P14i), sprite resolver (P14j), WebGPU verify+fix (P18c), desync detection (P16c), industry processing chains (P9b), breakdown engine + train wiring (P4b/P4c), performance rating + value (P12b), order flags (P6b), subsidies (P9c), conditional orders (P11c). Only non-GPU blockers = real .grf/MIDI assets + deploy (owner). Remaining mechanics backlog: timetables + auto-separation, autoreplace/autorenew, P12c rating live-wiring (needs quarterly economy ledger), breakdowns for RVs/ships/aircraft, transfer/feeder orders, save-state for opt-in subsystems (breakdowns/subsidies/disasters), + breadth (trams, canals/locks, vehicle crashes, town-authority actions, news, level crossings). GPU/asset/deploy items unchanged (three/webgpu migration, 4096² perf, live sprite billboards, MIDI, Pages deploy).**
 
 ## Session summary (2026-07-20 full-implementation run)
 
@@ -16,6 +16,35 @@ every phase tagged and CI-verified on GitHub.
 - P18: WebGPU pass, post-processing, PWA, perf tuning at 4096², public deploy (deploy.yml ready; **blocked on repo being private — Pages needs a public repo**, owner decision)
 
 ## Phase log
+
+### P13b — Save-state for opt-in + observational subsystems (2026-07-21)
+
+- `src/sim/save.ts` (**SAVE_VERSION 2→3**): persists subsystems that previously reset on load. Per-train
+  serialization gains the timetable state (P11e: currentOrderTime/latenessCounter/timetableStart/
+  timetableStarted), profit (P12c: profitThisYear/profitLastYear/buildTick), and breakdown (P4c:
+  breakdown/breakdownFlag). New top-level chunks: `trainMeta` (manager opt-in flags + breakdown
+  seed/bdTick/gameMonths **and the live breakdown-RNG state** — critical: the daily-roll RNG advances,
+  so seed alone would diverge), `ledger` (quarterly economy history, verbatim), `subsidies` (offers +
+  dedicated RNG state, only when enabled). Load restores trainMeta before trains (seed set first),
+  per-vehicle fields, ledger, and re-creates the subsidy manager then restores it.
+- `src/sim/train.ts`: `TrainManager.serializeState`/`restoreState` (+`TrainManagerState`) capture the
+  manager flags + breakdown seed/tick/months + the lazy `_bdRng` state. `src/sim/subsidy.ts`:
+  `SubsidyManager.serialize`/`restore` (offers + Randomizer state).
+- Tests: 341 passing (5 new: timetable state round-trips + continued play hash-identical; breakdown
+  RNG+per-train state round-trip → **continued daily rolls identical**; ledger quarterly history +
+  rating preserved; subsidy offers+RNG round-trip → continued play identical; **all three subsystems
+  on together → full round-trip stays hash-identical over 6000 continued ticks**). The acid test proves
+  every sim-affecting bit round-trips.
+
+**Gate checklist**
+- [x] Per-vehicle timetable/profit/breakdown + manager flags + ledger + subsidies persisted
+- [x] Breakdown + subsidy dedicated-RNG live state round-trips (not just the seed)
+- [x] Continued-run hash-identical after load with all opt-in subsystems enabled
+- [x] Existing v2 fixtures still pass; determinism + build green (341 green)
+
+**Deferred (documented)**: road-vehicle / ship / aircraft persistence (they are hashed but still not
+saved — a distinct pre-existing gap, next), disaster manager (not wired into GameState), cheats/console
+state, upstream-compatible .sav format, save-version upgrade path from v2 payloads.
 
 ### P12c — Rating live-wiring (quarterly economy ledger) (2026-07-21)
 

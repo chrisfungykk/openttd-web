@@ -54,6 +54,18 @@ export class SubsidyManager {
     this.rng.setSeed((gameSeed ^ SUBSIDY_SEED_SALT) >>> 0);
   }
 
+  /** Serialize offers/awards + the dedicated RNG state for save/load (P13b). */
+  serialize(): { subsidies: Subsidy[]; rngState: [number, number] } {
+    return {
+      subsidies: this.subsidies.map((s) => ({ ...s })),
+      rngState: [this.rng.state[0], this.rng.state[1]],
+    };
+  }
+  restore(data: { subsidies: Subsidy[]; rngState: [number, number] }): void {
+    this.subsidies = data.subsidies.map((s) => ({ ...s }));
+    this.rng.state = [data.rngState[0] >>> 0, data.rngState[1] >>> 0];
+  }
+
   private has(cargo: string, src: number, dst: number): boolean {
     return this.subsidies.some((s) => s.cargo === cargo && s.srcIndustry === src && s.dstIndustry === dst);
   }
