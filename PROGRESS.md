@@ -1,6 +1,6 @@
 # Progress
 
-Current phase: **P14i (GRF-aware save/load + boot-selection config) shipped. All headlessly-verifiable planned phases complete. Remaining = GPU/asset/browser-gated items (full WebGPU node materials, post-processing, live sprite graphics, MIDI, on-device QA) + deploy (deferred until owner flips repo public)**
+Current phase: **P14j (NewGRF sprite-group resolution) shipped. All headlessly-verifiable planned phases + NewGRF deterministic layer complete. Remaining = GPU/asset/browser-gated items (full WebGPU node materials, post-processing, live sprite billboard placement from real .grf, MIDI, on-device 4096² perf) + deploy (deferred until owner flips repo public). Browser QA (2026-07-21): WebGL2 boot + terrain/trees/water/towns/industries render + live UI windows verified on-device via headless Chromium.**
 
 ## Session summary (2026-07-20 full-implementation run)
 
@@ -16,6 +16,35 @@ every phase tagged and CI-verified on GitHub.
 - P18: WebGPU pass, post-processing, PWA, perf tuning at 4096², public deploy (deploy.yml ready; **blocked on repo being private — Pages needs a public repo**, owner decision)
 
 ## Phase log
+
+### P14j — NewGRF sprite-group resolution (Action 3 → VarAction2 → real group) (2026-07-21)
+
+- `src/sim/newgrf_resolve.ts`: the resolver that links the parsed Action 1/2/3 records
+  (P14e) and the VarAction2 VM (P14c). `buildRegistry` indexes Action 2 groups by id +
+  Action 1 sets by set id. `resolveSpriteGroup` walks the group tree to a concrete real
+  group — deterministic groups run `resolveVar2` and follow the range-selected linked group
+  id; randomized groups pick a sub-group by a caller-supplied deterministic random value;
+  a calculated-callback result / unknown id / cycle (depth cap 32) → null. `resolveFeatureSprite`
+  enters via an Action 3 feature map (id must be covered; cargo-specific group else the map
+  default). `pickSpriteSet` returns the loaded/loading Action 1 set + entry. Port of
+  `SpriteGroup::Resolve` (newgrf_spritegroup.cpp:137-246). This is the deterministic backbone
+  of "graphics come from the GRF": the render layer calls it to choose which decoded sprite
+  set (P14d/g) to billboard on an entity.
+- Tests: 272 passing (7 new: deterministic range → real group + default fallback, id not in
+  map → null, unmapped cargo → default group, loaded/loading set pick, randomized pick by
+  random value, unknown-id + self-cycle depth cap, **end-to-end from parsed Action 1/2/3 bytes**).
+
+**Gate checklist**
+- [x] Deterministic chain resolves via VarAction2 to the range-selected real group
+- [x] Action 3 map entry (cargo-specific + default) selects the group
+- [x] Randomized groups pick deterministically; cycles/unknown ids return null
+- [x] End-to-end: parsed Action 1/2/3 bytes → real group → sprite set
+- [x] 272 tests green; determinism + build green
+
+**Deferred (documented)**: binding real per-feature GetVariable values from live vehicles/
+houses (render-tier), placing the resolved sprite set as a billboard on the entity + zoom/
+recolour selection, cargo-class translation (exact-cargo match for now), randomized-group
+trigger/count semantics, wagon-override application — all need real .grf assets + on-screen QA.
 
 ### P14i — GRF-aware save/load + boot-selection config (2026-07-21)
 
