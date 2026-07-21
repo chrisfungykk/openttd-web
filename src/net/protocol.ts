@@ -12,4 +12,16 @@ export interface FrameMessage {
   cmds: NetCommand[];
 }
 
-export type NetMessage = FrameMessage;
+/**
+ * A client's deterministic state hash at a checkpoint frame. Peers exchange these
+ * periodically; mismatching hashes for the same frame prove a desync (the sim
+ * streams diverged despite the lockstep command order).
+ */
+export interface CheckMessage {
+  kind: 'check';
+  frame: number;
+  clientId: number;
+  hash: string;
+}
+
+export type NetMessage = FrameMessage | CheckMessage;

@@ -17,6 +17,26 @@ every phase tagged and CI-verified on GitHub.
 
 ## Phase log
 
+### P16c — Multiplayer desync detection (periodic hash exchange) (2026-07-21)
+
+- `src/net/protocol.ts`: `CheckMessage { frame, clientId, hash }` — a peer's deterministic
+  state hash at a checkpoint frame. `src/net/client.ts`: `LockstepClient` gains a `checkInterval`
+  (0 = off); every `checkInterval` executed frames it hashes the sim, broadcasts a `check`, and
+  compares against peer hashes for that frame (bounded 64-checkpoint history, late-arrival safe).
+  A mismatch sets `desynced` + fires `onDesync({ frame, peer, ownHash, peerHash })` once per
+  (frame, peer). Original robustness layer over the P16a/b lockstep + the determinism hash.
+- Tests: 283 passing (2 new: in-sync peers never flag; an out-of-band divergence in one peer's
+  sim is flagged on both at the next checkpoint with the correct frame).
+
+**Gate checklist**
+- [x] Peers exchange + compare state hashes at a configurable interval
+- [x] Matching hashes never false-positive; divergence flagged both sides
+- [x] Bounded history; late-arriving peer hashes still compared
+- [x] 283 tests green; determinism + build green
+
+**Deferred (documented)**: resync/recover (rewind to last-agreed snapshot via P13 save), desync
+report upload, per-frame hash granularity tuning, pause-all-on-desync policy.
+
 ### P18c — WebGPU on-device verification + truthful backend selection (2026-07-21)
 
 - **On-device browser QA** (headless Chromium via gstack `/browse`): the app boots clean on
