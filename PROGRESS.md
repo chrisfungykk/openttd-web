@@ -1,7 +1,13 @@
 # Progress
 
 Current phase: **Graphics re-port run (plan `i-have-a-graphical-encapsulated-meteor.md`, G-P1…G-P5).
-G-P1 (WebGPU/TSL pipeline migration) shipped 2026-07-21 — three r178→r185, `WebGPURenderer`
+G-P2 (missing-entity coverage) shipped 2026-07-22 — ships + aircraft renderers wired into the frame loop
+(previously fully simulated but never drawn), dock/airport/buoy/lock structure geometry (docks & airports
+no longer misrender as rail decks — rail.ts now guards to stationType RAIL=0), tram rails (m3 bits),
+level-crossing road+rail strips + barrier posts, distinct teal canal water. Every sim entity class now has
+a renderer. QA `coverageDemo()` (key `6`) plants one of each at map centre; headless-Chrome smoke confirms
+ship + 2 aircraft + dock + 2 airports + lock + canal + tram/crossing all render, zero JS errors. 409 tests
+green, zero determinism churn (render-only). G-P1 (WebGPU/TSL pipeline migration) shipped 2026-07-21 — three r178→r185, `WebGPURenderer`
 (WebGL2 fallback via `forceWebGL`), all `MeshStandardMaterial`→`MeshStandardNodeMaterial`,
 camera-following directional-sun shadow maps, gradient equirect sky, `RenderPipeline` bloom post-fx
 (toggle `O`, default off). 409 tests green, zero determinism churn (render-only). On-device (headless
@@ -23,6 +29,50 @@ every phase tagged and CI-verified on GitHub.
 - P18: WebGPU pass, post-processing, PWA, perf tuning at 4096², public deploy (deploy.yml ready; **blocked on repo being private — Pages needs a public repo**, owner decision)
 
 ## Phase log
+
+### G-P2 — Missing-entity coverage (ships, aircraft, docks, airports, trams, crossings, canals, locks) (2026-07-22)
+
+Second phase of the graphics re-port run. Every entity the sim already models but the renderer either never
+drew or drew wrong now has correct geometry. Presentation-only — zero `src/sim` changes, 409 tests +
+determinism byte-identical.
+
+- **`src/render/watercraft.ts`** (new) — `ShipRenderer`: ships BFS-route over water tiles, so a moving ship
+  interpolates along its tile path (progress/TILE_COST, exactly like a road vehicle); a stopped ship sits at
+  its current path tile. Hull = low-poly box floating at water level. Wired into the frame loop `update()`.
+- **`src/render/aircraft.ts`** (new) — `AircraftRenderer`: position resolved from the parked→takeoff→cruise→
+  landing FSM — parked at the airport station's sign tile, climbing on takeoff, interpolated between airport
+  tiles at cruise altitude, descending on landing. Wired into the frame loop.
+- **`src/render/stations.ts`** (new) — `StationStructureRenderer`: dock (quay slab + crane), airport (tarmac
+  slab + control tower on the gfx-0 origin tile), buoy (marker cone), and **lock gates** (stone walls on
+  water_map lock tiles) — keyed off `stationTypeAt` / `isLock`. Rebuilt on change like rail/road.
+- **`src/render/rail.ts`** — the `TileType.Station` branch now guards `stationTypeAt === RAIL(0)`, so docks,
+  airports, buoys, and bay stops (all `TileType.Station`) stop misrendering as rail platform decks (the
+  original bug: one generic Station branch drew a rail deck + track for every station subtype).
+- **`src/render/road.ts`** — **tram rails** (`getTramBits`, m3 bits) drawn as thin steel rails in the road
+  slots; **level crossings** (`isLevelCrossing`) drawn as a full road strip + a perpendicular rail strip +
+  two barrier posts (red/emissive when barred, pale when open) — previously a visual hole (road renderer
+  returned `RoadBits.None` for crossing tiles, rail renderer skipped `TileType.Road`).
+- **`src/render/terrain.ts`** — canal + lock water tiles (`isCanal`/`isLock`) get a distinct teal-green from
+  open sea, so man-made channels read as channels.
+- **`src/app/main.ts`** — constructs + adds the three new renderers, rebuilds the station structures on the
+  `pendingRebuilds` path, and calls `shipRenderer.update()` / `aircraftRenderer.update()` each frame. New QA
+  `coverageDemo()` (key `6`, also `window.coverageDemo`) plants one of every G-P2 entity at map centre and
+  zooms in — a debug-only visual gate (mutates map arrays directly, never runs in determinism tests).
+- **`tools/smoke.mjs`** — extended: after boot, triggers `coverageDemo()` and captures two angles.
+
+**Gate checklist**
+- [x] Ships + aircraft drawn + wired into the frame loop (the two biggest coverage gaps)
+- [x] Dock/airport/buoy/lock structures; rail.ts guards to rail-type stations (dock/airport misrender fixed)
+- [x] Tram rails + level crossings (road + rail + barriers); distinct canal water
+- [x] typecheck + lint + build green; **409 tests, zero determinism-snapshot churn** (render-only)
+- [x] On-device (headless Chrome/SwiftShader CDP smoke, two angles): ship + 2 aircraft + dock + 2 airports +
+      lock + canal + tram/crossing all render, **zero JS errors**
+
+**Deferred (documented → G-P3 art pass)**: per-type silhouettes (box placeholders now — real ship/plane/
+per-industry/per-house models, vehicle liveries by company colour); dock loading cranes animating; airport
+runway markings + windsock + full per-type airport layouts; canal **bank edging geometry** (distinct colour
+only for now); lock water-level animation; smoke/wake particles; the `6` demo placing on arbitrary terrain
+via real build commands rather than direct centre-tile writes.
 
 ### G-P1 — WebGPU/TSL pipeline migration (2026-07-21)
 

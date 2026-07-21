@@ -14,7 +14,11 @@ import {
 } from '../sim/rail';
 import { hasSignals, hasSignalOnTrack, getSignalStateByTrackdir } from '../sim/signals';
 import { isBridgeHead, isTunnelHead, getTunnelBridgeDirection, hasBridgeAbove } from '../sim/tunnelbridge';
+import { stationTypeAt } from '../sim/watervehicles';
 import { HEIGHT_STEP } from './terrain';
+
+/** StationType RAIL = 0 (station_map.h). Dock/airport/buoy/bay draw elsewhere. */
+const STATION_TYPE_RAIL = 0;
 
 const RAIL_COLORS: Record<RailType, number> = {
   [RailType.Rail]: 0x777777,
@@ -137,8 +141,9 @@ export class RailRenderer {
           dummy.updateMatrix();
           depotMatrices.push(dummy.matrix.clone());
         }
-      } else if (type === TileType.Station) {
-        // Rail station platform: track + platform slab
+      } else if (type === TileType.Station && stationTypeAt(map, t) === STATION_TYPE_RAIL) {
+        // Rail station platform: track + platform slab. Dock/airport/buoy/bay
+        // station subtypes are drawn by render/stations.ts + render/road.ts.
         const h = this.tileBaseHeight(t);
         const axis = map.m5[t]! & 1;
         dummy.position.set(x + 0.5, h + 0.02, y + 0.5);

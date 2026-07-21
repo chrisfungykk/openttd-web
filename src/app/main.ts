@@ -13,12 +13,19 @@ import { RailRenderer } from '../render/rail';
 import { TrainRenderer } from '../render/trains';
 import { RoadRenderer } from '../render/road';
 import { HouseRenderer } from '../render/houses';
+import { StationStructureRenderer } from '../render/stations';
+import { ShipRenderer } from '../render/watercraft';
+import { AircraftRenderer } from '../render/aircraft';
 import { Toolbar } from '../ui/toolbar';
 import { OrbitIsoCamera } from '../render/camera';
 import { TilePicker } from '../render/picking';
 import { registerServiceWorker } from './pwa';
 import { createRenderer } from '../render/backend';
 import { PostFx } from '../render/postfx';
+import { makeDockTile, makeAirportTile, Ship, Aircraft, VState } from '../sim/watervehicles';
+import { makeRoadNormal, makeRoadCrossing, RoadBits } from '../sim/road';
+import { makeCanal, makeLockTile, LockPart } from '../sim/water';
+import { SHIP_ENGINES, AIRCRAFT_ENGINES } from '../sim/data/water_air_engines';
 import { installTheme } from '../ui/theme';
 import { showLanding, type StartConfig } from '../ui/landing';
 import { PerfHud } from '../ui/perf_hud';
@@ -108,6 +115,13 @@ async function startGame(sim: Simulation, veil: HTMLElement): Promise<void> {
   scene.add(roadRenderer.group);
   const houseRenderer = new HouseRenderer(map);
   scene.add(houseRenderer.group);
+  // G-P2 coverage: dock/airport/buoy/lock structures + ships + aircraft.
+  const stationStructRenderer = new StationStructureRenderer(map);
+  scene.add(stationStructRenderer.group);
+  const shipRenderer = new ShipRenderer(map, sim.state.waterAir);
+  scene.add(shipRenderer.group);
+  const aircraftRenderer = new AircraftRenderer(map, sim.state.waterAir, sim.state.stationManager);
+  scene.add(aircraftRenderer.group);
   houseRenderer.rebuild();
   roadRenderer.rebuild();
 
@@ -185,6 +199,7 @@ async function startGame(sim: Simulation, veil: HTMLElement): Promise<void> {
     if (e.key === 'p' || e.key === 'P') { perfHud.toggle(); return; }
     if (e.key === 'o' || e.key === 'O') { postfx.toggle(); return; }
     if (e.key === '5') { buildDemoLine(); return; }
+    if (e.key === '6') { coverageDemo(); return; }
   });
 
   let demoBuilt = false;
@@ -214,6 +229,74 @@ async function startGame(sim: Simulation, veil: HTMLElement): Promise<void> {
       }
     }
   }
+
+  // QA coverage demo (key 6): plant one of every G-P2 entity class at map
+  // centre — canal + dock + moving ship + lock, two airports with a parked and
+  // a cruising aircraft, road + tram rails + a level crossing — then rebuild the
+  // static layers. Debug-only (mutates map arrays directly outside the command
+  // queue, so it never runs in determinism tests); a visual screenshot gate.
+  let coverageBuilt = false;
+  function coverageDemo(): void {
+    if (coverageBuilt) return;
+    coverageBuilt = true;
+    const cx = mapSize >> 1;
+    const cy = mapSize >> 1;
+    const sm = sim.state.stationManager;
+    const wa = sim.state.waterAir;
+
+    // Canal channel + dock + lock + a ship cruising the channel.
+    const canalTiles: number[] = [];
+    for (let i = 0; i < 6; i++) { const t = map.tileXY(cx + i, cy); makeCanal(map, t); canalTiles.push(t); }
+    const dockTile = map.tileXY(cx - 1, cy);
+    const dockStation = sm.register([dockTile]);
+    makeDockTile(map, dockTile, dockStation.id);
+    makeLockTile(map, map.tileXY(cx + 6, cy), 0, LockPart.Middle);
+    const ship = new Ship(SHIP_ENGINES[0]!, canalTiles[0]!);
+    ship.path = canalTiles.slice();
+    ship.state = VState.Moving;
+    wa.ships.set(ship.id, ship);
+
+    // Two airports: a parked plane on A, a plane cruising A→B.
+    const buildAirport = (ax: number, ay: number): { id: number } => {
+      const tiles: number[] = [];
+      for (let dy = 0; dy < 3; dy++) for (let dx = 0; dx < 4; dx++) tiles.push(map.tileXY(ax + dx, ay + dy));
+      const stn = sm.register(tiles);
+      tiles.forEach((t, i) => makeAirportTile(map, t, stn.id, i));
+      return { id: stn.id };
+    };
+    const apA = buildAirport(cx - 5, cy + 3);
+    const apB = buildAirport(cx + 4, cy + 3);
+    const parked = new Aircraft(AIRCRAFT_ENGINES[0]!, apA.id);
+    parked.state = VState.AtStop;
+    wa.aircraft.set(parked.id, parked);
+    const flying = new Aircraft(AIRCRAFT_ENGINES[0]!, apA.id);
+    flying.destStation = apB.id;
+    flying.state = VState.Cruising;
+    flying.cruiseLength = 100;
+    flying.cruiseProgress = 50;
+    wa.aircraft.set(flying.id, flying);
+
+    // Road with tram rails + a level crossing.
+    for (let i = 0; i < 5; i++) {
+      const t = map.tileXY(cx + i, cy - 3);
+      makeRoadNormal(map, t, RoadBits.NE | RoadBits.SW);
+      map.m3[t] = RoadBits.NE | RoadBits.SW; // tram bits (m3), independent of road
+    }
+    makeRoadCrossing(map, map.tileXY(cx + 2, cy - 4), 0);
+
+    stationStructRenderer.rebuild();
+    roadRenderer.rebuild();
+    railRenderer.rebuild();
+    for (let dy = -6; dy <= 6; dy++) for (let dx = -6; dx <= 8; dx++) {
+      const gx = cx + dx;
+      const gy = cy + dy;
+      if (map.isValidXY(gx, gy)) terrain.rebuildChunkAt(gx, gy);
+    }
+    treeRenderer.rebuild();
+    cam.centerOn(cx + 1, cy, 30); // zoom in on the coverage cluster
+    cam.target.y = map.tileHeight(map.tileXY(cx, cy)) * 0.5;
+  }
+  (window as unknown as Record<string, unknown>)['coverageDemo'] = coverageDemo;
 
   // Terraform / build tools: T raise, G lower, B tree, X clear, 1-4 rail.
   void import('../sim/map').then(({ Slope }) => {
@@ -292,6 +375,7 @@ async function startGame(sim: Simulation, veil: HTMLElement): Promise<void> {
       treeRenderer.rebuild();
       railRenderer.rebuild();
       roadRenderer.rebuild();
+      stationStructRenderer.rebuild();
     }
 
     // R1.1: houses/roads rebuild only when a town actually built something;
@@ -324,6 +408,8 @@ async function startGame(sim: Simulation, veil: HTMLElement): Promise<void> {
     cam.tick(dt / 1000);
     trainRenderer.update();
     roadRenderer.update();
+    shipRenderer.update();
+    aircraftRenderer.update();
     // Sun shadow frustum follows the camera target for crisp nearby shadows.
     sun.position.copy(cam.target).add(sunOffset);
     sun.target.position.copy(cam.target);

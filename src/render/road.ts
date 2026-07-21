@@ -5,7 +5,10 @@
 
 import * as THREE from 'three/webgpu';
 import { GameMap } from '../sim/map';
-import { RoadBits, RoadTileType, getRoadBits, getRoadTileType, isRoadTile, isBayStop, RvState, RoadVehicleManager } from '../sim/road';
+import {
+  RoadBits, RoadTileType, getRoadBits, getRoadTileType, isRoadTile, isBayStop,
+  RvState, RoadVehicleManager, getTramBits, isLevelCrossing, getCrossingRoadAxis, isCrossingBarred,
+} from '../sim/road';
 import { HEIGHT_STEP } from './terrain';
 import { InstancePool } from './instances';
 
@@ -30,6 +33,15 @@ export class RoadRenderer {
   private depotMat = new THREE.MeshStandardNodeMaterial({ color: 0x775555, roughness: 0.85 });
   private stopGeo = new THREE.BoxGeometry(0.9, 0.1, 0.9);
   private stopMat = new THREE.MeshStandardNodeMaterial({ color: 0x557755, roughness: 0.85 });
+  // G-P2: tram rails (m3 bits), level-crossing road+rail strips + barrier posts.
+  private tramGeo = new THREE.BoxGeometry(0.5, 0.05, 0.07);
+  private tramMat = new THREE.MeshStandardNodeMaterial({ color: 0xb9c2cc, roughness: 0.35, metalness: 0.7 });
+  private xRoadGeo = new THREE.BoxGeometry(1, 0.03, 0.34);
+  private xRailGeo = new THREE.BoxGeometry(1, 0.06, 0.09);
+  private xRailMat = new THREE.MeshStandardNodeMaterial({ color: 0x888888, roughness: 0.4, metalness: 0.6 });
+  private barrierGeo = (() => { const g = new THREE.BoxGeometry(0.09, 0.3, 0.09); g.translate(0, 0.15, 0); return g; })();
+  private barrierOpenMat = new THREE.MeshStandardNodeMaterial({ color: 0xe8e8ec, roughness: 0.6 });
+  private barrierBarredMat = new THREE.MeshStandardNodeMaterial({ color: 0xdd2222, emissive: 0x400000, emissiveIntensity: 0.4, roughness: 0.5 });
 
   constructor(
     private map: GameMap,
@@ -52,6 +64,11 @@ export class RoadRenderer {
     const roadMats: THREE.Matrix4[] = [];
     const depotMats: THREE.Matrix4[] = [];
     const stopMats: THREE.Matrix4[] = [];
+    const tramMats: THREE.Matrix4[] = [];
+    const xRoadMats: THREE.Matrix4[] = [];
+    const xRailMats: THREE.Matrix4[] = [];
+    const barrierOpen: THREE.Matrix4[] = [];
+    const barrierBarred: THREE.Matrix4[] = [];
 
     for (let t = 0; t < map.size; t++) {
       const x = map.tileX(t);
@@ -71,12 +88,42 @@ export class RoadRenderer {
             this.dummy.updateMatrix();
             roadMats.push(this.dummy.matrix.clone());
           }
+          // Tram rails (m3 bits) ride the same half-piece slots, raised slightly.
+          const tbits = getTramBits(map, t);
+          for (const p of PIECE_DIRS) {
+            if (!(tbits & p.bit)) continue;
+            const horizontal = p.dx !== 0;
+            this.dummy.position.set(x + 0.5 + p.dx, h + 0.05, y + 0.5 + p.dz);
+            this.dummy.rotation.set(0, horizontal ? 0 : Math.PI / 2, 0);
+            this.dummy.scale.setScalar(1);
+            this.dummy.updateMatrix();
+            tramMats.push(this.dummy.matrix.clone());
+          }
         } else if (rtt === RoadTileType.Depot) {
           this.dummy.position.set(x + 0.5, h + 0.14, y + 0.5);
           this.dummy.rotation.set(0, 0, 0);
           this.dummy.scale.setScalar(1);
           this.dummy.updateMatrix();
           depotMats.push(this.dummy.matrix.clone());
+        } else if (isLevelCrossing(map, t)) {
+          // Road strip along the road axis + rail strip across it + 2 barriers.
+          const axis = getCrossingRoadAxis(map, t); // 0 = road along world X
+          const roadRot = axis === 0 ? 0 : Math.PI / 2;
+          this.dummy.position.set(x + 0.5, h + 0.015, y + 0.5);
+          this.dummy.rotation.set(0, roadRot, 0); this.dummy.scale.setScalar(1); this.dummy.updateMatrix();
+          xRoadMats.push(this.dummy.matrix.clone());
+          this.dummy.rotation.set(0, roadRot + Math.PI / 2, 0); this.dummy.updateMatrix();
+          xRailMats.push(this.dummy.matrix.clone());
+          const barred = isCrossingBarred(map, t);
+          const arr = barred ? barrierBarred : barrierOpen;
+          // Posts at the two road-entry edges (perpendicular to the rail).
+          for (const s of [-0.42, 0.42]) {
+            const bx = axis === 0 ? x + 0.5 + s : x + 0.5;
+            const bz = axis === 0 ? y + 0.5 : y + 0.5 + s;
+            this.dummy.position.set(bx, h, bz);
+            this.dummy.rotation.set(0, 0, 0); this.dummy.updateMatrix();
+            arr.push(this.dummy.matrix.clone());
+          }
         }
       } else if (isBayStop(map, t)) {
         this.dummy.position.set(x + 0.5, h + 0.05, y + 0.5);
@@ -101,6 +148,11 @@ export class RoadRenderer {
     make(roadMats, this.roadGeo, this.roadMat);
     make(depotMats, this.depotGeo, this.depotMat);
     make(stopMats, this.stopGeo, this.stopMat);
+    make(tramMats, this.tramGeo, this.tramMat);
+    make(xRoadMats, this.xRoadGeo, this.roadMat);
+    make(xRailMats, this.xRailGeo, this.xRailMat);
+    make(barrierOpen, this.barrierGeo, this.barrierOpenMat);
+    make(barrierBarred, this.barrierGeo, this.barrierBarredMat);
   }
 
   /** Per-frame RV positions along their tile paths. */

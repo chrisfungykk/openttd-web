@@ -12,6 +12,7 @@
 
 import * as THREE from 'three/webgpu';
 import { GameMap, TileType } from '../sim/map';
+import { isCanal, isLock } from '../sim/water';
 
 export const HEIGHT_STEP = 0.5;
 export const CHUNK_SIZE = 64;
@@ -20,6 +21,8 @@ export const CHUNK_SIZE = 64;
 function tileColor(map: GameMap, t: number, minH: number): [number, number, number] {
   const type = map.getTileType(t);
   if (type === TileType.Water) {
+    // Canals + locks are man-made channels — a distinct teal-green from open sea.
+    if (isCanal(map, t) || isLock(map, t)) return [0.16, 0.36, 0.36];
     return [0.13, 0.3, 0.42];
   }
   if (type === TileType.Void) {

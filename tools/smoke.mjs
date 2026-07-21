@@ -85,11 +85,10 @@ async function main() {
   });
   await sleep(9000); // worldgen + several render frames on SwiftShader
 
-  // Toggle post-processing (bloom) via the O hotkey and let the chain compile.
-  send('Runtime.evaluate', {
-    expression: `window.dispatchEvent(new KeyboardEvent('keydown',{key:'o'}))`,
-  });
-  await sleep(5000); // bloom node graph compiles + renders under WebGL2
+  // G-P2: plant every new entity class (dock/ship/airport/aircraft/tram/
+  // crossing/canal/lock) and zoom to the cluster.
+  send('Runtime.evaluate', { expression: `window.coverageDemo && window.coverageDemo()` });
+  await sleep(6000); // rebuild + several render frames on SwiftShader
 
   // Probe the live sim + canvas.
   const probeId = ++id;
@@ -101,6 +100,8 @@ async function main() {
         canvas: !!c, w: c?.width||0, h: c?.height||0,
         tick: sim?.state?.tick ?? null,
         towns: sim?.state?.townManager?.towns?.size ?? null,
+        ships: sim?.state?.waterAir?.ships?.size ?? null,
+        aircraft: sim?.state?.waterAir?.aircraft?.size ?? null,
       });
     })()`, returnByValue: true } }));
   const probe = await new Promise((res) => {
@@ -122,6 +123,17 @@ async function main() {
     ws.on('message', h);
   });
   if (shot) writeFileSync('tools/smoke.png', Buffer.from(shot, 'base64'));
+
+  // Second angle: rotate 90° to reveal the road/tram/crossing + ship.
+  send('Runtime.evaluate', { expression: `window.dispatchEvent(new KeyboardEvent('keydown',{key:'e'}))` });
+  await sleep(3500);
+  const shot2Id = ++id;
+  ws.send(JSON.stringify({ id: shot2Id, method: 'Page.captureScreenshot', params: { format: 'png' } }));
+  const shot2 = await new Promise((res) => {
+    const h = (data) => { const m = JSON.parse(data.toString()); if (m.id === shot2Id) { ws.off('message', h); res(m.result?.data); } };
+    ws.on('message', h);
+  });
+  if (shot2) writeFileSync('tools/smoke2.png', Buffer.from(shot2, 'base64'));
 
   console.log('PROBE:', probe);
   console.log('SCREENSHOT:', shot ? 'tools/smoke.png ('+Math.round(shot.length*0.75/1024)+' KB)' : 'FAILED');
