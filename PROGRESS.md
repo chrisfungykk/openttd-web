@@ -1,6 +1,6 @@
 # Progress
 
-Current phase: **Missing-mechanics run (2026-07-21) — 367 tests, all green. This run shipped 9 phases: P4e road-vehicle breakdowns, P10b town local authority (rating + actions), P13c save RV/ship/aircraft (real bug fix), P6c transfer/feeder orders, P11f autorenew-on-age, P4d train crashes/collisions, P13b save-state completeness, P12c rating live-wiring, P11e timetables + auto-separation. Shipped 12+ phases: timetables (P11e), autoreplace (P11d), GRF save/load (P14i), sprite resolver (P14j), WebGPU verify+fix (P18c), desync detection (P16c), industry processing chains (P9b), breakdown engine + train wiring (P4b/P4c), performance rating + value (P12b), order flags (P6b), subsidies (P9c), conditional orders (P11c). Only non-GPU blockers = real .grf/MIDI assets + deploy (owner). Remaining mechanics backlog: timetables + auto-separation, autoreplace/autorenew, P12c rating live-wiring (needs quarterly economy ledger), breakdowns for RVs/ships/aircraft, transfer/feeder orders, save-state for opt-in subsystems (breakdowns/subsidies/disasters), + breadth (trams, canals/locks, vehicle crashes, town-authority actions, news, level crossings). GPU/asset/deploy items unchanged (three/webgpu migration, 4096² perf, live sprite billboards, MIDI, Pages deploy).**
+Current phase: **Missing-mechanics run (2026-07-21) — 371 tests, all green. This run shipped 10 phases: P17e news system, P4e road-vehicle breakdowns, P10b town local authority (rating + actions), P13c save RV/ship/aircraft (real bug fix), P6c transfer/feeder orders, P11f autorenew-on-age, P4d train crashes/collisions, P13b save-state completeness, P12c rating live-wiring, P11e timetables + auto-separation. Shipped 12+ phases: timetables (P11e), autoreplace (P11d), GRF save/load (P14i), sprite resolver (P14j), WebGPU verify+fix (P18c), desync detection (P16c), industry processing chains (P9b), breakdown engine + train wiring (P4b/P4c), performance rating + value (P12b), order flags (P6b), subsidies (P9c), conditional orders (P11c). Only non-GPU blockers = real .grf/MIDI assets + deploy (owner). Remaining mechanics backlog: timetables + auto-separation, autoreplace/autorenew, P12c rating live-wiring (needs quarterly economy ledger), breakdowns for RVs/ships/aircraft, transfer/feeder orders, save-state for opt-in subsystems (breakdowns/subsidies/disasters), + breadth (trams, canals/locks, vehicle crashes, town-authority actions, news, level crossings). GPU/asset/deploy items unchanged (three/webgpu migration, 4096² perf, live sprite billboards, MIDI, Pages deploy).**
 
 ## Session summary (2026-07-20 full-implementation run)
 
@@ -16,6 +16,26 @@ every phase tagged and CI-verified on GitHub.
 - P18: WebGPU pass, post-processing, PWA, perf tuning at 4096², public deploy (deploy.yml ready; **blocked on repo being private — Pages needs a public repo**, owner decision)
 
 ## Phase log
+
+### P17e — News system (deterministic event log) (2026-07-21)
+
+- `src/sim/news.ts`: `NewsType` enum (order matching news_type.h:29-46), `NewsItem` (type/tick/ref/text),
+  `NewsManager` — bounded (`MAX_NEWS_ITEMS=30`) append + `latest`/`ofType` queries. Observational (out of
+  `sim.hash()`, a deterministic function of already-deterministic events → fixtures byte-identical).
+  Wired into events that already fire deterministically: a train crash (P4d) raises `Accident` via a new
+  `TrainHooks.onCrash`; subsidy offer/award/expire (P9c) raise `Subsidies` via a new `SubsidyManager.onEvent`
+  callback. `GameState.news` holds the log.
+- Tests: 371 passing (4 new: append + bound + query; **a train crash raises an Accident item**; subsidy
+  offer/award events logged with the right ref/text; news deterministic across identical runs).
+
+**Gate checklist**
+- [x] NewsType enum + bounded log + queries
+- [x] Crash → Accident, subsidy offer/award/expire → Subsidies (deterministic)
+- [x] Observational (out of hash) → fixtures byte-identical; deterministic (371 green; det+build green)
+
+**Deferred (documented)**: more sources (industry open/close, vehicle-old advice, new-engine, town
+milestones, acceptance changes), the browser news ticker/UI + localisation from type+ref, news in save,
+news importance/duration + auto-expiry policy.
 
 ### P4e — Road-vehicle breakdowns (opt-in) (2026-07-21)
 

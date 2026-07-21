@@ -225,6 +225,8 @@ export interface TrainHooks {
   visited?: (stationId: number, speed: number) => void;
   onIncome?: (income: number) => void;
   currentTick?: () => number;
+  /** A train crashed (P17e news) — reports the crashed train's id + victims. */
+  onCrash?: (trainId: number, victims: number) => void;
 }
 
 export class TrainManager {
@@ -792,6 +794,7 @@ export class TrainManager {
     unreservePath(this.map, train.path);
     train.reservedTo = 0;
     this.signalsDirty = true;
+    this.hooks.onCrash?.(train.id, train.victims);
   }
 
   /**

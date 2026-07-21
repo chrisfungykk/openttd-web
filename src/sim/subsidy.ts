@@ -49,6 +49,8 @@ export interface Subsidy {
 export class SubsidyManager {
   subsidies: Subsidy[] = [];
   private rng = new Randomizer();
+  /** Optional news hook (P17e): offer created / awarded / expired. */
+  onEvent: ((kind: 'offer' | 'award' | 'expire', s: Subsidy) => void) | null = null;
 
   constructor(gameSeed: number) {
     this.rng.setSeed((gameSeed ^ SUBSIDY_SEED_SALT) >>> 0);
@@ -76,6 +78,7 @@ export class SubsidyManager {
    */
   monthlyLoop(industries: readonly SubsidyIndustry[], distance: (a: number, b: number) => number): void {
     for (const s of this.subsidies) s.remaining--;
+    for (const s of this.subsidies) if (s.remaining <= 0) this.onEvent?.('expire', s);
     this.subsidies = this.subsidies.filter((s) => s.remaining > 0);
 
     // Upstream rolls passenger (1/8) + town-cargo (1/16) + industry-cargo (1/16);
@@ -96,7 +99,9 @@ export class SubsidyManager {
       if (dst.id === src.id || !dst.accepts.includes(cargo)) continue;
       if (distance(src.tile, dst.tile) > SUBSIDY_MAX_DISTANCE) continue;
       if (this.has(cargo, src.id, dst.id)) continue;
-      this.subsidies.push({ cargo, srcIndustry: src.id, dstIndustry: dst.id, awarded: false, remaining: SUBSIDY_OFFER_MONTHS });
+      const s: Subsidy = { cargo, srcIndustry: src.id, dstIndustry: dst.id, awarded: false, remaining: SUBSIDY_OFFER_MONTHS };
+      this.subsidies.push(s);
+      this.onEvent?.('offer', s);
       return;
     }
   }
@@ -119,6 +124,7 @@ export class SubsidyManager {
       if (!s.awarded) {
         s.awarded = true;
         s.remaining = SUBSIDY_AWARD_MONTHS;
+        this.onEvent?.('award', s);
       }
       multiplier = SUBSIDY_MULTIPLIER;
     }

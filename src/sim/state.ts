@@ -22,6 +22,7 @@ import { Economy, IndustryManager } from './industry';
 import { WaterAirManager } from './watervehicles';
 import { LinkGraph, FleetManager } from './linkgraph';
 import { SubsidyManager } from './subsidy';
+import { NewsManager, NewsType } from './news';
 import { CompanyLedger } from './ledger';
 import {
   performanceRating, companyAssetValue, companyValue,
@@ -73,6 +74,9 @@ export class GameState {
    */
   readonly ledger = new CompanyLedger();
 
+  /** News event log (P17e) — observational, wired to crashes/subsidies/etc. */
+  readonly news = new NewsManager();
+
   /**
    * Finances (company_cmd.cpp:617-619): start money = loan = INITIAL_LOAN
    * (100000, economy_type.h:213), max loan 300000 (difficulty def).
@@ -91,6 +95,10 @@ export class GameState {
   /** Turn subsidies on (offers appear monthly; awarded routes pay ×3). */
   enableSubsidies(): void {
     this.subsidyManager = new SubsidyManager(this.seed);
+    // Route subsidy offers/awards/expiries to the news log (P17e).
+    this.subsidyManager.onEvent = (kind, s) => {
+      this.news.add(NewsType.Subsidies, this.tick, s.srcIndustry, `subsidy_${kind}`);
+    };
   }
 
   /**
@@ -217,6 +225,9 @@ export class GameState {
       onIncome: (income) => {
         this.ledger.addMoney(income);
         this.money += income;
+      },
+      onCrash: (trainId, victims) => {
+        this.news.add(NewsType.Accident, this.tick, trainId, `train_crash:${victims}`);
       },
     };
 
