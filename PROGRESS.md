@@ -17,6 +17,29 @@ every phase tagged and CI-verified on GitHub.
 
 ## Phase log
 
+### P11c — Conditional orders (jump on vehicle-state comparator) (2026-07-21)
+
+- `src/sim/train.ts`: `TrainOrder` gains a `'conditional'` type (order_type.h OT_CONDITIONAL) with
+  `condVariable` (load_percentage / reliability / max_speed / unconditionally), `condOp` (eq/ne/lt/le/
+  gt/ge/is_true/is_false) + `condValue` + `skipTo`. `advancePastConditionals` resolves conditionals at
+  the current index — jump to `skipTo` when the comparator holds, else advance one order — with a cycle
+  guard (order_cmd.cpp ProcessOrders). Wired at the three order-advancement sites (setOrders, after a
+  station load, after a depot visit), so a conditional is evaluated the moment the train reaches it and
+  never becomes a travel target. Non-conditional order lists are unaffected (the loop only runs on
+  `type === 'conditional'`), and the flags serialise with the order list.
+- Tests: 320 passing (5 new: unconditional jump, false→advance, load-% jump, all-conditional guard, and
+  **a no-op conditional inserted in a coal loop still delivers + earns**).
+
+**Gate checklist**
+- [x] Comparator eval on load%/reliability/max-speed/unconditional (all operators)
+- [x] Jump-to-skipTo vs advance; cycle guard prevents hangs
+- [x] Evaluated at every order-advancement point; non-conditional routing unchanged
+- [x] 320 tests green; determinism + build green
+
+**Deferred (documented)**: more condition variables (age, remaining-lifetime, requires-service,
+cargo-waiting), jump-taken vs not-taken as distinct upstream semantics, conditional orders on
+RVs/ships/aircraft, order-string command syntax + GUI.
+
 ### P9c — Subsidies (offers, award, ×3 payment) (2026-07-21)
 
 - `src/sim/subsidy.ts`: `SubsidyManager` (opt-in, own RNG stream — doesn't perturb the shared game

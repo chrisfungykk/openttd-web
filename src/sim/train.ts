@@ -59,9 +59,14 @@ export enum TrainState {
   Loading = 4,
 }
 
+/** Conditional-order test variable (order_type.h OrderConditionVariable subset). */
+export type OrderCondVariable = 'load_percentage' | 'reliability' | 'max_speed' | 'unconditionally';
+/** Conditional-order comparator (order_type.h OrderConditionComparator). */
+export type OrderCondOp = 'eq' | 'ne' | 'lt' | 'le' | 'gt' | 'ge' | 'is_true' | 'is_false';
+
 export interface TrainOrder {
-  type: 'goto_depot' | 'goto_station';
-  /** Depot tile, or station id for goto_station. */
+  type: 'goto_depot' | 'goto_station' | 'conditional';
+  /** Depot tile, or station id for goto_station (unused for conditional). */
   tile: number;
   /** Wait at the station until every wagon is full (order_type.h OLFB_FULL_LOAD). */
   fullLoad?: boolean;
@@ -69,6 +74,14 @@ export interface TrainOrder {
   noLoad?: boolean;
   /** Do not drop cargo here (OUFB_NO_UNLOAD). */
   noUnload?: boolean;
+  /** Conditional order: variable to test. */
+  condVariable?: OrderCondVariable;
+  /** Conditional order: comparator. */
+  condOp?: OrderCondOp;
+  /** Conditional order: right-hand value. */
+  condValue?: number;
+  /** Conditional order: order index to jump to when the condition holds. */
+  skipTo?: number;
 }
 
 let nextTrainId = 1;
@@ -292,6 +305,7 @@ export class TrainManager {
     if (!train || train.parts.length === 0 || orders.length === 0) return false;
     train.orders = orders;
     train.currentOrder = 0;
+    this.advancePastConditionals(train);
     if (train.state === TrainState.InDepot) return this.exitDepot(train);
     return true;
   }
@@ -566,6 +580,7 @@ export class TrainManager {
       train.reservedTo = 0;
       train.speed = { curSpeed: 0, subspeed: 0, progress: 0 };
       train.currentOrder = (train.currentOrder + 1) % Math.max(1, train.orders.length);
+      this.advancePastConditionals(train);
       return;
     }
 
@@ -586,6 +601,57 @@ export class TrainManager {
   private static readonly LOAD_CYCLE_TICKS = 40;
 
   /** Loading at a station: unload+pay, then load per cycle; depart when done. */
+  /** Load percentage of a train (total cargo / total loadable capacity × 100). */
+  private loadPercentage(train: Train): number {
+    let capacity = 0;
+    for (const p of train.parts) if (p.spec.cargo) capacity += p.spec.capacity;
+    if (capacity === 0) return 0;
+    const aboard = train.cargo.reduce((s, c) => s + c.amount, 0);
+    return Math.trunc((aboard * 100) / capacity);
+  }
+
+  /** Evaluate a conditional order's comparator (order_cmd.cpp OrderConditionCompare). */
+  private evalCondition(train: Train, order: TrainOrder): boolean {
+    if (order.condVariable === 'unconditionally') return true;
+    let cur: number;
+    switch (order.condVariable) {
+      case 'load_percentage': cur = this.loadPercentage(train); break;
+      case 'reliability': cur = train.breakdown ? Math.trunc((train.breakdown.reliability * 100) / 0xffff) : 100; break;
+      case 'max_speed': cur = train.cache.maxSpeed; break;
+      default: return false;
+    }
+    const v = order.condValue ?? 0;
+    switch (order.condOp) {
+      case 'eq': return cur === v;
+      case 'ne': return cur !== v;
+      case 'lt': return cur < v;
+      case 'le': return cur <= v;
+      case 'gt': return cur > v;
+      case 'ge': return cur >= v;
+      case 'is_true': return cur !== 0;
+      case 'is_false': return cur === 0;
+      default: return false;
+    }
+  }
+
+  /**
+   * Resolve conditional orders at the current index: while the current order is
+   * conditional, jump to `skipTo` when it holds, else advance one order. A guard
+   * bounds cycles of all-conditional orders (order_cmd.cpp ProcessOrders).
+   */
+  private advancePastConditionals(train: Train): void {
+    const n = train.orders.length;
+    let guard = 0;
+    while (train.orders[train.currentOrder]?.type === 'conditional' && guard++ <= n) {
+      const order = train.orders[train.currentOrder]!;
+      if (this.evalCondition(train, order)) {
+        train.currentOrder = (order.skipTo ?? 0) % Math.max(1, n);
+      } else {
+        train.currentOrder = (train.currentOrder + 1) % Math.max(1, n);
+      }
+    }
+  }
+
   /** True if any loadable wagon still has free capacity (for full-load orders). */
   private hasFreeCapacity(train: Train): boolean {
     for (const part of train.parts) {
@@ -659,6 +725,7 @@ export class TrainManager {
 
     // 3) Done: next order, depart
     train.currentOrder = (train.currentOrder + 1) % Math.max(1, train.orders.length);
+    this.advancePastConditionals(train);
     if (!this.repath(train)) {
       // Can't route onward: hold (retry next cycle)
       train.state = TrainState.Loading;
