@@ -50,6 +50,39 @@ every phase tagged and CI-verified on GitHub.
 
 ## Phase log
 
+### T4 — Towns item 4: house cargo-acceptance income gate (2026-07-22)
+
+Third sim-depth backlog phase. Closes the last T1 town deferral: delivering town cargo (passengers/mail/
+goods) to a station now pays **only if that station's catchment accepts it** — the `UpdateStationAcceptance`
+≥8 threshold. Faithful port from the `ref/openttd` @ `14ec60f2` clone. **Opt-in behind vanilla towns →
+determinism fixtures byte-identical** (430 tests, +6).
+
+- `src/sim/state.ts`: `stationAcceptsTownCargo(stationId, cargo)` — sums each catchment house tile's
+  `cargo_acceptance` for the cargo and returns `Σ ≥ 8` (station_cmd.cpp:634 + AddAcceptedCargoOfHouse,
+  town_cmd.cpp:843; per-house accept from `HouseSpec.accept{Passengers,Mail,Goods}`), early-outing at the
+  threshold. Catchment box radius `CA_TRAIN`(4) (bus/truck 3 / dock 5 = documented refinement). The
+  `deliver` hook zeroes income for a town cargo whose destination doesn't accept it — guarded on
+  `vanillaTownsEnabled` so default play is unchanged.
+- Tests `test/sim/town_acceptance.test.ts` (6): the `≥8` boundary (two 4-accept houses vs one; a single
+  8-accept office meets it exactly); houses outside the catchment radius don't count; **vanilla-on delivery
+  to an accepting dest out-earns a non-accepting one**; **flag-off pays a non-accepting delivery, flag-on
+  gates it to 0** (isolating the gate); replay-deterministic with the gate on.
+
+**Gate checklist**
+- [x] Catchment house-acceptance sum ≥ 8 (exact threshold + per-house accept values)
+- [x] Town-cargo delivery income gated on destination acceptance; opt-in (vanilla) → fixtures byte-identical
+- [x] typecheck + lint + build green; **430 tests, zero determinism-snapshot churn**; flag-on replay-deterministic
+
+**Note**: found + documented a pre-existing test-harness gotcha — `buy_vehicle`/`buy_rv` are queued commands
+that read a *global* vehicle-id counter, so an A/B test must build **and run** each sim to completion before
+building the next (interleaving build corrupts the shared counter). Not a sim bug (single-sim replay is
+deterministic); the acceptance tests build+run sequentially.
+
+**Deferred (documented)**: per-station-type catchment radius (CA_TRAIN used for all); industry-input
+acceptance already handled separately (deliverCargo); unaccepted cargo still records the cargodist link +
+ledger delivery (income gated, physical arrival kept — a minor approximation); the `always_accepted`/NewGRF
+house callback acceptance path. Towns subsystem items 1–5 now all shipped.
+
 ### T3 — Towns item 5: construction-driven rating deltas (2026-07-22)
 
 Second sim-depth backlog phase. Closes the T1 item-5 deferral: building/clearing near a town now changes

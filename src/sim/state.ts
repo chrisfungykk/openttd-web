@@ -15,9 +15,10 @@ import { RailBuilder } from './rail';
 import { TunnelBridgeBuilder } from './tunnelbridge';
 import { TrainManager } from './train';
 import { SignalManager } from './signals';
-import { StationManager } from './station';
+import { StationManager, CA_TRAIN } from './station';
 import { RoadBuilder, RoadVehicleManager } from './road';
-import { TownManager } from './town';
+import { TownManager, isHouseTile, getHouseType } from './town';
+import { HOUSE_BY_ID } from './data/houses';
 import { Economy, IndustryManager } from './industry';
 import { WaterAirManager } from './watervehicles';
 import { WaterBuilder } from './water';
@@ -38,6 +39,15 @@ export interface GameStateOptions {
   mapSizeX?: number;
   mapSizeY?: number;
   landscape?: LandscapeType;
+}
+
+/** Town-accepted cargoes gated by house acceptance (pax/mail/goods). */
+function isTownCargo(cargo: string): boolean {
+  return cargo === 'passengers' || cargo === 'mail' || cargo === 'goods';
+}
+/** Per-house accept value for a town cargo (HouseSpec.cargo_acceptance). */
+function houseAccept(spec: { acceptPassengers: number; acceptMail: number; acceptGoods: number }, cargo: string): number {
+  return cargo === 'passengers' ? spec.acceptPassengers : cargo === 'mail' ? spec.acceptMail : cargo === 'goods' ? spec.acceptGoods : 0;
 }
 
 export class GameState {
@@ -101,6 +111,40 @@ export class GameState {
    */
   enableVanillaTowns(growthSpeed = 2): void {
     this.townManager.enableVanillaTowns(this.seed, growthSpeed);
+  }
+
+  /**
+   * T4 item 4: does the destination station's catchment accept this town cargo?
+   * Sums each catchment house tile's `cargo_acceptance` for the cargo and checks
+   * `≥ 8` (UpdateStationAcceptance, station_cmd.cpp:634 + AddAcceptedCargoOfHouse,
+   * town_cmd.cpp:843). Catchment radius simplified to CA_TRAIN (bus/truck 3,
+   * dock 5 are a documented refinement). Early-outs at the threshold.
+   */
+  stationAcceptsTownCargo(stationId: number, cargo: string): boolean {
+    const st = this.stationManager.stations.get(stationId);
+    if (!st) return false;
+    const map = this.map;
+    const seen = new Set<number>();
+    let sum = 0;
+    for (const pt of st.platformTiles) {
+      const px = map.tileX(pt);
+      const py = map.tileY(pt);
+      for (let dy = -CA_TRAIN; dy <= CA_TRAIN; dy++) {
+        for (let dx = -CA_TRAIN; dx <= CA_TRAIN; dx++) {
+          const x = px + dx;
+          const y = py + dy;
+          if (!map.isValidXY(x, y)) continue;
+          const t = map.tileXY(x, y);
+          if (seen.has(t)) continue;
+          seen.add(t);
+          if (!isHouseTile(map, t)) continue;
+          const spec = HOUSE_BY_ID.get(getHouseType(map, t));
+          if (spec) sum += houseAccept(spec, cargo);
+          if (sum >= 8) return true;
+        }
+      }
+    }
+    return sum >= 8;
   }
 
   /**
@@ -224,6 +268,14 @@ export class GameState {
         // Payment inflation applies (economy.cpp:798)
         const payment = Math.floor((spec.initialPayment * this.economy.inflationPayment) / 65536);
         let income = transportedGoodsIncome(amount, dist, transit, spec, payment);
+        // T4 item 4: town cargo (pax/mail/goods) only pays if the destination
+        // station's catchment accepts it (Σ house cargo_acceptance ≥ 8 —
+        // station_cmd.cpp:634, town_cmd.cpp:843). Opt-in behind vanilla towns so
+        // default fixtures stay byte-identical.
+        if (this.townManager.vanillaTownsEnabled && isTownCargo(cargoType) &&
+            !this.stationAcceptsTownCargo(destStation, cargoType)) {
+          income = 0;
+        }
         // Subsidised routes pay a multiplier and get awarded on first delivery (P9c).
         if (this.subsidyManager) {
           income *= this.subsidyManager.onDelivery(
