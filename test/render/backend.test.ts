@@ -3,8 +3,20 @@
  * is browser-tier.
  */
 
-import { describe, expect, it } from 'vitest';
-import { detectCapabilities, pickBackend, resolvePixelRatio } from '../../src/render/backend';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import {
+  detectCapabilities,
+  detectWebGpuAdapter,
+  pickBackend,
+  resolveBackend,
+  resolvePixelRatio,
+} from '../../src/render/backend';
+
+// Stub navigator (with or without a gpu.requestAdapter) via vitest's global stub.
+function withGpu(requestAdapter: (() => Promise<unknown>) | undefined): void {
+  vi.stubGlobal('navigator', requestAdapter === undefined ? {} : { gpu: { requestAdapter } });
+}
+afterEach(() => vi.unstubAllGlobals());
 
 describe('pickBackend', () => {
   it('prefers WebGPU when available, falls back to WebGL2', () => {
@@ -35,5 +47,42 @@ describe('detectCapabilities', () => {
     const caps = detectCapabilities();
     expect(typeof caps.webgpu).toBe('boolean');
     expect(typeof caps.webgl2).toBe('boolean');
+  });
+});
+
+describe('detectWebGpuAdapter (truthful probe)', () => {
+  it('true only when an adapter is actually returned', async () => {
+    withGpu(async () => ({ name: 'fake' }));
+    expect(await detectWebGpuAdapter()).toBe(true);
+  });
+
+  it('false when requestAdapter yields null (headless false-positive)', async () => {
+    withGpu(async () => null);
+    expect(await detectWebGpuAdapter()).toBe(false);
+  });
+
+  it('false when requestAdapter throws', async () => {
+    withGpu(async () => {
+      throw new Error('no gpu');
+    });
+    expect(await detectWebGpuAdapter()).toBe(false);
+  });
+
+  it('false when navigator.gpu is absent', async () => {
+    withGpu(undefined);
+    expect(await detectWebGpuAdapter()).toBe(false);
+  });
+});
+
+describe('resolveBackend', () => {
+  it('selects webgpu only with a real adapter', async () => {
+    withGpu(async () => ({ name: 'fake' }));
+    expect(await resolveBackend('webgpu')).toBe('webgpu');
+  });
+
+  it('falls back to webgl2 when navigator.gpu is a false positive (adapter null)', async () => {
+    // navigator.gpu present but no adapter → must not pick webgpu.
+    withGpu(async () => null);
+    expect(await resolveBackend('webgpu')).toBe('webgl2');
   });
 });

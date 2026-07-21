@@ -1,6 +1,6 @@
 # Progress
 
-Current phase: **P14j (NewGRF sprite-group resolution) shipped. All headlessly-verifiable planned phases + NewGRF deterministic layer complete. Remaining = GPU/asset/browser-gated items (full WebGPU node materials, post-processing, live sprite billboard placement from real .grf, MIDI, on-device 4096² perf) + deploy (deferred until owner flips repo public). Browser QA (2026-07-21): WebGL2 boot + terrain/trees/water/towns/industries render + live UI windows verified on-device via headless Chromium.**
+Current phase: **P18c (WebGPU on-device verification + truthful backend selection) shipped. All headlessly-verifiable work + on-device WebGL2 QA complete (278 tests). Remaining = genuinely hardware/asset/owner-gated: full three/webgpu node-material migration (now degrades correctly via resolveBackend), real-GPU 4096² perf pass, live sprite billboards from real .grf, MIDI soundfonts, deploy (owner flips repo public). Browser QA 2026-07-21: WebGL2 boot + terrain/trees/water/towns/industries render + live UI windows verified; WebGPU adapter confirmed null in headless (false-positive detection fixed).**
 
 ## Session summary (2026-07-20 full-implementation run)
 
@@ -16,6 +16,40 @@ every phase tagged and CI-verified on GitHub.
 - P18: WebGPU pass, post-processing, PWA, perf tuning at 4096², public deploy (deploy.yml ready; **blocked on repo being private — Pages needs a public repo**, owner decision)
 
 ## Phase log
+
+### P18c — WebGPU on-device verification + truthful backend selection (2026-07-21)
+
+- **On-device browser QA** (headless Chromium via gstack `/browse`): the app boots clean on
+  WebGL2 — 256² worldgen 47 ms, 4 towns / 8 industries, terrain + trees + water + town house
+  clusters + industry tiles all render; the HTML/CSS UI windows (Finances: money/loan/max-loan/
+  date + borrow/repay; Industries: live production table) open with real sim data. No JS errors
+  (only benign ReadPixels perf warnings from GPU picking). Screenshots captured. "2 fps" is the
+  SwiftShader software rasterizer (documented; real-GPU fps is user-hardware-gated).
+- **WebGPU verification finding**: headless Chromium exposes `navigator.gpu` (API present) yet
+  `navigator.gpu.requestAdapter()` returns **null** — no usable adapter. So the P18b
+  `detectCapabilities().webgpu` (presence-only) is a **false positive**: selecting the WebGPU
+  backend off it would misroute the future `three/webgpu` migration to a non-functional adapter.
+  Harmless today (the live renderer is always WebGL2) but a latent trap.
+- **Fix** (`src/render/backend.ts`): `detectWebGpuAdapter()` async-probes an actual adapter
+  (false when `navigator.gpu` absent, adapter null, or the request throws); `resolveBackend()`
+  is a truthful async selector that only picks WebGPU when a real adapter exists, else WebGL2.
+  `detectCapabilities` doc updated to flag `webgpu` as API-presence-only.
+- Tests: 278 passing (6 new: adapter probe true / null-false-positive / throws / no-navigator;
+  resolveBackend picks WebGPU only with a real adapter, and falls back to WebGL2 on the
+  false-positive). Typecheck / lint / build / determinism green.
+
+**Gate checklist**
+- [x] On-device WebGL2 render + UI verified via headless browser (screenshots)
+- [x] WebGPU API-present-but-no-adapter false positive identified on-device
+- [x] Truthful adapter probe + async backend resolver added + unit-tested
+- [x] 278 tests green; determinism + build green
+- [ ] Full `three/webgpu` node-material migration — deferred (large; unblocked by `resolveBackend`)
+
+**Deferred (documented)**: full WebGPU path (`three/webgpu` + TSL node materials rewrite of
+terrain/vehicle/etc. — now gated behind `resolveBackend` so it degrades correctly), real-GPU
+4096² perf pass + on-device fps (needs user hardware, not SwiftShader), post-processing
+(bloom/FXAA — low value for the retro-pixel look), live sprite billboard placement from real
+.grf assets, MIDI music (soundfont assets), deploy (owner flips repo public).
 
 ### P14j — NewGRF sprite-group resolution (Action 3 → VarAction2 → real group) (2026-07-21)
 
