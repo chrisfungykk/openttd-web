@@ -1,6 +1,6 @@
 # Progress
 
-Current phase: **Missing-mechanics run (2026-07-21) — 346 tests, all green. Latest: P4d train crashes/collisions (opt-in) + P13b save-state for opt-in subsystems + P12c rating live-wiring + P11e timetables. Shipped 12+ phases: timetables (P11e), autoreplace (P11d), GRF save/load (P14i), sprite resolver (P14j), WebGPU verify+fix (P18c), desync detection (P16c), industry processing chains (P9b), breakdown engine + train wiring (P4b/P4c), performance rating + value (P12b), order flags (P6b), subsidies (P9c), conditional orders (P11c). Only non-GPU blockers = real .grf/MIDI assets + deploy (owner). Remaining mechanics backlog: timetables + auto-separation, autoreplace/autorenew, P12c rating live-wiring (needs quarterly economy ledger), breakdowns for RVs/ships/aircraft, transfer/feeder orders, save-state for opt-in subsystems (breakdowns/subsidies/disasters), + breadth (trams, canals/locks, vehicle crashes, town-authority actions, news, level crossings). GPU/asset/deploy items unchanged (three/webgpu migration, 4096² perf, live sprite billboards, MIDI, Pages deploy).**
+Current phase: **Missing-mechanics run (2026-07-21) — 350 tests, all green. Latest: P11f autorenew-on-age (opt-in) + P4d train crashes/collisions + P13b save-state completeness + P12c rating live-wiring + P11e timetables. Shipped 12+ phases: timetables (P11e), autoreplace (P11d), GRF save/load (P14i), sprite resolver (P14j), WebGPU verify+fix (P18c), desync detection (P16c), industry processing chains (P9b), breakdown engine + train wiring (P4b/P4c), performance rating + value (P12b), order flags (P6b), subsidies (P9c), conditional orders (P11c). Only non-GPU blockers = real .grf/MIDI assets + deploy (owner). Remaining mechanics backlog: timetables + auto-separation, autoreplace/autorenew, P12c rating live-wiring (needs quarterly economy ledger), breakdowns for RVs/ships/aircraft, transfer/feeder orders, save-state for opt-in subsystems (breakdowns/subsidies/disasters), + breadth (trams, canals/locks, vehicle crashes, town-authority actions, news, level crossings). GPU/asset/deploy items unchanged (three/webgpu migration, 4096² perf, live sprite billboards, MIDI, Pages deploy).**
 
 ## Session summary (2026-07-20 full-implementation run)
 
@@ -16,6 +16,28 @@ every phase tagged and CI-verified on GitHub.
 - P18: WebGPU pass, post-processing, PWA, perf tuning at 4096², public deploy (deploy.yml ready; **blocked on repo being private — Pages needs a public repo**, owner decision)
 
 ## Phase log
+
+### P11f — Autorenew on age (opt-in) (2026-07-21)
+
+- `src/sim/train.ts`: `TrainManager.enableAutorenew(months)` (default **off**) + `needsAutorenew(train)`
+  — exact `NeedsAutorenewing` (vehicle.cpp:156-170): `enabled && age − max_age ≥ engine_renew_months×30`
+  (internal months convention: negative = renew before max_age). `max_age = baseLife×366` days
+  (engine.cpp:445); age = `(tick − buildTick)/DAY_TICKS` (vehicle.cpp:1412). `applyAutorenewInDepot`
+  runs on a depot arrival after autoreplace: resets `buildTick` (age→0) and, when breakdowns are on,
+  refreshes reliability (a renewed vehicle is fresh). Autoreplace now also resets `buildTick` on an
+  engine swap. Flags round-trip through save (`trainMeta`). Closes the P11d autorenew-on-age deferral.
+- Tests: 350 passing (4 new: NeedsAutorenewing gates on flag + age; negative-months renews earlier
+  (360-day window); **an ancient train reaching a depot is renewed → age reset + no longer needs
+  renewing**; settings round-trip through save).
+
+**Gate checklist**
+- [x] NeedsAutorenewing (enabled + age vs max_age vs months×30) exact
+- [x] Depot-visit renewal resets age + refreshes reliability
+- [x] Default off → fixtures byte-identical; settings persist (350 green; det + build green)
+
+**Deferred (documented)**: renewal cost = new − depreciated-old (needs the per-vehicle depreciation
+model — nets ~0 here), `engine_renew_money` affordability gate, getting-old/very-old news, autorenew
+for RVs/ships/aircraft, per-vehicle-age reliability decay (breakdowns use global engine months).
 
 ### P4d — Train crashes / collisions (opt-in) (2026-07-21)
 

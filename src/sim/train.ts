@@ -54,6 +54,8 @@ const BREAKDOWN_SEED_SALT = 0x00b4eac0;
 const CRASH_SEED_SALT = 0x0c7a5400;
 /** crash_anim_pos at which wagons start being removed (train_cmd.cpp:3771). */
 const CRASH_ANIM_MAX = 4440;
+/** Days per year for max_age (engine.cpp:445 uses DAYS_IN_LEAP_YEAR). */
+const DAYS_IN_LEAP_YEAR = 366;
 
 export enum TrainState {
   InDepot = 0,
@@ -197,6 +199,9 @@ export interface TrainManagerState {
   crashesEnabled: boolean;
   crashSeed: number;
   crashRngState: [number, number] | null;
+  /** Autorenew (P11f): enabled flag + engine_renew_months. */
+  autorenewEnabled: boolean;
+  autorenewMonths: number;
 }
 
 export interface TrainHooks {
@@ -257,6 +262,34 @@ export class TrainManager {
   }
 
   /**
+   * Autorenew (P11f): renew an old vehicle to a fresh one of the same engine on a
+   * depot visit (autoreplace_cmd.cpp:302, NeedsAutorenewing vehicle.cpp:156). Opt-in.
+   * `autorenewMonths` is the upstream `engine_renew_months` (internal convention:
+   * negative = renew that many months BEFORE max_age; 0 = at max_age). Default off.
+   */
+  autorenewEnabled = false;
+  autorenewMonths = 0;
+  enableAutorenew(months = 0): void {
+    this.autorenewEnabled = true;
+    this.autorenewMonths = months;
+  }
+
+  /** Vehicle age in days from build tick (vehicle.cpp:1412 daily age++). */
+  private ageDays(train: Train): number {
+    const tick = this.hooks.currentTick?.() ?? 0;
+    return Math.trunc((tick - train.buildTick) / DAY_TICKS);
+  }
+  /** max_age in days = lifelength × 366 (engine.cpp:445). */
+  private maxAgeDays(train: Train): number {
+    return (train.parts[0]?.spec.baseLife ?? 0) * DAYS_IN_LEAP_YEAR;
+  }
+  /** NeedsAutorenewing (vehicle.cpp:156-170): enabled && age past the renew window. */
+  needsAutorenew(train: Train): boolean {
+    if (!this.autorenewEnabled || train.parts.length === 0) return false;
+    return this.ageDays(train) - this.maxAgeDays(train) >= this.autorenewMonths * 30;
+  }
+
+  /**
    * Roll per-vehicle profit at the year boundary (vehicle.cpp:3025-3026):
    * profit_last_year = profit_this_year; profit_this_year = 0.
    */
@@ -280,6 +313,8 @@ export class TrainManager {
       crashesEnabled: this.crashesEnabled,
       crashSeed: this.crashSeed,
       crashRngState: this._crashRng ? [this._crashRng.state[0], this._crashRng.state[1]] : null,
+      autorenewEnabled: this.autorenewEnabled,
+      autorenewMonths: this.autorenewMonths,
     };
   }
   restoreState(st: TrainManagerState): void {
@@ -302,6 +337,8 @@ export class TrainManager {
     } else {
       this._crashRng = null;
     }
+    this.autorenewEnabled = st.autorenewEnabled ?? false;
+    this.autorenewMonths = st.autorenewMonths ?? 0;
   }
 
   /** Timetabled travel/wait ticks for an order (0 when untimetabled). */
@@ -873,8 +910,10 @@ export class TrainManager {
       if (this.breakdownsEnabled && train.breakdown && train.parts[0]) {
         serviceVehicle(train.breakdown, this.engineReliabilityNow(train.parts[0].spec));
       }
-      // Autoreplace old engines with their configured replacements.
+      // Autoreplace old engines with their configured replacements, then autorenew
+      // an old (but un-replaced) consist to a fresh one of the same engine.
       this.applyAutoreplaceInDepot(train);
+      this.applyAutorenewInDepot(train);
       train.state = TrainState.InDepot;
       train.depotTile = dest.tile;
       train.path = [];
@@ -925,8 +964,21 @@ export class TrainManager {
     }
     if (changed) {
       train.recache();
+      train.buildTick = this.hooks.currentTick?.() ?? train.buildTick; // swapped engine is new
       if (cost !== 0) this.hooks.onIncome?.(-cost);
     }
+  }
+
+  /**
+   * Autorenew an old train on a depot visit (autoreplace_cmd.cpp:302): reset its
+   * age to new and refresh reliability. Renewal cost = new − depreciated-old;
+   * with no per-vehicle depreciation model that nets ~0, so no money change here
+   * (documented). Runs after autoreplace, which already resets a swapped engine.
+   */
+  private applyAutorenewInDepot(train: Train): void {
+    if (!this.needsAutorenew(train)) return;
+    train.buildTick = this.hooks.currentTick?.() ?? 0; // age → 0
+    if (this.breakdownsEnabled) this.initBreakdown(train); // fresh reliability
   }
 
   /** Load percentage of a train (total cargo / total loadable capacity × 100). */
