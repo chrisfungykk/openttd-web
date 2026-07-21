@@ -107,6 +107,11 @@ export class Simulation {
           Math.abs(s.map.tileX(a) - s.map.tileX(b)) + Math.abs(s.map.tileY(a) - s.map.tileY(b)),
         );
       }
+      // Company economy ledger: rotate on the 1st of each quarter — months
+      // 0/3/6/9 (P12c; CompaniesGenStatistics, economy.cpp:677). Year-end rolls
+      // per-vehicle profit to profit_last_year (vehicle.cpp:3025).
+      if (s.economy.month % 3 === 0) s.ledger.newQuarter();
+      if (cal.newYear) s.trainManager.rollProfitYear();
     }
 
     s.trainManager.tick();

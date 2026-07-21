@@ -22,7 +22,14 @@ import { Economy, IndustryManager } from './industry';
 import { WaterAirManager } from './watervehicles';
 import { LinkGraph, FleetManager } from './linkgraph';
 import { SubsidyManager } from './subsidy';
+import { CompanyLedger } from './ledger';
+import {
+  performanceRating, companyAssetValue, companyValue,
+  type ScoreStats, type RatingResult,
+} from './rating';
 import { CARGO_SPECS, CARGO_AGING_TICKS, transportedGoodsIncome } from './data/cargo';
+import { engineBuyCost } from './data/rail_engines';
+import { DAY_TICKS } from './tick';
 import type { LandscapeType } from './tgp';
 
 export interface GameStateOptions {
@@ -59,6 +66,12 @@ export class GameState {
   readonly waterAir: WaterAirManager;
   readonly linkGraph: LinkGraph;
   readonly fleet = new FleetManager();
+
+  /**
+   * Company economy ledger (P12c): quarterly income/expense/delivery history that
+   * feeds performanceRating + companyValue. Observational (not in sim.hash()).
+   */
+  readonly ledger = new CompanyLedger();
 
   /**
    * Finances (company_cmd.cpp:617-619): start money = loan = INITIAL_LOAN
@@ -148,6 +161,8 @@ export class GameState {
         // Feed any accepting industry in the destination catchment (processing
         // industries convert the input into output goods).
         this.industryManager.deliverCargo(destStation, cargoType, amount);
+        // Quarterly ledger: record the delivered cargo units (economy.cpp:1112).
+        this.ledger.addDelivered(cargoType, amount);
         const dist = sm.distance(src, dst);
         const transit = Math.trunc((tick - loadTick) / CARGO_AGING_TICKS);
         // Payment inflation applies (economy.cpp:798)
@@ -172,6 +187,7 @@ export class GameState {
         }
       },
       onIncome: (income) => {
+        this.ledger.addMoney(income);
         this.money += income;
       },
     };
@@ -183,6 +199,7 @@ export class GameState {
       takeCargo: tm.hooks.takeCargo!,
       deliver: tm.hooks.deliver!,
       onIncome: (income) => {
+        this.ledger.addMoney(income);
         this.money += income;
       },
     };
@@ -195,8 +212,68 @@ export class GameState {
       takeCargo: tm.hooks.takeCargo!,
       deliver: tm.hooks.deliver!,
       onIncome: (income) => {
+        this.ledger.addMoney(income);
         this.money += income;
       },
     };
+  }
+
+  /**
+   * Assemble the live score inputs (UpdateCompanyRatingAndValue, economy.cpp:202-285).
+   * Vehicle-based components (count, min-profit) currently cover trains — RV/ship/
+   * aircraft per-vehicle profit is a documented deferral. Station count approximates
+   * "facilities serviced in the last 20 days" (economy.cpp:243) with the live count.
+   */
+  gatherScoreStats(): ScoreStats {
+    const { min, max } = this.ledger.incomeMinMax();
+    let vehicles = 0;
+    let minProfit = 0;
+    let minFirst = true;
+    // VEHICLE_PROFIT_MIN_AGE = 730 days (economy.cpp:219).
+    const twoYears = DAY_TICKS * 365 * 2;
+    for (const t of this.trainManager.trains.values()) {
+      if (t.parts.length === 0) continue;
+      if (t.profitLastYear > 0) vehicles++; // count only profitable vehicles (:218)
+      if (this.tick - t.buildTick > twoYears) {
+        if (minFirst || minProfit > t.profitLastYear) {
+          minProfit = t.profitLastYear;
+          minFirst = false;
+        }
+      }
+    }
+    return {
+      vehicles,
+      stations: this.stationManager.stations.size,
+      minProfit: minProfit > 0 ? minProfit : 0, // don't show negative (:233)
+      minIncome: min,
+      maxIncome: max,
+      delivered: this.ledger.deliveredSum(),
+      cargoTypes: this.ledger.cargoVariety(),
+      money: this.money,
+      loan: this.loan,
+    };
+  }
+
+  /** Company performance rating 0..1000 (economy.cpp:202-305). */
+  performanceRating(): RatingResult {
+    return performanceRating(this.gatherScoreStats());
+  }
+
+  /**
+   * Company value (CalculateCompanyValue, economy.cpp:115-159). Station value
+   * price = base 100, PCAT_NONE → no difficulty modifier (pricebase.h:11).
+   * Per-vehicle value uses the current consist build cost (depreciation deferred).
+   */
+  companyValue(): number {
+    const stationValuePrice = Math.max(1, Math.floor((100 * this.prices.inflationPrices) / (1 << 19)));
+    const vehicleValues: number[] = [];
+    for (const t of this.trainManager.trains.values()) {
+      if (t.parts.length === 0) continue;
+      let v = 0;
+      for (const p of t.parts) v += engineBuyCost(p.spec, (base) => this.prices.computeBase(base));
+      vehicleValues.push(v);
+    }
+    const assets = companyAssetValue(this.stationManager.stations.size, stationValuePrice, vehicleValues);
+    return companyValue(assets, this.money, this.loan);
   }
 }

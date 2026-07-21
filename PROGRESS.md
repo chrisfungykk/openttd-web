@@ -1,6 +1,6 @@
 # Progress
 
-Current phase: **Missing-mechanics run (2026-07-21) — 328 tests, all green. Latest: P11e timetables + auto-separation (opt-in). Shipped 12+ phases: timetables (P11e), autoreplace (P11d), GRF save/load (P14i), sprite resolver (P14j), WebGPU verify+fix (P18c), desync detection (P16c), industry processing chains (P9b), breakdown engine + train wiring (P4b/P4c), performance rating + value (P12b), order flags (P6b), subsidies (P9c), conditional orders (P11c). Only non-GPU blockers = real .grf/MIDI assets + deploy (owner). Remaining mechanics backlog: timetables + auto-separation, autoreplace/autorenew, P12c rating live-wiring (needs quarterly economy ledger), breakdowns for RVs/ships/aircraft, transfer/feeder orders, save-state for opt-in subsystems (breakdowns/subsidies/disasters), + breadth (trams, canals/locks, vehicle crashes, town-authority actions, news, level crossings). GPU/asset/deploy items unchanged (three/webgpu migration, 4096² perf, live sprite billboards, MIDI, Pages deploy).**
+Current phase: **Missing-mechanics run (2026-07-21) — 336 tests, all green. Latest: P12c rating live-wiring (quarterly ledger) + P11e timetables + auto-separation (opt-in). Shipped 12+ phases: timetables (P11e), autoreplace (P11d), GRF save/load (P14i), sprite resolver (P14j), WebGPU verify+fix (P18c), desync detection (P16c), industry processing chains (P9b), breakdown engine + train wiring (P4b/P4c), performance rating + value (P12b), order flags (P6b), subsidies (P9c), conditional orders (P11c). Only non-GPU blockers = real .grf/MIDI assets + deploy (owner). Remaining mechanics backlog: timetables + auto-separation, autoreplace/autorenew, P12c rating live-wiring (needs quarterly economy ledger), breakdowns for RVs/ships/aircraft, transfer/feeder orders, save-state for opt-in subsystems (breakdowns/subsidies/disasters), + breadth (trams, canals/locks, vehicle crashes, town-authority actions, news, level crossings). GPU/asset/deploy items unchanged (three/webgpu migration, 4096² perf, live sprite billboards, MIDI, Pages deploy).**
 
 ## Session summary (2026-07-20 full-implementation run)
 
@@ -16,6 +16,38 @@ every phase tagged and CI-verified on GitHub.
 - P18: WebGPU pass, post-processing, PWA, perf tuning at 4096², public deploy (deploy.yml ready; **blocked on repo being private — Pages needs a public repo**, owner decision)
 
 ## Phase log
+
+### P12c — Rating live-wiring (quarterly economy ledger) (2026-07-21)
+
+- `src/sim/ledger.ts`: `CompanyLedger` — the quarterly income/expense/delivery history that feeds the
+  P12b rating/value formulas. `cur`/`old[24]` `EconomyEntry` ring + `numValid` (company_base.h:24-30,
+  117-119; MAX_HISTORY_QUARTERS=24). `addMoney` routes revenue(+)→income / cost(−)→expenses
+  (economy.cpp:296,303); `addDelivered` banks cargo units (economy.cpp:1112); `newQuarter` rotates
+  (unshift cur→old[0], reset, cap numValid — economy.cpp:677-685). Score reads exact: `incomeMinMax`
+  = min/max net over ≤12 quarters (economy.cpp:250), `deliveredSum` over ≤4 (economy.cpp:261),
+  `cargoVariety` = distinct in old[0] (economy.cpp:272).
+- `src/sim/train.ts`: per-vehicle `profitThisYear`/`profitLastYear` (raw money) + `buildTick`;
+  delivery income accrues to the delivering train; `rollProfitYear` copies this→last + resets
+  (vehicle.cpp:3025). `src/sim/state.ts`: `ledger` field; deliver hook records delivered, all
+  `onIncome` hooks bank into the ledger; `gatherScoreStats` assembles the live `ScoreStats`
+  (vehicles = profitable trains, minProfit over 2yr+ trains, stations = live count, money/loan live),
+  `performanceRating()` + `companyValue()` expose the running numbers. `src/sim/simulation.ts`:
+  quarterly rotation on months 0/3/6/9, `rollProfitYear` at year end. The ledger is **observational**
+  (not in sim.hash()) → determinism + pinned snapshot byte-identical; replay verified directly.
+- Tests: 336 passing (8 new: money routing, quarter rotation + numValid cap, min/max over 12 quarters,
+  delivered-sum over 4 + cargo variety, empty-ledger zeros; **live coal route fills the ledger →
+  bounded rating + companyValue ≥ 1**; **profit rolls at year end → vehicle score ≥ 1**; ledger
+  replay-deterministic out of the hash). Closes the P12b deferral.
+
+**Gate checklist**
+- [x] Quarterly ledger (income/expenses/delivered) + rotation + numValid cap exact
+- [x] Score reads (12-quarter min/max income, 4-quarter delivered, newest-quarter variety) exact
+- [x] Per-vehicle profit-this/last-year roll + live performanceRating()/companyValue() exposed
+- [x] Observational (out of hash) → determinism + pinned snapshot byte-identical (336 green; det+build green)
+
+**Deferred (documented)**: RV/ship/aircraft per-vehicle profit into the vehicle/min-profit components,
+exact per-vehicle depreciated value (current build cost used for companyValue), station "serviced in
+last 20 days" facility count (live station count used), ledger in save/load (P13b), HQ/league wiring.
 
 ### P11e — Timetables + auto-separation (2026-07-21)
 

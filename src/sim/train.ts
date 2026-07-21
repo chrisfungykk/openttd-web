@@ -128,6 +128,13 @@ export class Train {
   loadingAtStation = 0;
   loadCycle = 0;
 
+  /** Profit this year, raw money (P12c; vehicle_base.h:234, we drop the <<8 fract). */
+  profitThisYear = 0;
+  /** Profit last year, raw money (vehicle_base.h:235). Feeds the rating. */
+  profitLastYear = 0;
+  /** Tick the vehicle was built (economy_age source, vehicle_base.h). */
+  buildTick = 0;
+
   /** Timetable (P11e): ticks elapsed in the current order (base_consist.h:37). */
   currentOrderTime = 0;
   /** Signed ticks late; negative = early (base_consist.h:38). */
@@ -223,6 +230,17 @@ export class TrainManager {
   /** Turn timetables on (spec docs/spec/22-timetables.md). */
   enableTimetables(): void {
     this.timetablesEnabled = true;
+  }
+
+  /**
+   * Roll per-vehicle profit at the year boundary (vehicle.cpp:3025-3026):
+   * profit_last_year = profit_this_year; profit_this_year = 0.
+   */
+  rollProfitYear(): void {
+    for (const train of this.trains.values()) {
+      train.profitLastYear = train.profitThisYear;
+      train.profitThisYear = 0;
+    }
   }
 
   /** Timetabled travel/wait ticks for an order (0 when untimetabled). */
@@ -392,6 +410,7 @@ export class TrainManager {
     } else {
       if (spec.vehType === RailVehType.Wagon) return { ok: false, cost: 0 }; // wagons need a train
       train = new Train(depotTile);
+      train.buildTick = this.hooks.currentTick?.() ?? 0;
       this.trains.set(train.id, train);
     }
     train.addPart(spec);
@@ -851,6 +870,7 @@ export class TrainManager {
         if (c.sourceStation === stationId) continue;
         const income = this.hooks.deliver?.(c.type, c.amount, c.sourceStation, stationId, c.loadTick, tick) ?? 0;
         this.hooks.onIncome?.(income);
+        train.profitThisYear += income; // P12c per-vehicle profit
         train.cargo.splice(i, 1);
         unloaded = true;
         break; // one batch per cycle (load_amount pacing simplified per-batch)
