@@ -17,6 +17,28 @@ every phase tagged and CI-verified on GitHub.
 
 ## Phase log
 
+### P12b — Company performance rating + value (deterministic core) (2026-07-21)
+
+- `src/sim/rating.ts`: exact port of the scoring formulas as pure functions. `SCORE_INFO` — the
+  9-component `{needed, score}` table (economy.cpp:91-102: vehicles 120/100, stations 80/100,
+  min-profit 10000/100, min-income 50000/50, max-income 100000/100, delivered 40000/400, cargo 8/50,
+  money 10M/50, loan 250000/50). `performanceRating(stats)` accumulates each component as
+  `Clamp(value,0,needed)×score/needed` (loan uses `needed−loan`; money counts only when positive),
+  summing to a normalised 0..1000 total (economy.cpp:287-305). `companyAssetValue` (stations×price×25
+  + Σ vehicle×3>>1) + `companyValue` (assets−loan+money, floored at 1) (economy.cpp:115-159).
+- Tests: 306 passing (6 new, hand-computed oracles: zero-stats-no-loan = 50, maxed = 1000, half-inputs
+  = 500 per-component, component clamping + over-loan → 0, asset value, company value floor).
+
+**Gate checklist**
+- [x] Every score component matches the upstream needed/score table
+- [x] Accumulation + loan/money special-cases + 1000 normalisation exact
+- [x] Company asset value + value formula exact (oracle fixtures)
+- [x] 306 tests green; determinism + build green (standalone module — nothing else changed)
+
+**Deferred (P12c)**: live stat gathering — a quarterly economy ledger (income/expenses/delivered per
+quarter, `MAX_HISTORY_QUARTERS`) for the history components + per-vehicle profit-last-year + per-vehicle
+current value, then expose `companyValue`/`performanceRating` on the running game (finances window + AI).
+
 ### P4c — Breakdowns wired into trains (opt-in) (2026-07-21)
 
 - `src/sim/train.ts`: the P4b engine wired into trains. `TrainManager.enableBreakdowns(seed)` turns
