@@ -21,6 +21,7 @@ import { TownManager } from './town';
 import { Economy, IndustryManager } from './industry';
 import { WaterAirManager } from './watervehicles';
 import { LinkGraph, FleetManager } from './linkgraph';
+import { SubsidyManager } from './subsidy';
 import { CARGO_SPECS, CARGO_AGING_TICKS, transportedGoodsIncome } from './data/cargo';
 import type { LandscapeType } from './tgp';
 
@@ -70,6 +71,14 @@ export class GameState {
 
   /** Depot ID allocator (upstream Depot pool). */
   nextDepotId = 1;
+
+  /** Subsidies (P9c). Opt-in — null unless enabled (own RNG, doesn't perturb fixtures). */
+  subsidyManager: SubsidyManager | null = null;
+
+  /** Turn subsidies on (offers appear monthly; awarded routes pay ×3). */
+  enableSubsidies(): void {
+    this.subsidyManager = new SubsidyManager(this.seed);
+  }
 
   /**
    * Raw NewGRF buffers applied to this game, in load order (P14h wiring).
@@ -143,7 +152,16 @@ export class GameState {
         const transit = Math.trunc((tick - loadTick) / CARGO_AGING_TICKS);
         // Payment inflation applies (economy.cpp:798)
         const payment = Math.floor((spec.initialPayment * this.economy.inflationPayment) / 65536);
-        return transportedGoodsIncome(amount, dist, transit, spec, payment);
+        let income = transportedGoodsIncome(amount, dist, transit, spec, payment);
+        // Subsidised routes pay a multiplier and get awarded on first delivery (P9c).
+        if (this.subsidyManager) {
+          income *= this.subsidyManager.onDelivery(
+            cargoType,
+            (indId) => this.industryManager.industryInStationCatchment(indId, sourceStation),
+            (indId) => this.industryManager.industryInStationCatchment(indId, destStation),
+          );
+        }
+        return income;
       },
       visited: (stationId, speed) => {
         const st = sm.stations.get(stationId);

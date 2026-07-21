@@ -212,6 +212,15 @@ export class IndustryManager {
     return tiles;
   }
 
+  /** True if industry `industryId`'s footprint lies in station `stationId`'s catchment. */
+  industryInStationCatchment(industryId: number, stationId: number): boolean {
+    if (!this.stations) return false;
+    const ind = this.industries.get(industryId);
+    const st = this.stations.stations.get(stationId);
+    if (!ind || st === undefined) return false;
+    return this.footprintTiles(ind).some((ft) => this.stations!.catchmentContains(st, ft));
+  }
+
   /**
    * Route delivered cargo into any accepting industry whose footprint lies in the
    * destination station's catchment (upstream: DeliverGoodsToIndustry over

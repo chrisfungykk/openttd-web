@@ -17,6 +17,31 @@ every phase tagged and CI-verified on GitHub.
 
 ## Phase log
 
+### P9c — Subsidies (offers, award, ×3 payment) (2026-07-21)
+
+- `src/sim/subsidy.ts`: `SubsidyManager` (opt-in, own RNG stream — doesn't perturb the shared game
+  RNG / fixtures). Monthly loop expires offers/awards and, at the upstream ~1/8 cadence, offers an
+  industry→industry cargo route (source produces the cargo, destination accepts it, Manhattan distance
+  ≤ `SUBSIDY_MAX_DISTANCE` 70, no duplicate). `onDelivery` awards a matching open offer on first
+  delivery (source + destination industries in the respective station catchments) and returns the
+  payment multiplier (`SUBSIDY_MULTIPLIER` 3 = subsidy_multiplier default 2). Constants exact
+  (subsidy_base.h:54-59, subsidy.cpp:74, economy.cpp:1128). Wired opt-in: `GameState.enableSubsidies()`,
+  the deliver hook multiplies income by the subsidy multiplier, and `Simulation` runs the monthly loop
+  over live industries. `IndustryManager.industryInStationCatchment` added for the award test.
+- Tests: 315 passing (5 new: award on matching delivery + ×3 (wrong cargo/catchment → ×1), offer expiry,
+  deterministic industry-offer generation, max-distance rejection, **in-sim replay-determinism over 2
+  game years with subsidies on**).
+
+**Gate checklist**
+- [x] Offers generated within distance for producing→accepting industry pairs
+- [x] Award on first matching delivery; awarded routes pay ×3 for the award duration
+- [x] Offers expire after 12 months; generation deterministic
+- [x] Opt-in → existing fixtures + determinism untouched (315 green; det + build green)
+
+**Deferred (documented)**: passenger + town-cargo subsidy variants (industry-cargo modelled), exact
+per-type monthly chance split (1/8 pax + 1/16 town + 1/16 industry), subsidy state in save/load (opt-in
+like disasters), news messages on offer/award/expiry, the ≤42%-transported source gate, GUI.
+
 ### P6b — Order load/unload flags (full-load / no-load / no-unload) (2026-07-21)
 
 - `src/sim/train.ts`: `TrainOrder` gains optional `fullLoad` / `noLoad` / `noUnload` flags

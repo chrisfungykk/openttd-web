@@ -95,6 +95,18 @@ export class Simulation {
       s.linkGraph.recalc();
       // Engine reliability ages by game month (P4c).
       s.trainManager.gameMonths = (s.economy.year - 1970) * 12 + s.economy.month;
+      // Subsidy offers/awards tick monthly (P9c).
+      if (s.subsidyManager) {
+        const inds = [...s.industryManager.industries.values()].map((i) => ({
+          id: i.id,
+          tile: i.tile,
+          produces: i.spec.produces.map((p) => p.cargo),
+          accepts: i.spec.accepts,
+        }));
+        s.subsidyManager.monthlyLoop(inds, (a, b) =>
+          Math.abs(s.map.tileX(a) - s.map.tileX(b)) + Math.abs(s.map.tileY(a) - s.map.tileY(b)),
+        );
+      }
     }
 
     s.trainManager.tick();
