@@ -17,6 +17,33 @@ every phase tagged and CI-verified on GitHub.
 
 ## Phase log
 
+### P9b — Industry processing chains (input → output) (2026-07-21)
+
+- `src/sim/industry.ts`: `Industry.acceptCargo(cargoIdx, amount)` — processing industries convert
+  delivered input into their produced-cargo buffer via the upstream default formula
+  `out += in × input_cargo_multiplier / 256` and consume the input (economy.cpp:1155-1166); other
+  accepting industries (power station, bank) sink the cargo without output (`life !== 'processing'`).
+  `IndustryManager.deliverCargo(stationId, cargo, amount)` routes delivered cargo into any accepting
+  industry whose footprint lies in the destination station's catchment (DeliverGoodsToIndustry over
+  `station->industries_near`, economy.cpp:1039). Wired into the `state.ts` deliver hook, so hauling
+  wood to a sawmill / iron to a steel mill / etc. now actually produces goods. `DEFAULT_INPUT_MULTIPLIER
+  = 256` (1:1) + `CARGO_WAITING_MAX = 0xffff`. Closes the P9-deferred processing-chain gap (unblocked
+  now that P11 cargo delivery tracking exists). No new persistent state — conversion lands in the
+  already-hashed/saved `produced` buffer, so determinism + save round-trip are unaffected.
+- Tests: 283 passing (3 new: 1:1 conversion + uint16 cap; blackhole sinks input with no output;
+  **end-to-end wood → sawmill → goods out to the covering station**).
+
+**Gate checklist**
+- [x] Processing industries convert accepted input to output (exact upstream formula)
+- [x] Blackhole industries sink input without producing
+- [x] Delivered cargo reaches accepting industries via the destination catchment
+- [x] Determinism + existing pinned hashes unaffected (283 green; det + build green)
+
+**Deferred (documented)**: exact per-pair `input_cargo_multiplier` matrix from build_industry.h
+(1:1 default for now), processing-industry 5-year no-input abandonment (industry.h:28 — needs
+`last_prod_year` persisted), prod_level→rate scaling by transported %, `last_month_pct_transported`
+feedback in the monthly change, multi-input recipes requiring all inputs.
+
 ### P16c — Multiplayer desync detection (periodic hash exchange) (2026-07-21)
 
 - `src/net/protocol.ts`: `CheckMessage { frame, clientId, hash }` — a peer's deterministic

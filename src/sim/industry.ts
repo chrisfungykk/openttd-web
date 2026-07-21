@@ -24,6 +24,16 @@ export const INDUSTRY_PRODUCE_TICKS = 256;
 export const DAYS_IN_YEAR = 365;
 export const DAYS_IN_MONTH = 30; // upstream varies; economy events use months — approximation documented
 
+/**
+ * Default input→output conversion multiplier (economy.cpp:1155-1166 uses a per-
+ * industry 16×16 `input_cargo_multiplier` matrix; industrytype.h:118). We use a
+ * 1:1 (256/256) conversion for every processing pair as a documented default —
+ * exact per-pair matrix values from build_industry.h are a calibration refinement.
+ */
+export const DEFAULT_INPUT_MULTIPLIER = 256;
+/** Both accepted + produced cargo buffers cap at uint16 (economy.cpp:1068,1156). */
+export const CARGO_WAITING_MAX = 0xffff;
+
 export class Industry {
   readonly id: number;
   readonly spec: IndustrySpec;
@@ -42,6 +52,26 @@ export class Industry {
     this.tile = tile;
     this.rates = spec.produces.map((p) => p.rate);
     this.waiting = spec.produces.map(() => 0);
+  }
+
+  /**
+   * Accept delivered input cargo (economy.cpp:1039-1080 + default conversion
+   * 1155-1166). Processing industries immediately convert the input into their
+   * produced-cargo buffer (`out += in × mult / 256`) and consume it; other
+   * accepting industries (power station, bank) sink the cargo without output.
+   * `cargoIdx` is the index into `spec.accepts`. Returns produced units added.
+   */
+  acceptCargo(cargoIdx: number, amount: number): number {
+    const incoming = Math.min(amount, CARGO_WAITING_MAX);
+    if (this.spec.life !== 'processing') return 0; // sink (e.g. power station burns coal)
+    let produced = 0;
+    for (let p = 0; p < this.waiting.length; p++) {
+      const add = Math.floor((incoming * DEFAULT_INPUT_MULTIPLIER) / 256);
+      const before = this.waiting[p]!;
+      this.waiting[p] = Math.min(before + add, CARGO_WAITING_MAX);
+      produced += this.waiting[p]! - before;
+    }
+    return produced;
   }
 }
 
@@ -165,6 +195,39 @@ export class IndustryManager {
           }
         }
       }
+    }
+  }
+
+  /** Footprint tiles of an industry (valid tiles only). */
+  private footprintTiles(ind: Industry): number[] {
+    const [w, h] = ind.spec.size;
+    const ix = this.map.tileX(ind.tile);
+    const iy = this.map.tileY(ind.tile);
+    const tiles: number[] = [];
+    for (let dy = 0; dy < h; dy++) {
+      for (let dx = 0; dx < w; dx++) {
+        if (this.map.isValidXY(ix + dx, iy + dy)) tiles.push(this.map.tileXY(ix + dx, iy + dy));
+      }
+    }
+    return tiles;
+  }
+
+  /**
+   * Route delivered cargo into any accepting industry whose footprint lies in the
+   * destination station's catchment (upstream: DeliverGoodsToIndustry over
+   * `station->industries_near`, economy.cpp:1039). Feeds processing industries so
+   * they output goods. Deterministic (industries iterated in insertion order).
+   */
+  deliverCargo(stationId: number, cargo: string, amount: number): void {
+    if (!this.stations) return;
+    const st = this.stations.stations.get(stationId);
+    if (!st) return;
+    for (const ind of this.industries.values()) {
+      if (ind.closed) continue;
+      const cargoIdx = ind.spec.accepts.indexOf(cargo);
+      if (cargoIdx < 0) continue;
+      if (!this.footprintTiles(ind).some((ft) => this.stations!.catchmentContains(st, ft))) continue;
+      ind.acceptCargo(cargoIdx, amount);
     }
   }
 

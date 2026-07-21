@@ -136,6 +136,9 @@ export class GameState {
         if (!src || !dst || !spec) return 0;
         // Record the link for cargodist
         this.linkGraph.recordLink(cargoType, sourceStation, destStation, amount);
+        // Feed any accepting industry in the destination catchment (processing
+        // industries convert the input into output goods).
+        this.industryManager.deliverCargo(destStation, cargoType, amount);
         const dist = sm.distance(src, dst);
         const transit = Math.trunc((tick - loadTick) / CARGO_AGING_TICKS);
         // Payment inflation applies (economy.cpp:798)

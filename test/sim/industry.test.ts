@@ -105,6 +105,40 @@ describe('IndustryManager', () => {
     expect(after).toBeGreaterThan(before);
   });
 
+  it('acceptCargo converts input 1:1 into a processing industry output (capped)', () => {
+    const sim = flatSim();
+    const saw = sim.state.industryManager.build('sawmill', 40, 40)!;
+    expect(saw.acceptCargo(0, 50)).toBe(50); // 50 wood → 50 goods (mult 256/256)
+    expect(saw.waiting[0]).toBe(50);
+    saw.acceptCargo(0, 0xffff);
+    expect(saw.waiting[0]).toBe(0xffff); // uint16 cap
+  });
+
+  it('blackhole industry (power station) sinks input without producing', () => {
+    const sim = flatSim();
+    const power = sim.state.industryManager.build('power_station', 30, 30)!;
+    expect(power.acceptCargo(0, 100)).toBe(0);
+    expect(power.waiting.length).toBe(0); // produces nothing
+  });
+
+  it('delivered input flows through a processing industry to output goods', () => {
+    const sim = flatSim();
+    const s = sim.state;
+    const saw = s.industryManager.build('sawmill', 30, 30)!;
+    const res = s.stationManager.build(35, 30, 0, 1, 3, RailType.Rail, true);
+    expect(res.ok).toBe(true);
+    const st = s.stationManager.stations.get(res.stationId!)!;
+    const goodsIdx = saw.spec.produces.findIndex((p) => p.cargo === 'goods');
+
+    // Deliver wood into the destination catchment → sawmill converts to goods.
+    s.industryManager.deliverCargo(res.stationId!, 'wood', 100);
+    expect(saw.waiting[goodsIdx]).toBe(100);
+
+    // The 256-tick produce cycle moves the goods out to the covering station.
+    sim.run(300);
+    expect(st.goods.get('goods')!.waiting).toBeGreaterThan(0);
+  });
+
   it('all specs have valid produce/accept cargo ids', () => {
     const validCargo = new Set(['passengers', 'coal', 'mail', 'oil', 'livestock', 'goods', 'grain', 'wood', 'iron_ore', 'steel', 'valuables']);
     for (const spec of INDUSTRY_SPECS) {
