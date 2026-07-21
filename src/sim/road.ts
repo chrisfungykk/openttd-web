@@ -60,6 +60,30 @@ export enum RoadType {
   Tram = 1,
 }
 
+// --- Level crossings (P9d, road_map.h) -----------------------------------
+// A crossing tile is TileType.Road, RoadTileType.Crossing. m5: [7:6]=type,
+// [5]=barred, [4]=reserved, [0]=road axis (0=X, 1=Y).
+
+export function isLevelCrossing(map: GameMap, t: number): boolean {
+  return isRoadTile(map, t) && getRoadTileType(map, t) === RoadTileType.Crossing;
+}
+export function isCrossingBarred(map: GameMap, t: number): boolean {
+  return isLevelCrossing(map, t) && ((map.m5[t]! >> 5) & 1) === 1;
+}
+export function getCrossingRoadAxis(map: GameMap, t: number): number {
+  return map.m5[t]! & 1;
+}
+export function setCrossingBarred(map: GameMap, t: number, barred: boolean): void {
+  if (!isLevelCrossing(map, t)) return;
+  map.m5[t] = barred ? (map.m5[t]! | (1 << 5)) : (map.m5[t]! & ~(1 << 5));
+}
+/** MakeRoadCrossing (road_map.h:646): m5 = (Crossing<<6) | roadAxis. */
+export function makeRoadCrossing(map: GameMap, t: number, roadAxis: number, owner = 1): void {
+  map.setTileType(t, TileType.Road);
+  map.m1[t] = owner;
+  map.m5[t] = (RoadTileType.Crossing << 6) | (roadAxis & 1);
+}
+
 /** Tram track bits — m3[0:3], independent of road bits in m5[0:3] (road_map.h:112). */
 export function getTramBits(map: GameMap, t: number): RoadBits {
   if (!isRoadTile(map, t) || getRoadTileType(map, t) !== RoadTileType.Normal) return RoadBits.None;
@@ -396,8 +420,9 @@ export class RoadVehicleManager {
     const queue: number[] = [from];
     prev.set(from, -1);
 
+    // Road, depot, or a level crossing (P9d — RVs cross when not barred) + bay stops.
     const passable = (t: number): boolean =>
-      (isRoadTile(map, t) && getRoadTileType(map, t) !== RoadTileType.Crossing) || isBayStop(map, t);
+      isRoadTile(map, t) || isBayStop(map, t);
 
     while (queue.length > 0) {
       const cur = queue.shift()!;
@@ -506,6 +531,14 @@ export class RoadVehicleManager {
   }
 
   private move(rv: RoadVehicle): void {
+    // Level crossing (P9d): hold before entering a barred crossing (roadveh_cmd.cpp:999).
+    const next = rv.path[rv.pathIdx + 1];
+    if (next !== undefined && isCrossingBarred(this.map, next)) {
+      rv.curSpeed = 0;
+      rv.subspeed = 0;
+      return;
+    }
+
     // DoUpdateSpeed-style: accel 256 subspeed units/tick (RV original model
     // roadveh_cmd.cpp:744: accel 256, overtaking 512)
     const spd = rv.subspeed + 256;

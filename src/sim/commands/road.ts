@@ -3,7 +3,7 @@
  */
 
 import { registerCommand } from '../command';
-import { RoadBits, makeBayStop } from '../road';
+import { RoadBits, makeBayStop, makeRoadCrossing } from '../road';
 
 export function registerRoadCommands(): void {
   registerCommand('build_road', (state, cmd) => {
@@ -13,6 +13,13 @@ export function registerRoadCommands(): void {
       true,
     );
     if (res.ok) state.money -= res.cost;
+  });
+
+  registerCommand('build_crossing', (state, cmd) => {
+    const tile = Number(cmd.payload['tile']);
+    const axis = Number(cmd.payload['axis'] ?? 0);
+    makeRoadCrossing(state.map, tile, axis, 1);
+    state.money -= state.roadBuilder.pieceCost();
   });
 
   registerCommand('build_tram', (state, cmd) => {
