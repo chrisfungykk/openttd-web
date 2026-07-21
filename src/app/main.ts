@@ -1,6 +1,8 @@
 /**
- * App entry — P1: generated TGP world rendered as chunked 3D terrain,
- * orbit/iso camera, tile picking. Sim ticks at upstream fixed rate.
+ * App entry — a landing/start screen, then a generated (or loaded) TGP world
+ * rendered as chunked 3D terrain with an orbit/iso camera, tile picking, and the
+ * transit-console UI. Sim ticks at the upstream fixed rate; the toolbar drives
+ * pause / fast-forward. Determinism lives entirely in src/sim.
  */
 
 import * as THREE from 'three';
@@ -16,89 +18,118 @@ import { OrbitIsoCamera } from '../render/camera';
 import { TilePicker } from '../render/picking';
 import { registerServiceWorker } from './pwa';
 import { createRenderer } from '../render/backend';
+import { installTheme } from '../ui/theme';
+import { showLanding, type StartConfig } from '../ui/landing';
 
 registerServiceWorker();
+installTheme();
 
 const container = document.getElementById('app');
 if (!container) throw new Error('missing #app container');
-const status = document.getElementById('boot-status');
+document.getElementById('boot-status')?.remove();
 
-// --- World generation -----------------------------------------------------
-const params = new URLSearchParams(location.search);
-const mapSize = Number(params.get('size') ?? 256);
-const seed = Number(params.get('seed') ?? 0x1234567) >>> 0;
-
-const sim = new Simulation(seed, { mapSizeX: mapSize, mapSizeY: mapSize });
-// Debug/QA access
-(window as unknown as Record<string, unknown>)['sim'] = sim;
-{
-  const t0 = performance.now();
-  sim.generateWorld();
-  console.log(`worldgen ${mapSize}² seed ${seed.toString(16)}: ${(performance.now() - t0).toFixed(0)} ms`);
-}
-const map = sim.state.map;
-
-// --- Renderer -------------------------------------------------------------
-const renderer = createRenderer();
-renderer.setSize(window.innerWidth, window.innerHeight);
-container.appendChild(renderer.domElement);
-
-const scene = new THREE.Scene();
-scene.background = new THREE.Color(0x87a7c4);
-scene.fog = new THREE.Fog(0x87a7c4, mapSize * 1.2, mapSize * 4);
-
-const terrain = new TerrainRenderer(map);
-scene.add(terrain.group);
-
-const treeRenderer = new TreeRenderer(map);
-scene.add(treeRenderer.group);
-// Trees change from growth/spread — refresh instances once per game day
-let lastTreeRefreshDay = 0;
-
-const railRenderer = new RailRenderer(map);
-scene.add(railRenderer.group);
-
-const trainRenderer = new TrainRenderer(map, sim.state.trainManager);
-scene.add(trainRenderer.group);
-
-const roadRenderer = new RoadRenderer(map, sim.state.roadVehicles);
-scene.add(roadRenderer.group);
-
-const houseRenderer = new HouseRenderer(map);
-scene.add(houseRenderer.group);
-// Towns generated post-terrain: found a few + render
-{
-  const founded = sim.state.townManager.generateTowns(Math.max(2, mapSize >> 6));
-  const inds = sim.state.industryManager.generate(Math.max(4, mapSize >> 5));
-  console.log(`towns founded: ${founded}, industries: ${inds}`);
-  houseRenderer.rebuild();
-  roadRenderer.rebuild();
-}
-
-const toolbar = new Toolbar(container, sim);
-
-// Save/load hotkeys: Ctrl+S download save, file drop to load
-import('../sim/save').then(({ saveGame }) => {
-  window.addEventListener('keydown', (e) => {
-    if (e.ctrlKey && e.key === 's') {
-      e.preventDefault();
-      const bytes = saveGame(sim);
-      const blob = new Blob([bytes.buffer as ArrayBuffer], { type: 'application/octet-stream' });
-      const a = document.createElement('a');
-      a.href = URL.createObjectURL(blob);
-      a.download = `openttd-web-${Date.now()}.sav.gz`;
-      a.click();
-      URL.revokeObjectURL(a.href);
-    }
-  });
+// --- Start flow: landing → build/load world → run -------------------------
+showLanding(container, (cfg) => {
+  void boot(cfg);
 });
 
-// Demo line: press 5 to build depots+track and run a train (first flat row found)
-let demoDepots: { d1: number; d2: number } | null = null;
-window.addEventListener('keydown', (e) => {
-  if (e.key !== '5') return;
-  if (!demoDepots) {
-    // find a flat 14-tile row
+async function boot(cfg: StartConfig): Promise<void> {
+  const veil = document.createElement('div');
+  veil.className = 'ottd-veil';
+  veil.innerHTML = '<div class="spin"></div><div class="lbl">generating world…</div>';
+  container!.appendChild(veil);
+  // Yield a frame so the veil paints before the (blocking) worldgen.
+  await new Promise((r) => requestAnimationFrame(r));
+
+  let sim: Simulation;
+  if (cfg.mode === 'load') {
+    const { loadGame } = await import('../sim/save');
+    const bytes = new Uint8Array(await cfg.file.arrayBuffer());
+    sim = loadGame(bytes);
+  } else {
+    sim = new Simulation(cfg.seed, { mapSizeX: cfg.size, mapSizeY: cfg.size, landscape: cfg.landscape });
+    sim.generateWorld();
+    sim.state.townManager.generateTowns(Math.max(2, cfg.size >> 6));
+    sim.state.industryManager.generate(Math.max(4, cfg.size >> 5));
+  }
+  startGame(sim, veil);
+}
+
+function startGame(sim: Simulation, veil: HTMLElement): void {
+  (window as unknown as Record<string, unknown>)['sim'] = sim; // QA/debug access
+  const map = sim.state.map;
+  const mapSize = map.sizeX;
+
+  const renderer = createRenderer();
+  renderer.setSize(window.innerWidth, window.innerHeight);
+  container!.appendChild(renderer.domElement);
+
+  const scene = new THREE.Scene();
+  scene.background = new THREE.Color(0x8fb0cc);
+  scene.fog = new THREE.Fog(0x8fb0cc, mapSize * 1.2, mapSize * 4);
+
+  const terrain = new TerrainRenderer(map);
+  scene.add(terrain.group);
+  const treeRenderer = new TreeRenderer(map);
+  scene.add(treeRenderer.group);
+  let lastTreeRefreshDay = 0;
+  const railRenderer = new RailRenderer(map);
+  scene.add(railRenderer.group);
+  const trainRenderer = new TrainRenderer(map, sim.state.trainManager);
+  scene.add(trainRenderer.group);
+  const roadRenderer = new RoadRenderer(map, sim.state.roadVehicles);
+  scene.add(roadRenderer.group);
+  const houseRenderer = new HouseRenderer(map);
+  scene.add(houseRenderer.group);
+  houseRenderer.rebuild();
+  roadRenderer.rebuild();
+
+  scene.add(new THREE.AmbientLight(0xdfeaff, 0.55));
+  const sun = new THREE.DirectionalLight(0xfff4e0, 1.6);
+  sun.position.set(1, 1.6, 0.7).multiplyScalar(mapSize);
+  scene.add(sun);
+
+  const cam = new OrbitIsoCamera(window.innerWidth / window.innerHeight, renderer.domElement);
+  cam.centerOn(mapSize / 2, mapSize / 2, mapSize * 0.55);
+  cam.target.y = map.tileHeight(map.tileXY(mapSize >> 1, mapSize >> 1)) * 0.5;
+  cam.update();
+
+  const picker = new TilePicker(map);
+  scene.add(picker.highlight);
+  let picked: { x: number; y: number } | null = null;
+  renderer.domElement.addEventListener('mousemove', (e) => {
+    picked = picker.pick(e.clientX, e.clientY, renderer.domElement, cam.camera, terrain.group);
+  });
+
+  const pendingRebuilds: Array<{ x: number; y: number }> = [];
+
+  // ---- save helper (toolbar + Ctrl+S) ----
+  const saveNow = async (): Promise<void> => {
+    const { saveGame } = await import('../sim/save');
+    const bytes = saveGame(sim);
+    const blob = new Blob([bytes.buffer as ArrayBuffer], { type: 'application/octet-stream' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = `openttd-web-${Date.now()}.sav.gz`;
+    a.click();
+    URL.revokeObjectURL(a.href);
+  };
+
+  const toolbar = new Toolbar(container!, sim, {
+    onSave: () => void saveNow(),
+    onMenu: () => location.reload(),
+  });
+
+  // ---- input: hotkeys ----
+  window.addEventListener('keydown', (e) => {
+    if (e.key === ' ') { e.preventDefault(); toolbar.togglePause(); return; }
+    if (e.ctrlKey && e.key === 's') { e.preventDefault(); void saveNow(); return; }
+    if (e.key === '5') { buildDemoLine(); return; }
+  });
+
+  let demoBuilt = false;
+  function buildDemoLine(): void {
+    if (demoBuilt) return;
     outer: for (let y = 2; y < mapSize - 2; y++) {
       for (let x = 2; x < mapSize - 16; x++) {
         let ok = true;
@@ -117,138 +148,102 @@ window.addEventListener('keydown', (e) => {
         }
         sim.commands.submit({ tick: sim.state.tick + 1, type: 'buy_vehicle', payload: { depot: d1, engine: 9 } });
         sim.commands.submit({ tick: sim.state.tick + 2, type: 'start_train', payload: { train: 1, dest: d2 } });
-        demoDepots = { d1, d2 };
+        demoBuilt = true;
         pendingRebuilds.push({ x: x + 6, y });
         break outer;
       }
     }
   }
-});
 
-scene.add(new THREE.AmbientLight(0xdfeaff, 0.55));
-const sun = new THREE.DirectionalLight(0xfff4e0, 1.6);
-sun.position.set(1, 1.6, 0.7).multiplyScalar(mapSize);
-scene.add(sun);
-
-const cam = new OrbitIsoCamera(window.innerWidth / window.innerHeight, renderer.domElement);
-cam.centerOn(mapSize / 2, mapSize / 2, mapSize * 0.55);
-// Aim at terrain surface, not sea level, so close zoom stays above ground
-cam.target.y = map.tileHeight(map.tileXY(mapSize >> 1, mapSize >> 1)) * 0.5;
-cam.update();
-
-const picker = new TilePicker(map);
-scene.add(picker.highlight);
-let picked: { x: number; y: number } | null = null;
-renderer.domElement.addEventListener('mousemove', (e) => {
-  picked = picker.pick(e.clientX, e.clientY, renderer.domElement, cam.camera, terrain.group);
-});
-
-// --- Terraform tools: T raise, G lower, B plant tree, X clear ------------
-// Rebuilds are queued and flushed after sim ticks run (commands execute
-// on tick, not on submit).
-const pendingRebuilds: Array<{ x: number; y: number }> = [];
-import('../sim/map').then(({ Slope }) => {
-  window.addEventListener('keydown', (e) => {
-    if (!picked) return;
-    const tile = map.tileXY(picked.x, picked.y);
-    const k = e.key.toLowerCase();
-    if (k === 't' || k === 'g') {
-      sim.commands.submit({
-        tick: sim.state.tick,
-        type: 'terraform',
-        payload: { tile, slope: Slope.N | Slope.W | Slope.E | Slope.S, up: k === 't' ? 1 : 0 },
-      });
-    } else if (k === 'b') {
-      sim.commands.submit({ tick: sim.state.tick, type: 'plant_tree', payload: { tile } });
-    } else if (k === 'x') {
-      sim.commands.submit({ tick: sim.state.tick, type: 'clear_land', payload: { tile } });
-    } else if (k === '1') {
-      sim.commands.submit({ tick: sim.state.tick, type: 'build_rail', payload: { tile, railtype: 0, track: 0 } });
-    } else if (k === '2') {
-      sim.commands.submit({ tick: sim.state.tick, type: 'build_rail', payload: { tile, railtype: 0, track: 1 } });
-    } else if (k === '3') {
-      sim.commands.submit({ tick: sim.state.tick, type: 'build_rail_depot', payload: { tile, railtype: 0, dir: 2 } });
-    } else if (k === '4') {
-      sim.commands.submit({ tick: sim.state.tick, type: 'remove_rail', payload: { tile, track: 0 } });
-    } else {
-      return;
-    }
-    pendingRebuilds.push({ ...picked });
+  // Terraform / build tools: T raise, G lower, B tree, X clear, 1-4 rail.
+  void import('../sim/map').then(({ Slope }) => {
+    window.addEventListener('keydown', (e) => {
+      if (!picked) return;
+      const tile = map.tileXY(picked.x, picked.y);
+      const k = e.key.toLowerCase();
+      if (k === 't' || k === 'g') {
+        sim.commands.submit({ tick: sim.state.tick, type: 'terraform', payload: { tile, slope: Slope.N | Slope.W | Slope.E | Slope.S, up: k === 't' ? 1 : 0 } });
+      } else if (k === 'b') {
+        sim.commands.submit({ tick: sim.state.tick, type: 'plant_tree', payload: { tile } });
+      } else if (k === 'x') {
+        sim.commands.submit({ tick: sim.state.tick, type: 'clear_land', payload: { tile } });
+      } else if (k === '1') {
+        sim.commands.submit({ tick: sim.state.tick, type: 'build_rail', payload: { tile, railtype: 0, track: 0 } });
+      } else if (k === '2') {
+        sim.commands.submit({ tick: sim.state.tick, type: 'build_rail', payload: { tile, railtype: 0, track: 1 } });
+      } else if (k === '3') {
+        sim.commands.submit({ tick: sim.state.tick, type: 'build_rail_depot', payload: { tile, railtype: 0, dir: 2 } });
+      } else if (k === '4') {
+        sim.commands.submit({ tick: sim.state.tick, type: 'remove_rail', payload: { tile, track: 0 } });
+      } else {
+        return;
+      }
+      pendingRebuilds.push({ x: picked.x, y: picked.y });
+    });
   });
-});
 
-window.addEventListener('resize', () => {
-  cam.setAspect(window.innerWidth / window.innerHeight);
-  renderer.setSize(window.innerWidth, window.innerHeight);
-});
+  window.addEventListener('resize', () => {
+    cam.setAspect(window.innerWidth / window.innerHeight);
+    renderer.setSize(window.innerWidth, window.innerHeight);
+  });
 
-// --- Sim + render loop ----------------------------------------------------
-let accumulator = 0;
-let last = performance.now();
-let frames = 0;
-let fpsTime = 0;
-let fps = 0;
+  // ---- sim + render loop ----
+  let accumulator = 0;
+  let last = performance.now();
+  let frames = 0;
+  let fpsTime = 0;
+  let fps = 0;
+  let started = false;
 
-function frame(now: number): void {
-  const dt = now - last;
-  accumulator += dt;
-  last = now;
+  function loop(now: number): void {
+    const dt = now - last;
+    last = now;
+    frames++;
+    fpsTime += dt;
+    if (fpsTime >= 500) { fps = Math.round((frames * 1000) / fpsTime); frames = 0; fpsTime = 0; }
 
-  frames++;
-  fpsTime += dt;
-  if (fpsTime >= 1000) {
-    fps = Math.round((frames * 1000) / fpsTime);
-    frames = 0;
-    fpsTime = 0;
-  }
+    if (!toolbar.controls.paused) {
+      accumulator += dt * toolbar.controls.speed;
+      let guard = 0;
+      while (accumulator >= MILLISECONDS_PER_TICK && guard++ < 512) {
+        sim.tick();
+        accumulator -= MILLISECONDS_PER_TICK;
+      }
+    } else {
+      accumulator = 0;
+    }
 
-  while (accumulator >= MILLISECONDS_PER_TICK) {
-    sim.tick();
-    accumulator -= MILLISECONDS_PER_TICK;
-  }
-
-  // Flush terrain rebuilds for tiles changed by executed commands
-  if (pendingRebuilds.length > 0) {
-    while (pendingRebuilds.length > 0) {
-      const p = pendingRebuilds.pop()!;
-      for (let dy = -1; dy <= 1; dy++) {
-        for (let dx = -1; dx <= 1; dx++) {
+    if (pendingRebuilds.length > 0) {
+      while (pendingRebuilds.length > 0) {
+        const p = pendingRebuilds.pop()!;
+        for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
           const cx = p.x + dx * 8;
           const cy = p.y + dy * 8;
           if (map.isValidXY(cx, cy)) terrain.rebuildChunkAt(cx, cy);
         }
       }
+      treeRenderer.rebuild();
+      railRenderer.rebuild();
+      roadRenderer.rebuild();
     }
-    treeRenderer.rebuild();
-    railRenderer.rebuild();
-    roadRenderer.rebuild();
+
+    const curDay = Math.floor(sim.state.tick / DAY_TICKS);
+    if (curDay !== lastTreeRefreshDay) {
+      lastTreeRefreshDay = curDay;
+      treeRenderer.rebuild();
+      houseRenderer.rebuild();
+      roadRenderer.rebuild();
+      toolbar.refresh();
+    }
+
+    cam.tick(dt / 1000);
+    trainRenderer.update();
+    roadRenderer.update();
+    renderer.render(scene, cam.camera);
+    toolbar.updateStatus(fps);
+
+    if (!started) { started = true; veil.style.opacity = '0'; setTimeout(() => veil.remove(), 420); }
+    requestAnimationFrame(loop);
   }
-
-  // Periodic tree/town refresh (growth/spread)
-  const curDay = Math.floor(sim.state.tick / DAY_TICKS);
-  if (curDay !== lastTreeRefreshDay) {
-    lastTreeRefreshDay = curDay;
-    treeRenderer.rebuild();
-    houseRenderer.rebuild();
-    roadRenderer.rebuild();
-    toolbar.refresh();
-  }
-
-  cam.tick(dt / 1000);
-  trainRenderer.update();
-  roadRenderer.update();
-  renderer.render(scene, cam.camera);
-
-  if (status) {
-    const day = Math.floor(sim.state.tick / DAY_TICKS);
-    const tileInfo = picked
-      ? ` | tile ${picked.x},${picked.y} h${map.height[map.tileXY(picked.x, picked.y)]}`
-      : '';
-    status.textContent =
-      `openttd-web p2 | ${mapSize}² seed ${seed.toString(16)} | day ${day} | £${sim.state.money} | ` +
-      `${fps} fps | ${cam.isoLocked ? 'iso' : 'orbit'} (I toggles)${tileInfo}`;
-  }
-
-  requestAnimationFrame(frame);
+  requestAnimationFrame(loop);
 }
-requestAnimationFrame(frame);

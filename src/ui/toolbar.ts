@@ -1,6 +1,8 @@
 /**
- * Main toolbar + game windows (finances, trains, stations, towns, minimap).
- * Mirrors upstream main-toolbar ordering for the subsystems present.
+ * Main toolbar + bottom status bar + game windows (U1). Mirrors the OpenTTD
+ * layout — a top main toolbar of grouped controls and a bottom status bar
+ * (date / money / company) — restyled as a modern transit-operations console.
+ * Styling lives in the design-system stylesheet (theme.ts).
  */
 
 import { Simulation } from '../sim/simulation';
@@ -8,141 +10,259 @@ import { TrainState } from '../sim/train';
 import { WindowManager } from './windows';
 import { GameMap, TileType } from '../sim/map';
 
+export interface ToolbarControls {
+  paused: boolean;
+  /** Game speed multiplier (1 / 2 / 4). */
+  speed: number;
+}
+export interface ToolbarHooks {
+  onSave?: () => void;
+  onMenu?: () => void;
+}
+
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const money = (n: number): string => `${n < 0 ? '-' : ''}£${Math.abs(Math.round(n)).toLocaleString('en-GB')}`;
+
 export class Toolbar {
   private wm: WindowManager;
+  readonly controls: ToolbarControls = { paused: false, speed: 1 };
+  private statusEl!: HTMLElement;
+  private playBtn!: HTMLButtonElement;
+  private speedBtn!: HTMLButtonElement;
+  private navButtons = new Map<string, HTMLButtonElement>();
 
   constructor(
     parent: HTMLElement,
     private sim: Simulation,
+    private hooks: ToolbarHooks = {},
   ) {
     this.wm = new WindowManager(parent);
+    this.buildToolbar(parent);
+    this.buildStatusBar(parent);
+  }
 
+  // ---- chrome -----------------------------------------------------------
+
+  private buildToolbar(parent: HTMLElement): void {
     const bar = document.createElement('div');
-    bar.style.cssText = 'position:absolute;top:8px;left:50%;transform:translateX(-50%);display:flex;gap:6px;' +
-      'background:#20262ecc;border:1px solid #47525f;border-radius:8px;padding:6px 10px;z-index:20;' +
-      'font:12px system-ui,sans-serif;pointer-events:auto;backdrop-filter:blur(4px);';
+    bar.className = 'ottd-toolbar';
 
-    const buttons: Array<[string, () => void]> = [
-      ['💰 Finances', () => this.openFinances()],
-      ['🚂 Trains', () => this.openTrains()],
-      ['🏭 Industries', () => this.openIndustries()],
-      ['🏙 Towns', () => this.openTowns()],
-      ['🚉 Stations', () => this.openStations()],
-      ['🗺 Map', () => this.openMinimap()],
-    ];
+    // Group 1: simulation control
+    const g1 = this.group(bar);
+    this.playBtn = this.tbtn(g1, '⏸', 'Pause / Resume  (Space)', () => this.togglePause());
+    this.speedBtn = this.tbtn(g1, '»1×', 'Game speed', () => this.cycleSpeed());
+    this.speedBtn.style.width = '48px';
+    this.speedBtn.style.fontFamily = 'var(--font-mono)';
+    this.speedBtn.style.fontSize = '12px';
 
-    for (const [label, onClick] of buttons) {
-      const btn = document.createElement('button');
-      btn.textContent = label;
-      btn.style.cssText = 'background:#2c3542;border:1px solid #47525f;border-radius:5px;color:#cfd8e3;' +
-        'padding:4px 10px;cursor:pointer;font:inherit;';
-      btn.addEventListener('mouseenter', () => (btn.style.background = '#3a4656'));
-      btn.addEventListener('mouseleave', () => (btn.style.background = '#2c3542'));
-      btn.addEventListener('click', onClick);
-      bar.appendChild(btn);
-    }
+    // Group 2: subsystem windows
+    const g2 = this.group(bar);
+    this.nav(g2, 'finances', '💷', 'Finances', () => this.openFinances());
+    this.nav(g2, 'trains', '🚆', 'Vehicles', () => this.openTrains());
+    this.nav(g2, 'stations', '🚉', 'Stations', () => this.openStations());
+    this.nav(g2, 'industries', '🏭', 'Industries', () => this.openIndustries());
+    this.nav(g2, 'towns', '🏙', 'Towns', () => this.openTowns());
+    this.nav(g2, 'minimap', '🗺', 'Map', () => this.openMinimap());
+
+    // Group 3: session
+    const g3 = this.group(bar);
+    this.tbtn(g3, '⭳', 'Save game  (Ctrl+S)', () => this.hooks.onSave?.());
+    this.tbtn(g3, '☰', 'Main menu', () => this.hooks.onMenu?.());
+
     parent.appendChild(bar);
   }
 
-  /** Called per game day to refresh open windows. */
-  refresh(): void {
-    if (this.wm.isOpen('finances')) this.wm.refresh('finances', (b) => this.renderFinances(b));
-    if (this.wm.isOpen('trains')) this.wm.refresh('trains', (b) => this.renderTrains(b));
-    if (this.wm.isOpen('industries')) this.wm.refresh('industries', (b) => this.renderIndustries(b));
-    if (this.wm.isOpen('towns')) this.wm.refresh('towns', (b) => this.renderTowns(b));
-    if (this.wm.isOpen('stations')) this.wm.refresh('stations', (b) => this.renderStations(b));
+  private group(bar: HTMLElement): HTMLElement {
+    const g = document.createElement('div');
+    g.className = 'ottd-tgroup';
+    bar.appendChild(g);
+    return g;
   }
+  private tbtn(g: HTMLElement, glyph: string, tip: string, onClick: () => void): HTMLButtonElement {
+    const b = document.createElement('button');
+    b.className = 'ottd-tbtn';
+    b.textContent = glyph;
+    b.dataset['tip'] = tip;
+    b.addEventListener('click', onClick);
+    g.appendChild(b);
+    return b;
+  }
+  private nav(g: HTMLElement, id: string, glyph: string, tip: string, onClick: () => void): void {
+    const b = this.tbtn(g, glyph, tip, onClick);
+    this.navButtons.set(id, b);
+  }
+  private syncNav(): void {
+    for (const [id, b] of this.navButtons) b.classList.toggle('active', this.wm.isOpen(id));
+  }
+
+  private buildStatusBar(parent: HTMLElement): void {
+    const s = document.createElement('div');
+    s.className = 'ottd-status';
+    s.innerHTML =
+      `<div class="seg left"><span class="date">—</span></div>` +
+      `<div class="seg center"><span class="money pos">£0</span></div>` +
+      `<div class="seg right"><span class="chip"><span class="dot"></span><span class="run">running</span></span>` +
+      `<span class="co">Player Co.</span><span class="fps">0 fps</span></div>`;
+    parent.appendChild(s);
+    this.statusEl = s;
+  }
+
+  togglePause(): void {
+    this.controls.paused = !this.controls.paused;
+    this.playBtn.textContent = this.controls.paused ? '▶' : '⏸';
+    this.playBtn.classList.toggle('active', this.controls.paused);
+  }
+  private cycleSpeed(): void {
+    this.controls.speed = this.controls.speed >= 4 ? 1 : this.controls.speed * 2;
+    this.speedBtn.textContent = `»${this.controls.speed}×`;
+    this.speedBtn.classList.toggle('active', this.controls.speed > 1);
+  }
+
+  // ---- per-frame + per-day refresh -------------------------------------
+
+  /** Cheap per-frame status update. */
+  updateStatus(fps: number): void {
+    const s = this.sim.state;
+    const e = s.economy;
+    const day = String(e.day + 1).padStart(2, '0');
+    const q = (sel: string): HTMLElement => this.statusEl.querySelector(sel) as HTMLElement;
+    q('.date').textContent = `${day} ${MONTHS[e.month] ?? ''} ${e.year}`;
+    const m = q('.money');
+    m.textContent = money(s.money);
+    m.classList.toggle('pos', s.money >= 0);
+    m.classList.toggle('neg', s.money < 0);
+    q('.fps').textContent = `${fps} fps`;
+    const run = q('.run');
+    run.textContent = this.controls.paused ? 'paused' : this.controls.speed > 1 ? `${this.controls.speed}× fast` : 'running';
+    (q('.chip .dot')).style.background = this.controls.paused ? 'var(--amber)' : 'var(--go)';
+  }
+
+  /** Refresh open windows (called per game day). */
+  refresh(): void {
+    for (const id of ['finances', 'trains', 'industries', 'towns', 'stations']) {
+      if (this.wm.isOpen(id)) this.wm.refresh(id, (b) => this.renderById(id, b));
+    }
+  }
+  private renderById(id: string, body: HTMLElement): void {
+    ({
+      finances: () => this.renderFinances(body),
+      trains: () => this.renderTrains(body),
+      industries: () => this.renderIndustries(body),
+      towns: () => this.renderTowns(body),
+      stations: () => this.renderStations(body),
+    } as Record<string, () => void>)[id]?.();
+  }
+
+  // ---- windows ----------------------------------------------------------
 
   private openFinances(): void {
-    this.wm.open('finances', 'Finances', (b) => this.renderFinances(b), 60, 60);
+    this.wm.toggle('finances', 'Finances', (b) => this.renderFinances(b), 70, 70, '💷');
+    this.syncNav();
   }
-
   private renderFinances(body: HTMLElement): void {
     const s = this.sim.state;
+    let rating = 0;
+    let value = 0;
+    try { rating = s.performanceRating().total; value = s.companyValue(); } catch { /* pre-wire safety */ }
+    const rows: Array<[string, string, string?]> = [
+      ['Bank balance', money(s.money), s.money >= 0 ? 'go' : 'bad'],
+      ['Loan', money(s.loan)],
+      ['Max loan', money(s.maxLoan)],
+      ['Company value', money(value)],
+    ];
     body.innerHTML =
-      `<table style="width:100%">` +
-      `<tr><td>Money</td><td style="text-align:right">£${s.money.toLocaleString()}</td></tr>` +
-      `<tr><td>Loan</td><td style="text-align:right">£${s.loan.toLocaleString()}</td></tr>` +
-      `<tr><td>Max loan</td><td style="text-align:right">£${s.maxLoan.toLocaleString()}</td></tr>` +
-      `<tr><td>Date</td><td style="text-align:right">${s.economy.year}-${String(s.economy.month + 1).padStart(2, '0')}-${String(s.economy.day + 1).padStart(2, '0')}</td></tr>` +
+      `<table class="ottd-table">` +
+      rows.map(([k, v, badge]) =>
+        `<tr><td>${k}</td><td class="num">${badge ? `<span class="ottd-badge ${badge}">${v}</span>` : v}</td></tr>`).join('') +
       `</table>` +
-      `<div style="display:flex;gap:6px;margin-top:8px">` +
-      `<button id="loan-up" style="flex:1">Borrow £10,000</button>` +
-      `<button id="loan-down" style="flex:1">Repay £10,000</button></div>`;
-    body.querySelector('#loan-up')?.addEventListener('click', () => {
-      this.sim.commands.submit({ tick: s.tick, type: 'increase_loan', payload: {} });
-    });
-    body.querySelector('#loan-down')?.addEventListener('click', () => {
-      this.sim.commands.submit({ tick: s.tick, type: 'repay_loan', payload: {} });
-    });
+      `<div style="margin:12px 2px 6px;display:flex;justify-content:space-between;align-items:center">` +
+      `<span style="font-family:var(--font-mono);font-size:10px;letter-spacing:1px;text-transform:uppercase;color:var(--ink-faint)">Performance</span>` +
+      `<span style="font-family:var(--font-mono);color:var(--go)">${rating} / 1000</span></div>` +
+      `<div class="ottd-meter"><i style="width:${(rating / 1000) * 100}%"></i></div>` +
+      `<div class="ottd-winfoot">` +
+      `<button class="ottd-btn" id="loan-up">Borrow £10k</button>` +
+      `<button class="ottd-btn" id="loan-down">Repay £10k</button></div>`;
+    body.querySelector('#loan-up')?.addEventListener('click', () =>
+      this.sim.commands.submit({ tick: s.tick, type: 'increase_loan', payload: {} }));
+    body.querySelector('#loan-down')?.addEventListener('click', () =>
+      this.sim.commands.submit({ tick: s.tick, type: 'repay_loan', payload: {} }));
   }
 
   private openTrains(): void {
-    this.wm.open('trains', 'Trains', (b) => this.renderTrains(b), 100, 100);
+    this.wm.toggle('trains', 'Vehicles', (b) => this.renderTrains(b), 110, 96, '🚆');
+    this.syncNav();
   }
-
   private renderTrains(body: HTMLElement): void {
     const s = this.sim.state;
-    const stateNames = ['In depot', 'Moving', 'Stopped', 'Crashed', 'Loading'];
-    let html = '<table style="width:100%"><tr><th align="left">#</th><th align="left">State</th><th align="right">Speed</th><th align="left">Cargo</th></tr>';
-    for (const t of s.trainManager.trains.values()) {
+    const names = ['In depot', 'Moving', 'Stopped', 'Crashed', 'Loading'];
+    const cls = ['', 'go', 'warn', 'bad', 'warn'];
+    const trains = [...s.trainManager.trains.values()];
+    let html = '<table class="ottd-table"><tr><th>#</th><th>State</th><th class="num">km/h</th><th>Cargo</th></tr>';
+    for (const t of trains) {
       const cargo = t.cargo.map((c) => `${c.amount} ${c.type}`).join(', ') || '—';
-      html += `<tr><td>${t.id}</td><td>${stateNames[t.state]}</td><td align="right">${t.speed.curSpeed}</td><td>${cargo}</td></tr>`;
+      html += `<tr><td>${t.id}</td><td><span class="ottd-badge ${cls[t.state] ?? ''}">${names[t.state]}</span></td>` +
+        `<td class="num">${t.speed.curSpeed}</td><td>${cargo}</td></tr>`;
     }
+    if (trains.length === 0) html += '<tr><td colspan="4" style="color:var(--ink-faint);text-align:center;padding:14px">No vehicles yet — press <b>5</b> for a demo line</td></tr>';
     html += '</table>';
-    const moving = [...s.trainManager.trains.values()].filter((t) => t.state === TrainState.Moving).length;
-    html += `<div style="margin-top:6px;color:#8fa3b0">${s.trainManager.trains.size} trains, ${moving} moving</div>`;
-    body.innerHTML = html;
+    const moving = trains.filter((t) => t.state === TrainState.Moving).length;
+    body.innerHTML = html +
+      `<div style="margin-top:8px;color:var(--ink-faint);font-family:var(--font-mono);font-size:11px">` +
+      `${trains.length} vehicles · ${moving} moving · ${s.roadVehicles.vehicles.size} road · ${s.waterAir.ships.size + s.waterAir.aircraft.size} water/air</div>`;
   }
 
   private openIndustries(): void {
-    this.wm.open('industries', 'Industries', (b) => this.renderIndustries(b), 140, 140);
+    this.wm.toggle('industries', 'Industries', (b) => this.renderIndustries(b), 150, 132, '🏭');
+    this.syncNav();
   }
-
   private renderIndustries(body: HTMLElement): void {
     const s = this.sim.state;
-    let html = '<table style="width:100%"><tr><th align="left">Industry</th><th align="right">Production</th></tr>';
+    let html = '<table class="ottd-table"><tr><th>Industry</th><th class="num">Production</th></tr>';
     for (const ind of s.industryManager.industries.values()) {
-      const prod = ind.spec.produces.map((p, i) => `${ind.rates[i]} ${p.cargo}`).join(', ') || 'accepts only';
-      html += `<tr><td>${ind.spec.name}</td><td align="right">${prod}</td></tr>`;
+      const prod = ind.spec.produces.map((p, i) => `${ind.rates[i]} ${p.cargo}`).join(', ') || '<span style="color:var(--ink-faint)">accepts only</span>';
+      html += `<tr><td>${ind.spec.name}</td><td class="num">${prod}</td></tr>`;
     }
     body.innerHTML = html + '</table>';
   }
 
   private openTowns(): void {
-    this.wm.open('towns', 'Towns', (b) => this.renderTowns(b), 180, 180);
+    this.wm.toggle('towns', 'Towns', (b) => this.renderTowns(b), 190, 168, '🏙');
+    this.syncNav();
   }
-
   private renderTowns(body: HTMLElement): void {
     const s = this.sim.state;
-    let html = '<table style="width:100%"><tr><th align="left">Town</th><th align="right">Pop.</th><th align="right">Houses</th></tr>';
+    let html = '<table class="ottd-table"><tr><th>Town</th><th class="num">Pop.</th><th class="num">Houses</th></tr>';
     for (const t of s.townManager.towns.values()) {
-      html += `<tr><td>${t.name}</td><td align="right">${t.population}</td><td align="right">${t.numHouses}</td></tr>`;
+      html += `<tr><td>${t.name}</td><td class="num">${t.population.toLocaleString()}</td><td class="num">${t.numHouses}</td></tr>`;
     }
     body.innerHTML = html + '</table>';
   }
 
   private openStations(): void {
-    this.wm.open('stations', 'Stations', (b) => this.renderStations(b), 220, 220);
+    this.wm.toggle('stations', 'Stations', (b) => this.renderStations(b), 230, 204, '🚉');
+    this.syncNav();
   }
-
   private renderStations(body: HTMLElement): void {
     const s = this.sim.state;
-    let html = '<table style="width:100%"><tr><th align="left">#</th><th align="left">Waiting</th></tr>';
-    for (const st of s.stationManager.stations.values()) {
-      const waiting = [...st.goods.entries()]
-        .filter(([, ge]) => ge.waiting > 0)
-        .map(([c, ge]) => `${ge.waiting} ${c} (${Math.round((ge.rating / 255) * 100)}%)`)
-        .join(', ') || '—';
-      html += `<tr><td>${st.id}</td><td>${waiting}</td></tr>`;
+    const stations = [...s.stationManager.stations.values()];
+    let html = '<table class="ottd-table"><tr><th>#</th><th>Waiting cargo</th><th class="num">Rating</th></tr>';
+    for (const st of stations) {
+      const waiting = [...st.goods.entries()].filter(([, ge]) => ge.waiting > 0);
+      const best = Math.max(0, ...[...st.goods.values()].map((ge) => (ge.hasRating ? ge.rating : 0)));
+      const cargo = waiting.map(([c, ge]) => `${ge.waiting} ${c}`).join(', ') || '—';
+      const pct = Math.round((best / 255) * 100);
+      html += `<tr><td>${st.id}</td><td>${cargo}</td>` +
+        `<td class="num"><div style="display:flex;align-items:center;gap:6px;justify-content:flex-end">` +
+        `<div class="ottd-meter" style="width:52px"><i style="width:${pct}%"></i></div>${pct}%</div></td></tr>`;
     }
+    if (stations.length === 0) html += '<tr><td colspan="3" style="color:var(--ink-faint);text-align:center;padding:14px">No stations yet</td></tr>';
     body.innerHTML = html + '</table>';
   }
 
   private openMinimap(): void {
-    this.wm.open('minimap', 'Map', (b) => this.renderMinimap(b), 260, 120);
+    this.wm.toggle('minimap', 'Map', (b) => this.renderMinimap(b), 260, 120, '🗺');
+    this.syncNav();
   }
-
   private renderMinimap(body: HTMLElement): void {
     const map: GameMap = this.sim.state.map;
     body.innerHTML = '';
@@ -150,38 +270,35 @@ export class Toolbar {
     const scale = Math.max(1, Math.floor(256 / map.sizeX));
     canvas.width = map.sizeX * scale;
     canvas.height = map.sizeY * scale;
-    canvas.style.cssText = 'image-rendering:pixelated;width:256px;';
+    canvas.style.cssText = 'image-rendering:pixelated;width:100%;border:1px solid var(--line);border-radius:6px;display:block';
     const ctx = canvas.getContext('2d')!;
     const img = ctx.createImageData(canvas.width, canvas.height);
-
     for (let y = 0; y < map.sizeY; y++) {
       for (let x = 0; x < map.sizeX; x++) {
         const t = map.tileXY(x, y);
         const type = map.getTileType(t);
         let r = 40, g = 90, b = 40;
         if (type === TileType.Water) { r = 30; g = 70; b = 110; }
-        else if (type === TileType.Railway || type === TileType.TunnelBridge) { r = 120; g = 120; b = 120; }
+        else if (type === TileType.Railway || type === TileType.TunnelBridge) { r = 150; g = 150; b = 155; }
         else if (type === TileType.Road) { r = 70; g = 70; b = 75; }
         else if (type === TileType.House) { r = 190; g = 160; b = 110; }
-        else if (type === TileType.Industry) { r = 160; g = 120; b = 60; }
-        else if (type === TileType.Station) { r = 200; g = 60; b = 60; }
+        else if (type === TileType.Industry) { r = 170; g = 120; b = 60; }
+        else if (type === TileType.Station) { r = 240; g = 90; b = 90; }
         else if (type === TileType.Trees) { r = 25; g = 70; b = 30; }
-        else {
-          const h = map.tileHeight(t);
-          r = 40 + h * 10; g = 90 + h * 8; b = 40 + h * 5;
-        }
+        else { const h = map.tileHeight(t); r = 40 + h * 10; g = 90 + h * 8; b = 40 + h * 5; }
         for (let sy = 0; sy < scale; sy++) {
           for (let sx = 0; sx < scale; sx++) {
             const idx = ((y * scale + sy) * canvas.width + x * scale + sx) * 4;
-            img.data[idx] = r;
-            img.data[idx + 1] = g;
-            img.data[idx + 2] = b;
-            img.data[idx + 3] = 255;
+            img.data[idx] = r; img.data[idx + 1] = g; img.data[idx + 2] = b; img.data[idx + 3] = 255;
           }
         }
       }
     }
     ctx.putImageData(img, 0, 0);
     body.appendChild(canvas);
+    const legend = document.createElement('div');
+    legend.style.cssText = 'margin-top:8px;font-family:var(--font-mono);font-size:10px;color:var(--ink-faint);letter-spacing:.5px';
+    legend.textContent = `${map.sizeX}×${map.sizeY} · seed ${this.sim.state.seed.toString(16)}`;
+    body.appendChild(legend);
   }
 }

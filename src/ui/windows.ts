@@ -1,6 +1,7 @@
 /**
- * HTML/CSS window system — draggable overlay windows reproducing the
- * OpenTTD window model (title bar, close, stacking, pin).
+ * HTML/CSS window system — draggable overlay windows reproducing the OpenTTD
+ * window model (title bar, close, stacking, drag, resize). Styling lives in the
+ * design-system stylesheet (theme.ts); this only builds structure + behaviour.
  */
 
 export class WindowManager {
@@ -11,41 +12,37 @@ export class WindowManager {
   constructor(parent: HTMLElement) {
     this.container = document.createElement('div');
     this.container.id = 'ui-windows';
-    this.container.style.cssText = 'position:absolute;inset:0;pointer-events:none;z-index:10;';
+    this.container.style.cssText = 'position:absolute;inset:0;pointer-events:none;z-index:22;';
     parent.appendChild(this.container);
   }
 
   /** Open (or focus) a window. `render` fills the body; called on open + refresh(). */
-  open(id: string, title: string, render: (body: HTMLElement) => void, x = 60, y = 60): HTMLElement {
+  open(id: string, title: string, render: (body: HTMLElement) => void, x = 64, y = 64, icon = '▸'): HTMLElement {
     const existing = this.windows.get(id);
     if (existing) {
       existing.style.zIndex = String(++this.zCounter);
-      const body = existing.querySelector('.win-body') as HTMLElement;
-      render(body);
+      render(existing.querySelector('.win-body') as HTMLElement);
       return existing;
     }
 
     const win = document.createElement('div');
     win.className = 'ui-window';
-    win.style.cssText = `position:absolute;left:${x}px;top:${y}px;min-width:260px;max-width:420px;` +
-      'background:#20262e;border:1px solid #47525f;border-radius:6px;box-shadow:0 6px 24px rgba(0,0,0,.5);' +
-      `pointer-events:auto;color:#cfd8e3;font:12px/1.5 system-ui,sans-serif;z-index:${++this.zCounter};`;
+    win.style.left = `${x}px`;
+    win.style.top = `${y}px`;
+    win.style.zIndex = String(++this.zCounter);
 
     const bar = document.createElement('div');
     bar.className = 'win-title';
-    bar.style.cssText = 'display:flex;justify-content:space-between;align-items:center;padding:6px 10px;' +
-      'background:#2c3542;border-radius:6px 6px 0 0;cursor:move;user-select:none;font-weight:600;';
-    bar.textContent = title;
+    bar.innerHTML = `<span class="t"><span class="ic">${icon}</span>${title}</span>`;
 
     const close = document.createElement('button');
+    close.className = 'win-close';
     close.textContent = '×';
-    close.style.cssText = 'background:none;border:none;color:#cfd8e3;font-size:15px;cursor:pointer;padding:0 2px;';
     close.addEventListener('click', () => this.close(id));
     bar.appendChild(close);
 
     const body = document.createElement('div');
     body.className = 'win-body';
-    body.style.cssText = 'padding:10px;max-height:340px;overflow:auto;';
     render(body);
 
     win.appendChild(bar);
@@ -53,7 +50,9 @@ export class WindowManager {
     this.container.appendChild(win);
     this.windows.set(id, win);
 
-    // Dragging
+    win.addEventListener('mousedown', () => (win.style.zIndex = String(++this.zCounter)));
+
+    // Dragging via the title bar.
     let dragging = false;
     let ox = 0;
     let oy = 0;
@@ -62,13 +61,12 @@ export class WindowManager {
       dragging = true;
       ox = e.clientX - win.offsetLeft;
       oy = e.clientY - win.offsetTop;
-      win.style.zIndex = String(++this.zCounter);
       e.preventDefault();
     });
     window.addEventListener('mousemove', (e) => {
       if (!dragging) return;
-      win.style.left = `${e.clientX - ox}px`;
-      win.style.top = `${e.clientY - oy}px`;
+      win.style.left = `${Math.max(0, e.clientX - ox)}px`;
+      win.style.top = `${Math.max(0, e.clientY - oy)}px`;
     });
     window.addEventListener('mouseup', () => (dragging = false));
 
@@ -81,6 +79,15 @@ export class WindowManager {
       win.remove();
       this.windows.delete(id);
     }
+  }
+
+  toggle(id: string, title: string, render: (b: HTMLElement) => void, x?: number, y?: number, icon?: string): boolean {
+    if (this.windows.has(id)) {
+      this.close(id);
+      return false;
+    }
+    this.open(id, title, render, x, y, icon);
+    return true;
   }
 
   refresh(id: string, render: (body: HTMLElement) => void): void {

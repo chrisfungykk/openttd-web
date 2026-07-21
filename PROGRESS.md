@@ -1,6 +1,6 @@
 # Progress
 
-Current phase: **Missing-mechanics run (2026-07-21) — 382 tests, all green. This run shipped 13 phases: P9d level crossings, P8b trams (infrastructure), P7c canals + locks, P17e news system, P4e road-vehicle breakdowns, P10b town local authority (rating + actions), P13c save RV/ship/aircraft (real bug fix), P6c transfer/feeder orders, P11f autorenew-on-age, P4d train crashes/collisions, P13b save-state completeness, P12c rating live-wiring, P11e timetables + auto-separation. Entire named-mechanics + breadth backlog now cleared; remaining deferrals are asset/GPU/deploy-gated or documented sub-refinements. Shipped 12+ phases: timetables (P11e), autoreplace (P11d), GRF save/load (P14i), sprite resolver (P14j), WebGPU verify+fix (P18c), desync detection (P16c), industry processing chains (P9b), breakdown engine + train wiring (P4b/P4c), performance rating + value (P12b), order flags (P6b), subsidies (P9c), conditional orders (P11c). Only non-GPU blockers = real .grf/MIDI assets + deploy (owner). Remaining mechanics backlog: timetables + auto-separation, autoreplace/autorenew, P12c rating live-wiring (needs quarterly economy ledger), breakdowns for RVs/ships/aircraft, transfer/feeder orders, save-state for opt-in subsystems (breakdowns/subsidies/disasters), + breadth (trams, canals/locks, vehicle crashes, town-authority actions, news, level crossings). GPU/asset/deploy items unchanged (three/webgpu migration, 4096² perf, live sprite billboards, MIDI, Pages deploy).**
+Current phase: **Missing-mechanics + UI run (2026-07-21) — 382 tests, all green. Latest: U1 landing + in-game UI redesign (transit-console theme, OpenTTD layout, on-device verified). Mechanics run shipped 13 phases: P9d level crossings, P8b trams (infrastructure), P7c canals + locks, P17e news system, P4e road-vehicle breakdowns, P10b town local authority (rating + actions), P13c save RV/ship/aircraft (real bug fix), P6c transfer/feeder orders, P11f autorenew-on-age, P4d train crashes/collisions, P13b save-state completeness, P12c rating live-wiring, P11e timetables + auto-separation. Entire named-mechanics + breadth backlog now cleared; remaining deferrals are asset/GPU/deploy-gated or documented sub-refinements. Shipped 12+ phases: timetables (P11e), autoreplace (P11d), GRF save/load (P14i), sprite resolver (P14j), WebGPU verify+fix (P18c), desync detection (P16c), industry processing chains (P9b), breakdown engine + train wiring (P4b/P4c), performance rating + value (P12b), order flags (P6b), subsidies (P9c), conditional orders (P11c). Only non-GPU blockers = real .grf/MIDI assets + deploy (owner). Remaining mechanics backlog: timetables + auto-separation, autoreplace/autorenew, P12c rating live-wiring (needs quarterly economy ledger), breakdowns for RVs/ships/aircraft, transfer/feeder orders, save-state for opt-in subsystems (breakdowns/subsidies/disasters), + breadth (trams, canals/locks, vehicle crashes, town-authority actions, news, level crossings). GPU/asset/deploy items unchanged (three/webgpu migration, 4096² perf, live sprite billboards, MIDI, Pages deploy).**
 
 ## Session summary (2026-07-20 full-implementation run)
 
@@ -16,6 +16,37 @@ every phase tagged and CI-verified on GitHub.
 - P18: WebGPU pass, post-processing, PWA, perf tuning at 4096², public deploy (deploy.yml ready; **blocked on repo being private — Pages needs a public repo**, owner decision)
 
 ## Phase log
+
+### U1 — Landing + in-game UI redesign ("transit-console") (2026-07-21)
+
+- New design system `src/ui/theme.ts`: a single injected stylesheet + Google Fonts (Chakra Petch display /
+  IBM Plex Mono data / IBM Plex Sans body), design tokens (deep-slate base, railway-signal accents —
+  signal-green/amber/red), and semantic component classes (toolbar, status bar, windows, tables, badges,
+  meters, buttons) replacing the old inline styles.
+- `src/ui/landing.ts`: a start screen (New Game — seed + randomise, map size, landscape; Load save; Quick
+  start) with an animated isometric-grid backdrop + staggered entrance. Resolves a `StartConfig` back to
+  the app.
+- `src/ui/toolbar.ts` rewritten to OpenTTD's layout — a top main toolbar (pause / fast-forward speed
+  cycle / subsystem windows / save / menu, grouped, glass, tooltips, active-state) **and a bottom status
+  bar** (date · money colour-coded · running/paused chip · company · fps). Windows enriched: finances now
+  shows company value + a 0–1000 performance meter (P12b/c), stations show rating meters, vehicles show
+  state badges. `src/ui/windows.ts` restyled (icon titles, pop-in animation, clamped drag).
+- `src/app/main.ts` refactored: landing first → `boot(cfg)` builds (or loads) the world behind a loading
+  veil → `startGame` runs the render loop with the toolbar driving **pause / 1×/2×/4× speed**; Space =
+  pause, ☰ = back to menu, ⭳/Ctrl+S = save.
+- On-device QA (gstack `/browse`, headless): landing + in-game both render, fonts load, Finances/Vehicles/
+  Map windows open, sim runs (date advances, money live), **zero JS errors** (only benign WebGL ReadPixels
+  picking warnings). Screenshots captured. Typecheck + lint + 382 tests + build green.
+
+**Gate checklist**
+- [x] Landing screen (new-game config + load + quick start), modern transit-console aesthetic
+- [x] OpenTTD-layout top toolbar + bottom status bar + refined draggable windows
+- [x] Pause / fast-forward wired; live date/money/perf; on-device verified, no JS errors
+- [x] Typecheck + lint + build green; 382 sim tests unaffected
+
+**Deferred (documented)**: in-toolbar build tools (rail/road/water still keyboard-driven), monochrome icon
+set (emoji glyphs used), window resize handles + snapping, settings panel, news ticker UI, localisation,
+real-GPU fps (SwiftShader shows 2 fps headless).
 
 ### P9d — Level crossings (road ↔ rail) (2026-07-21)
 
