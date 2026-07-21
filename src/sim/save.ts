@@ -137,6 +137,8 @@ export function saveGame(sim: Simulation): Uint8Array {
       buildTick: t.buildTick,
       breakdown: t.breakdown,
       breakdownFlag: t.breakdownFlag,
+      crashCtr: t.crashCtr,
+      victims: t.victims,
     })),
     stations: [...s.stationManager.stations.values()].map((st) => ({
       id: st.id,
@@ -255,6 +257,8 @@ export function loadGame(bytes: Uint8Array): Simulation {
     train.buildTick = (td['buildTick'] as number) ?? 0;
     train.breakdown = (td['breakdown'] as VehicleBreakdown | null) ?? null;
     train.breakdownFlag = (td['breakdownFlag'] as boolean) ?? false;
+    train.crashCtr = (td['crashCtr'] as number) ?? 0;
+    train.victims = (td['victims'] as number) ?? 0;
     s.trainManager.trains.set(train.id, train);
   }
 

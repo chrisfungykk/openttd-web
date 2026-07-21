@@ -216,6 +216,11 @@ export class Simulation {
         h.u32(train.timetableStart >>> 0);
         h.u32(train.timetableStarted ? 1 : 0);
       }
+      // Crash state (P4d) — guarded, so default runs stay byte-identical.
+      if (s.trainManager.crashesEnabled) {
+        h.u32(train.crashCtr >>> 0);
+        h.u32(train.victims >>> 0);
+      }
     }
     h.array(s.map.type);
     h.array(s.map.height);

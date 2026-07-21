@@ -50,6 +50,10 @@ import {
 const DEFAULT_DECAY_SPEED = 20;
 /** Dedicated breakdown RNG seed offset (keeps it off the main _random stream). */
 const BREAKDOWN_SEED_SALT = 0x00b4eac0;
+/** Dedicated crash RNG seed offset (P4d; off the main _random stream). */
+const CRASH_SEED_SALT = 0x0c7a5400;
+/** crash_anim_pos at which wagons start being removed (train_cmd.cpp:3771). */
+const CRASH_ANIM_MAX = 4440;
 
 export enum TrainState {
   InDepot = 0,
@@ -119,6 +123,11 @@ export class Train {
   /** Reliability + breakdown state (P4c). Null unless breakdowns are enabled. */
   breakdown: VehicleBreakdown | null = null;
 
+  /** Crash animation counter (P4d): 0 = not crashed, else crash_anim_pos (train_cmd.cpp:3744). */
+  crashCtr = 0;
+  /** Passengers killed in the crash (train_cmd.cpp:3142 Vehicle::Crash). */
+  victims = 0;
+
   /** PBS: path index up to which the train holds reservations. */
   reservedTo = 0;
 
@@ -184,6 +193,10 @@ export interface TrainManagerState {
   gameMonths: number;
   /** Live breakdown-RNG state (advances with daily rolls); null if never used. */
   bdRngState: [number, number] | null;
+  /** Crashes (P4d): enabled flag, seed, and live crash-RNG state. */
+  crashesEnabled: boolean;
+  crashSeed: number;
+  crashRngState: [number, number] | null;
 }
 
 export interface TrainHooks {
@@ -264,6 +277,9 @@ export class TrainManager {
       bdTick: this.bdTick,
       gameMonths: this.gameMonths,
       bdRngState: this._bdRng ? [this._bdRng.state[0], this._bdRng.state[1]] : null,
+      crashesEnabled: this.crashesEnabled,
+      crashSeed: this.crashSeed,
+      crashRngState: this._crashRng ? [this._crashRng.state[0], this._crashRng.state[1]] : null,
     };
   }
   restoreState(st: TrainManagerState): void {
@@ -277,6 +293,14 @@ export class TrainManager {
       this._bdRng.state = [st.bdRngState[0] >>> 0, st.bdRngState[1] >>> 0];
     } else {
       this._bdRng = null;
+    }
+    this.crashesEnabled = st.crashesEnabled ?? false;
+    this.crashSeed = st.crashSeed ?? 0;
+    if (st.crashRngState) {
+      this._crashRng = new Randomizer();
+      this._crashRng.state = [st.crashRngState[0] >>> 0, st.crashRngState[1] >>> 0];
+    } else {
+      this._crashRng = null;
     }
   }
 
@@ -379,6 +403,26 @@ export class TrainManager {
   ) {
     this.pf = new RailPathfinder(map);
     this.blockUpdater = new BlockSignalUpdater(map, (tile, track) => this.isOccupied(tile, track));
+  }
+
+  /**
+   * Crashes (P4d). Opt-in: default off so determinism fixtures are untouched.
+   * When on, two trains meeting on a tile crash; `crashCtr`/`victims` join the
+   * hash + save; victims use a dedicated RNG off the main stream.
+   */
+  crashesEnabled = false;
+  private crashSeed = 0;
+  private _crashRng: Randomizer | null = null;
+  enableCrashes(gameSeed: number): void {
+    this.crashesEnabled = true;
+    this.crashSeed = (gameSeed ^ CRASH_SEED_SALT) >>> 0;
+  }
+  private crashRng(): Randomizer {
+    if (!this._crashRng) {
+      this._crashRng = new Randomizer();
+      this._crashRng.setSeed(this.crashSeed);
+    }
+    return this._crashRng;
   }
 
   /** Turn breakdowns on, seeding the dedicated RNG from the game seed. */
@@ -602,8 +646,16 @@ export class TrainManager {
       this.blockUpdater.updateAll();
       this.signalsDirty = false;
     }
+    // Collisions first (P4d): crash before anyone moves off the shared tile.
+    if (this.crashesEnabled) this.detectCollisions();
+
     const newDay = this.breakdownsEnabled && this.bdTick % DAY_TICKS === 0;
+    let toDelete: number[] | null = null;
     for (const train of this.trains.values()) {
+      if (train.state === TrainState.Crashed) {
+        if (this.handleCrashedTrain(train)) (toDelete ??= []).push(train.id);
+        continue;
+      }
       // Timetable: current-order time advances every tick on an active order
       // (train_cmd.cpp:4124), regardless of the 40-tick load cadence.
       if (this.timetablesEnabled &&
@@ -619,6 +671,7 @@ export class TrainManager {
         this.moveTrain(train);
       }
     }
+    if (toDelete) for (const id of toDelete) this.trains.delete(id);
     if (this.breakdownsEnabled) this.bdTick++;
   }
 
@@ -649,6 +702,63 @@ export class TrainManager {
       this._bdRng.setSeed((this.breakdownSeed ^ 0x5eed) >>> 0);
     }
     return this._bdRng;
+  }
+
+  /**
+   * Detect train-train collisions (P4d): distinct non-crashed trains sharing a
+   * tile collide (tile-granularity approximation of CheckTrainCollision,
+   * train_cmd.cpp:3219). Both parties crash.
+   */
+  private detectCollisions(): void {
+    const occupant = new Map<number, Train>();
+    const collided = new Set<Train>();
+    for (const train of this.trains.values()) {
+      if (train.crashCtr !== 0) continue;
+      if (train.state !== TrainState.Moving && train.state !== TrainState.Loading) continue;
+      for (let p = 0; p < train.parts.length; p++) {
+        const idx = train.headPiece - p;
+        if (idx < 0) break;
+        const piece = train.path[idx];
+        if (!piece) continue;
+        const other = occupant.get(piece.tile);
+        if (other && other !== train) {
+          collided.add(train);
+          collided.add(other);
+        } else {
+          occupant.set(piece.tile, train);
+        }
+      }
+    }
+    for (const train of collided) this.crashTrain(train);
+  }
+
+  /** Crash a train (Train::Crash + Vehicle::Crash, train_cmd.cpp:3142, vehicle.cpp:291). */
+  private crashTrain(train: Train): void {
+    if (train.crashCtr !== 0) return;
+    let pass = 0;
+    for (const c of train.cargo) if (c.type === 'passengers') pass += c.amount;
+    train.victims = 2 + (this.crashRng().next() % (pass + 1)); // +2 crew (train_cmd.cpp:3170)
+    train.crashCtr = 1; // non-flooded start
+    train.state = TrainState.Crashed;
+    train.speed = { curSpeed: 0, subspeed: 0, progress: 0 };
+    train.cargo = [];
+    unreservePath(this.map, train.path);
+    train.reservedTo = 0;
+    this.signalsDirty = true;
+  }
+
+  /**
+   * Advance a crashed train's animation; past CRASH_ANIM_MAX remove one wagon
+   * every 32 ticks (train_cmd.cpp:3771). Returns true when the train is gone.
+   */
+  private handleCrashedTrain(train: Train): boolean {
+    train.crashCtr++;
+    if (train.crashCtr >= CRASH_ANIM_MAX && train.crashCtr % 32 === 0) {
+      train.parts.pop();
+      if (train.parts.length === 0) return true;
+      train.recache();
+    }
+    return false;
   }
 
   /**

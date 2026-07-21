@@ -1,6 +1,6 @@
 # Progress
 
-Current phase: **Missing-mechanics run (2026-07-21) — 341 tests, all green. Latest: P13b save-state for opt-in subsystems (ledger/timetable/breakdown/subsidy round-trip, continued-run hash-identical) + P12c rating live-wiring + P11e timetables. Shipped 12+ phases: timetables (P11e), autoreplace (P11d), GRF save/load (P14i), sprite resolver (P14j), WebGPU verify+fix (P18c), desync detection (P16c), industry processing chains (P9b), breakdown engine + train wiring (P4b/P4c), performance rating + value (P12b), order flags (P6b), subsidies (P9c), conditional orders (P11c). Only non-GPU blockers = real .grf/MIDI assets + deploy (owner). Remaining mechanics backlog: timetables + auto-separation, autoreplace/autorenew, P12c rating live-wiring (needs quarterly economy ledger), breakdowns for RVs/ships/aircraft, transfer/feeder orders, save-state for opt-in subsystems (breakdowns/subsidies/disasters), + breadth (trams, canals/locks, vehicle crashes, town-authority actions, news, level crossings). GPU/asset/deploy items unchanged (three/webgpu migration, 4096² perf, live sprite billboards, MIDI, Pages deploy).**
+Current phase: **Missing-mechanics run (2026-07-21) — 346 tests, all green. Latest: P4d train crashes/collisions (opt-in) + P13b save-state for opt-in subsystems + P12c rating live-wiring + P11e timetables. Shipped 12+ phases: timetables (P11e), autoreplace (P11d), GRF save/load (P14i), sprite resolver (P14j), WebGPU verify+fix (P18c), desync detection (P16c), industry processing chains (P9b), breakdown engine + train wiring (P4b/P4c), performance rating + value (P12b), order flags (P6b), subsidies (P9c), conditional orders (P11c). Only non-GPU blockers = real .grf/MIDI assets + deploy (owner). Remaining mechanics backlog: timetables + auto-separation, autoreplace/autorenew, P12c rating live-wiring (needs quarterly economy ledger), breakdowns for RVs/ships/aircraft, transfer/feeder orders, save-state for opt-in subsystems (breakdowns/subsidies/disasters), + breadth (trams, canals/locks, vehicle crashes, town-authority actions, news, level crossings). GPU/asset/deploy items unchanged (three/webgpu migration, 4096² perf, live sprite billboards, MIDI, Pages deploy).**
 
 ## Session summary (2026-07-20 full-implementation run)
 
@@ -16,6 +16,33 @@ every phase tagged and CI-verified on GitHub.
 - P18: WebGPU pass, post-processing, PWA, perf tuning at 4096², public deploy (deploy.yml ready; **blocked on repo being private — Pages needs a public repo**, owner decision)
 
 ## Phase log
+
+### P4d — Train crashes / collisions (opt-in) (2026-07-21)
+
+- `src/sim/train.ts`: opt-in crash mechanic (spec docs/spec/23-crashes.md). `Train` gains `crashCtr`
+  (crash_anim_pos) + `victims`. `TrainManager.enableCrashes(seed)` (default **off** → fixtures
+  byte-identical). When on, `detectCollisions` (run first in tick) crashes any two distinct non-crashed
+  trains sharing a tile — a tile-granularity approximation of CheckTrainCollision (train_cmd.cpp:3219;
+  we have no pixel x/y/z). `crashTrain` sets crashCtr=1, state=Crashed, zeroes speed, **destroys cargo**,
+  unreserves the block, and counts `victims = 2 crew + RandomRange(passengers+1)` via a dedicated crash
+  RNG off the main stream (train_cmd.cpp:3142, vehicle.cpp:291). `handleCrashedTrain` advances the
+  animation and, past `CRASH_ANIM_MAX`=4440, removes one wagon every 32 ticks; the emptied train is
+  deleted (train_cmd.cpp:3771). Crash state hashes only when enabled (guarded) and round-trips through
+  save (per-train crashCtr/victims + the crash RNG state in `trainMeta`).
+- Tests: 346 passing (5 new: two trains on a tile both crash + cargo destroyed + crew/pax victim bounds;
+  default-off overlapping trains never crash; a crashed train is removed after the animation; victims
+  deterministic across identical runs; **crash state round-trips through save + continues hash-identical**).
+
+**Gate checklist**
+- [x] Same-tile collision crashes both trains; cargo destroyed, block freed, victims counted
+- [x] Crash animation + wagon-by-wagon removal + train deletion at CRASH_ANIM_MAX
+- [x] Dedicated crash RNG (off main stream) → deterministic victims; default off byte-identical
+- [x] Crash state hashed (guarded) + save round-trip continues hash-identical (346 green; det+build green)
+
+**Deferred (documented)**: pixel-precise collision geometry (min_diff/z-height test), flooded-crash
+variant (crash_anim_pos=4000), explosion/spin render stages (4/200/240), level-crossing road-vehicle
+crashes, crash news + station-rating penalty, `no_jetcrash`/reduced-crash difficulty, RV/ship/aircraft
+crashes.
 
 ### P13b — Save-state for opt-in + observational subsystems (2026-07-21)
 
