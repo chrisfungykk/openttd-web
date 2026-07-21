@@ -17,6 +17,32 @@ every phase tagged and CI-verified on GitHub.
 
 ## Phase log
 
+### P4c — Breakdowns wired into trains (opt-in) (2026-07-21)
+
+- `src/sim/train.ts`: the P4b engine wired into trains. `TrainManager.enableBreakdowns(seed)` turns
+  the mechanic on (default **off**, so every existing determinism fixture is byte-identical). Engine
+  reliability params are a pure fn of `(breakdownSeed, engineId)` (`engParamsFor` — reproducible after
+  save/load without RNG replay); vehicle reliability = `engineReliability(params, gameMonths)`. A
+  dedicated breakdown RNG (seeded off the game seed, **not** the main `_random` stream) drives the daily
+  `checkVehicleBreakdown` roll; `handleBreakdown` runs each tick and a broken train is force-stopped
+  (`curSpeed = 0`, movement skipped) until its delay expires. Depot arrival calls `serviceVehicle`.
+  `Simulation` ages engines via `trainManager.gameMonths` on the monthly event; the breakdown fields
+  join `sim.hash()` **only when enabled** (guarded — default runs unchanged).
+- Tests: 300 passing (4 new: default = no breakdown state; a forced-low-reliability train breaks down
+  and stops; **replay-deterministic over 6000 ticks with breakdowns on**; depot servicing clears the
+  breakdown counter). The 3 determinism fixtures + all pinned hashes stay green (opt-in confirmed).
+
+**Gate checklist**
+- [x] Trains age, break down, and stop; servicing resets in the depot
+- [x] Dedicated RNG + pure per-engine params — off the main stream, save-reproducible
+- [x] Replay-deterministic with breakdowns enabled
+- [x] Default off → all existing fixtures + pinned hashes byte-identical (300 green; det + build green)
+
+**Deferred (documented)**: breakdown state in save/load (opt-in like disasters — needs the dedicated
+RNG state + per-train breakdown + `bdTick` persisted), RVs/ships (ship +0x6666 reliability bonus is in
+the core) + aircraft breakdowns, breakdown smoke/sound render + news, autorenew-on-old-age, exact
+per-engine `decay_speed` (default 20 used), reduced-breakdowns difficulty tier.
+
 ### P4b — Vehicle reliability + breakdown engine (deterministic core) (2026-07-21)
 
 - `src/sim/breakdown.ts`: exact port of the reliability + breakdown mechanic, as pure

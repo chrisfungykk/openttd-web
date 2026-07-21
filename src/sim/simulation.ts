@@ -93,6 +93,8 @@ export class Simulation {
       s.townManager.currentYear = s.economy.year;
       // Cargodist recalc: monthly deterministic join (upstream async interval)
       s.linkGraph.recalc();
+      // Engine reliability ages by game month (P4c).
+      s.trainManager.gameMonths = (s.economy.year - 1970) * 12 + s.economy.month;
     }
 
     s.trainManager.tick();
@@ -180,6 +182,15 @@ export class Simulation {
       h.u32(train.headPiece);
       h.u32(train.pieceProgress);
       h.u32(train.frontTile);
+      // Breakdown state (P4c) — only hashed when enabled, so default runs (and all
+      // existing pinned-hash fixtures) are byte-identical.
+      if (s.trainManager.breakdownsEnabled && train.breakdown) {
+        h.u32(train.breakdown.reliability);
+        h.u32(train.breakdown.breakdownCtr);
+        h.u32(train.breakdown.breakdownDelay);
+        h.u32(train.breakdown.breakdownChance);
+        h.u32(train.breakdown.breakdownsSinceService);
+      }
     }
     h.array(s.map.type);
     h.array(s.map.height);

@@ -39,6 +39,17 @@ import {
   PR_BUILD_VEHICLE_TRAIN, PR_BUILD_VEHICLE_WAGON,
 } from './data/rail_engines';
 import { EngineClass } from './data/rail_engines';
+import { Randomizer } from './random';
+import { DAY_TICKS } from './tick';
+import {
+  checkVehicleBreakdown, engineReliability, handleBreakdown, newBreakdownState,
+  serviceVehicle, startupEngineReliability, type EngineReliability, type VehicleBreakdown,
+} from './breakdown';
+
+/** Default engine decay_speed (EngineInfo.decay_speed is not in our spec — refinement). */
+const DEFAULT_DECAY_SPEED = 20;
+/** Dedicated breakdown RNG seed offset (keeps it off the main _random stream). */
+const BREAKDOWN_SEED_SALT = 0x00b4eac0;
 
 export enum TrainState {
   InDepot = 0,
@@ -82,6 +93,8 @@ export class Train {
   currentOrder = 0;
 
   breakdownFlag = false;
+  /** Reliability + breakdown state (P4c). Null unless breakdowns are enabled. */
+  breakdown: VehicleBreakdown | null = null;
 
   /** PBS: path index up to which the train holds reservations. */
   reservedTo = 0;
@@ -146,6 +159,19 @@ export class TrainManager {
   /** Active engine roster — swapped by NewGRF Action 0 overrides (P14h). */
   roster: readonly RailEngineSpec[] = RAIL_ENGINES;
 
+  /**
+   * Breakdowns (P4c). Opt-in: default off so existing determinism fixtures are
+   * untouched. When on, trains age + break down using a dedicated RNG (off the
+   * main _random stream) and the breakdown state joins the hash + save.
+   */
+  breakdownsEnabled = false;
+  private breakdownSeed = 0;
+  private engineParams = new Map<number, EngineReliability>();
+  /** Elapsed game months (set by Simulation) — drives engine-reliability aging. */
+  gameMonths = 0;
+  /** Breakdown tick counter (own; drives daily rolls + the delay countdown). */
+  private bdTick = 0;
+
   constructor(
     private map: GameMap,
     private prices: Prices,
@@ -153,6 +179,39 @@ export class TrainManager {
   ) {
     this.pf = new RailPathfinder(map);
     this.blockUpdater = new BlockSignalUpdater(map, (tile, track) => this.isOccupied(tile, track));
+  }
+
+  /** Turn breakdowns on, seeding the dedicated RNG from the game seed. */
+  enableBreakdowns(gameSeed: number): void {
+    this.breakdownsEnabled = true;
+    this.breakdownSeed = (gameSeed ^ BREAKDOWN_SEED_SALT) >>> 0;
+    for (const train of this.trains.values()) this.initBreakdown(train);
+  }
+
+  /** Reliability params for an engine — pure fn of (seed, engine id), so it is
+   *  reproducible after save/load without replaying RNG state. */
+  private engParamsFor(spec: RailEngineSpec): EngineReliability {
+    let p = this.engineParams.get(spec.id);
+    if (!p) {
+      const r = new Randomizer();
+      r.setSeed((this.breakdownSeed ^ Math.imul(spec.id + 1, 0x9e3779b1)) >>> 0);
+      p = startupEngineReliability(r, spec.baseLife, DEFAULT_DECAY_SPEED);
+      this.engineParams.set(spec.id, p);
+    }
+    return p;
+  }
+
+  /** Engine reliability at the current game age. */
+  private engineReliabilityNow(spec: RailEngineSpec): number {
+    return engineReliability(this.engParamsFor(spec), this.gameMonths);
+  }
+
+  /** Initialise a train's breakdown state from its lead engine. */
+  private initBreakdown(train: Train): void {
+    const spec = train.parts[0]?.spec;
+    if (!spec) return;
+    const params = this.engParamsFor(spec);
+    train.breakdown = newBreakdownState(this.engineReliabilityNow(spec), params.spdDec);
   }
 
   /** True if any train part occupies (tile, track). */
@@ -191,6 +250,7 @@ export class TrainManager {
       this.trains.set(train.id, train);
     }
     train.addPart(spec);
+    if (this.breakdownsEnabled && train.breakdown === null) this.initBreakdown(train);
     return { ok: true, cost, trainId: train.id };
   }
 
@@ -340,13 +400,47 @@ export class TrainManager {
       this.blockUpdater.updateAll();
       this.signalsDirty = false;
     }
+    const newDay = this.breakdownsEnabled && this.bdTick % DAY_TICKS === 0;
     for (const train of this.trains.values()) {
       if (train.state === TrainState.Loading) {
         this.loadTick(train);
       } else if (train.state === TrainState.Moving) {
+        if (this.breakdownsEnabled && train.breakdown && this.stepBreakdown(train, newDay)) {
+          continue; // broken down this tick — stopped, no movement
+        }
         this.moveTrain(train);
       }
     }
+    if (this.breakdownsEnabled) this.bdTick++;
+  }
+
+  /**
+   * Run the reliability/breakdown machine for a moving train. Returns true if the
+   * train is stopped for a breakdown this tick (caller skips its movement).
+   */
+  private stepBreakdown(train: Train, newDay: boolean): boolean {
+    const bd = train.breakdown!;
+    // Daily failure roll (upstream OnNewDay → CheckVehicleBreakdown).
+    if (newDay) checkVehicleBreakdown(bd, this.breakdownRng(), train.speed.curSpeed, false);
+    const step = handleBreakdown(bd, this.bdTick, true);
+    if (step.stopped) {
+      train.speed.curSpeed = 0;
+      train.speed.subspeed = 0;
+      train.breakdownFlag = true;
+      return true;
+    }
+    train.breakdownFlag = false;
+    return false;
+  }
+
+  /** Lazily-constructed dedicated breakdown RNG (seeded from the game seed). */
+  private _bdRng: Randomizer | null = null;
+  private breakdownRng(): Randomizer {
+    if (!this._bdRng) {
+      this._bdRng = new Randomizer();
+      this._bdRng.setSeed((this.breakdownSeed ^ 0x5eed) >>> 0);
+    }
+    return this._bdRng;
   }
 
   /**
@@ -454,6 +548,10 @@ export class TrainManager {
     }
 
     if (dest.type === 'goto_depot' && getRailTileType(this.map, dest.tile) === RailTileType.Depot) {
+      // Servicing resets reliability + clears the breakdown accumulators.
+      if (this.breakdownsEnabled && train.breakdown && train.parts[0]) {
+        serviceVehicle(train.breakdown, this.engineReliabilityNow(train.parts[0].spec));
+      }
       train.state = TrainState.InDepot;
       train.depotTile = dest.tile;
       train.path = [];
