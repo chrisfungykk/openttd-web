@@ -17,6 +17,26 @@ every phase tagged and CI-verified on GitHub.
 
 ## Phase log
 
+### P6b — Order load/unload flags (full-load / no-load / no-unload) (2026-07-21)
+
+- `src/sim/train.ts`: `TrainOrder` gains optional `fullLoad` / `noLoad` / `noUnload` flags
+  (order_type.h OLFB_FULL_LOAD / OLFB_NO_LOAD / OUFB_NO_UNLOAD). `loadTick` honours them: no-unload
+  keeps cargo aboard at the destination, no-load skips pickup at the source, and full-load holds the
+  train at the platform (`hasFreeCapacity`) until every loadable wagon is full before departing. Flags
+  default undefined → the load cycle is byte-identical to before, and they serialise with the order
+  list automatically (save round-trip). Set via the existing `setOrders` API.
+- Tests: 310 passing (4 new: baseline loop delivers; no-load → never carries cargo + less income;
+  no-unload → keeps cargo + never delivers; full-load → never travels partially loaded and does fill).
+
+**Gate checklist**
+- [x] full-load waits for a full wagon; no-load/no-unload gate pickup/delivery
+- [x] Flags default off → existing profit-loop / soak / save fixtures byte-identical (310 green; det green)
+- [x] Flags round-trip through save with the order list
+
+**Deferred (documented)**: transfer orders + the feeder-payment credit (needs cargo-packet source
+tracking), unload-all / load-if-available sub-flags, non-stop through-station flag, order-string command
+syntax for the flags (sim API + save cover it; UI is browser-tier), same flags on RVs/ships/aircraft.
+
 ### P12b — Company performance rating + value (deterministic core) (2026-07-21)
 
 - `src/sim/rating.ts`: exact port of the scoring formulas as pure functions. `SCORE_INFO` — the

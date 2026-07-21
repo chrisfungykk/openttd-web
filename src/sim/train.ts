@@ -63,6 +63,12 @@ export interface TrainOrder {
   type: 'goto_depot' | 'goto_station';
   /** Depot tile, or station id for goto_station. */
   tile: number;
+  /** Wait at the station until every wagon is full (order_type.h OLFB_FULL_LOAD). */
+  fullLoad?: boolean;
+  /** Do not pick up cargo here (OLFB_NO_LOAD). */
+  noLoad?: boolean;
+  /** Do not drop cargo here (OUFB_NO_UNLOAD). */
+  noUnload?: boolean;
 }
 
 let nextTrainId = 1;
@@ -580,6 +586,22 @@ export class TrainManager {
   private static readonly LOAD_CYCLE_TICKS = 40;
 
   /** Loading at a station: unload+pay, then load per cycle; depart when done. */
+  /** True if any loadable wagon still has free capacity (for full-load orders). */
+  private hasFreeCapacity(train: Train): boolean {
+    for (const part of train.parts) {
+      const cargoType = part.spec.cargo;
+      if (!cargoType || part.spec.capacity === 0) continue;
+      const capacity = train.parts
+        .filter((p) => p.spec.cargo === cargoType)
+        .reduce((s, p) => s + p.spec.capacity, 0);
+      const aboard = train.cargo
+        .filter((c) => c.type === cargoType)
+        .reduce((s, c) => s + c.amount, 0);
+      if (capacity - aboard > 0) return true;
+    }
+    return false;
+  }
+
   private loadTick(train: Train): void {
     const order = train.orders[train.currentOrder];
     if (!order || order.type !== 'goto_station') {
@@ -593,40 +615,47 @@ export class TrainManager {
     if (train.loadCycle < TrainManager.LOAD_CYCLE_TICKS) return;
     train.loadCycle = 0;
 
-    // 1) Unload + payment: cargo not sourced here pays out
+    // 1) Unload + payment: cargo not sourced here pays out (unless no-unload set)
     let unloaded = false;
-    for (let i = train.cargo.length - 1; i >= 0; i--) {
-      const c = train.cargo[i]!;
-      if (c.sourceStation === stationId) continue;
-      const income = this.hooks.deliver?.(c.type, c.amount, c.sourceStation, stationId, c.loadTick, tick) ?? 0;
-      this.hooks.onIncome?.(income);
-      train.cargo.splice(i, 1);
-      unloaded = true;
-      break; // one batch per cycle (load_amount pacing simplified per-batch)
+    if (!order.noUnload) {
+      for (let i = train.cargo.length - 1; i >= 0; i--) {
+        const c = train.cargo[i]!;
+        if (c.sourceStation === stationId) continue;
+        const income = this.hooks.deliver?.(c.type, c.amount, c.sourceStation, stationId, c.loadTick, tick) ?? 0;
+        this.hooks.onIncome?.(income);
+        train.cargo.splice(i, 1);
+        unloaded = true;
+        break; // one batch per cycle (load_amount pacing simplified per-batch)
+      }
     }
     if (unloaded) return;
 
-    // 2) Load: fill wagon capacity with station cargo matching wagon types
+    // 2) Load: fill wagon capacity with station cargo matching wagon types (unless no-load)
     let loadedAny = false;
-    for (const part of train.parts) {
-      const cargoType = part.spec.cargo;
-      if (!cargoType || part.spec.capacity === 0) continue;
-      const aboard = train.cargo
-        .filter((c) => c.type === cargoType)
-        .reduce((s, c) => s + c.amount, 0);
-      const capacity = train.parts
-        .filter((p) => p.spec.cargo === cargoType)
-        .reduce((s, p) => s + p.spec.capacity, 0);
-      const space = capacity - aboard;
-      if (space <= 0) continue;
-      const res = this.hooks.takeCargo?.(stationId, cargoType, space, tick);
-      if (res && res.amount > 0) {
-        train.cargo.push({ type: cargoType, amount: res.amount, sourceStation: stationId, loadTick: res.enqueueTick });
-        loadedAny = true;
-        break;
+    if (!order.noLoad) {
+      for (const part of train.parts) {
+        const cargoType = part.spec.cargo;
+        if (!cargoType || part.spec.capacity === 0) continue;
+        const aboard = train.cargo
+          .filter((c) => c.type === cargoType)
+          .reduce((s, c) => s + c.amount, 0);
+        const capacity = train.parts
+          .filter((p) => p.spec.cargo === cargoType)
+          .reduce((s, p) => s + p.spec.capacity, 0);
+        const space = capacity - aboard;
+        if (space <= 0) continue;
+        const res = this.hooks.takeCargo?.(stationId, cargoType, space, tick);
+        if (res && res.amount > 0) {
+          train.cargo.push({ type: cargoType, amount: res.amount, sourceStation: stationId, loadTick: res.enqueueTick });
+          loadedAny = true;
+          break;
+        }
       }
     }
     if (loadedAny) return;
+
+    // Full-load: wait at the platform until every loadable wagon is full.
+    if (order.fullLoad && this.hasFreeCapacity(train)) return;
 
     // 3) Done: next order, depart
     train.currentOrder = (train.currentOrder + 1) % Math.max(1, train.orders.length);
