@@ -10,6 +10,7 @@ import { pieceAdvanceCost, trackdirToTrack } from '../sim/trackdir';
 import { RailVehType } from '../sim/data/rail_engines';
 import { HEIGHT_STEP } from './terrain';
 import { InstancePool } from './instances';
+import { box, cyl, merge } from './models';
 
 /** Tile-local piece endpoints matching render/rail.ts PIECES. */
 const PIECE_ENDPOINTS: ReadonlyArray<{ from: [number, number]; to: [number, number] }> = [
@@ -31,14 +32,22 @@ export class TrainRenderer {
     private map: GameMap,
     private trains: TrainManager,
   ) {
-    const engineGeo = new THREE.BoxGeometry(0.85, 0.22, 0.28);
-    engineGeo.translate(0, 0.14, 0);
-    const wagonGeo = new THREE.BoxGeometry(0.8, 0.16, 0.26);
-    wagonGeo.translate(0, 0.11, 0);
-
+    // Loco: hood + raised cab + roof + chimney. Wagon: body + roof. Merged,
+    // vertex-coloured (G-P3) — replaces the two flat boxes.
+    const engineGeo = merge([
+      box(0.62, 0.2, 0.26, 0x27408b, -0.08, 0.03, 0),
+      box(0.24, 0.16, 0.26, 0x1b2c60, 0.28, 0.03, 0), // cab
+      box(0.86, 0.05, 0.28, 0x14204a, 0, 0.23, 0), // roof
+      cyl(0.05, 0.06, 0.12, 0x101418, -0.28, 0.23, 0, 6), // chimney
+    ]);
+    const wagonGeo = merge([
+      box(0.72, 0.16, 0.26, 0x8b5a2b, 0, 0.03, 0),
+      box(0.72, 0.04, 0.28, 0x6a4420, 0, 0.19, 0),
+    ]);
+    const mat = new THREE.MeshStandardNodeMaterial({ vertexColors: true, roughness: 0.5, metalness: 0.25, flatShading: true });
     // R1.3: start at 256 parts, grow with the fleet.
-    this.engines = new InstancePool(engineGeo, new THREE.MeshStandardNodeMaterial({ color: 0x27408b, roughness: 0.5, metalness: 0.3 }), this.group, 256);
-    this.wagons = new InstancePool(wagonGeo, new THREE.MeshStandardNodeMaterial({ color: 0x8b5a2b, roughness: 0.7 }), this.group, 256);
+    this.engines = new InstancePool(engineGeo, mat, this.group, 256);
+    this.wagons = new InstancePool(wagonGeo, mat, this.group, 256);
   }
 
   /** Position along a piece at fraction f (0..1), respecting trackdir orientation. */

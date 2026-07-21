@@ -16,7 +16,8 @@ const chrome = spawn(CHROME, [
   '--remote-allow-origins=*',
   '--no-sandbox',
   '--no-first-run',
-  '--user-data-dir=' + process.env.TEMP + '\\ottd-smoke',
+  '--user-data-dir=' + process.env.TEMP + '\\ottd-smoke-' + Date.now(),
+  '--disable-application-cache',
   '--use-gl=angle',
   '--use-angle=swiftshader',
   '--enable-unsafe-swiftshader',
@@ -49,6 +50,9 @@ async function main() {
   const send = (method, params = {}) => ws.send(JSON.stringify({ id: ++id, method, params }));
   await new Promise((res) => ws.on('open', res));
 
+  // Vite dev-server HMR chatter is not part of the app under test.
+  const isDevNoise = (s) => /\[vite\]|websocket|hmr|failed to connect/i.test(s);
+
   ws.on('message', (data) => {
     const msg = JSON.parse(data.toString());
     if (msg.method === 'Runtime.exceptionThrown') {
@@ -58,31 +62,41 @@ async function main() {
       const t = msg.params.type;
       const text = msg.params.args.map((a) => a.value ?? a.description ?? '').join(' ');
       logs.push(`[${t}] ${text}`);
-      if (t === 'error') errors.push('CONSOLE.ERROR: ' + text);
+      if (t === 'error' && !isDevNoise(text)) errors.push('CONSOLE.ERROR: ' + text);
     } else if (msg.method === 'Log.entryAdded') {
       const e = msg.params.entry;
       logs.push(`[log:${e.level}] ${e.text}`);
-      if (e.level === 'error') errors.push('LOG.ERROR: ' + e.text);
+      if (e.level === 'error' && !isDevNoise(e.text)) errors.push('LOG.ERROR: ' + e.text);
     }
   });
 
   send('Runtime.enable');
   send('Log.enable');
   send('Page.enable');
+  send('Network.enable');
+  send('Network.setCacheDisabled', { cacheDisabled: true });
   await sleep(200);
   send('Page.navigate', { url: URL });
-  await sleep(6000); // landing render
 
-  // Click "Quick start" / start button by evaluating the DOM: trigger a new game.
-  send('Runtime.evaluate', {
-    expression: `(() => {
-      const btns = [...document.querySelectorAll('button')];
-      const b = btns.find(x => /generate|random seed|quick|play/i.test(x.textContent||''));
-      if (b) { b.click(); return 'clicked:'+b.textContent.trim(); }
-      return 'no-start-button:'+btns.map(x=>x.textContent.trim()).join('|');
-    })()`,
-    returnByValue: true,
+  // Poll for the start button (vite's first cold transform of three/webgpu can
+  // take 10-20s), then click it to start a new game.
+  const evalExpr = (expression) => new Promise((res) => {
+    const rid = ++id;
+    ws.send(JSON.stringify({ id: rid, method: 'Runtime.evaluate', params: { expression, returnByValue: true } }));
+    const h = (data) => { const m = JSON.parse(data.toString()); if (m.id === rid) { ws.off('message', h); res(m.result?.result?.value); } };
+    ws.on('message', h);
   });
+  let clicked = false;
+  for (let i = 0; i < 40 && !clicked; i++) {
+    const r = await evalExpr(`(() => {
+      const b = [...document.querySelectorAll('button')].find(x => /generate|random seed|quick|play/i.test(x.textContent||''));
+      if (b) { b.click(); return 'clicked:'+b.textContent.trim(); }
+      return 'wait';
+    })()`);
+    if (typeof r === 'string' && r.startsWith('clicked')) { clicked = true; break; }
+    await sleep(750);
+  }
+  console.log('START:', clicked ? 'clicked' : 'NO BUTTON FOUND');
   await sleep(9000); // worldgen + several render frames on SwiftShader
 
   // G-P2: plant every new entity class (dock/ship/airport/aircraft/tram/
@@ -102,6 +116,10 @@ async function main() {
         towns: sim?.state?.townManager?.towns?.size ?? null,
         ships: sim?.state?.waterAir?.ships?.size ?? null,
         aircraft: sim?.state?.waterAir?.aircraft?.size ?? null,
+        industries: sim?.state?.industryManager?.industries?.size ?? null,
+        rvs: sim?.state?.roadVehicles?.vehicles?.size ?? null,
+        drawCalls: window.renderer?.info?.render?.drawCalls ?? null,
+        triangles: window.renderer?.info?.render?.triangles ?? null,
       });
     })()`, returnByValue: true } }));
   const probe = await new Promise((res) => {

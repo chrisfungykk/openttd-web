@@ -11,6 +11,7 @@ import {
 } from '../sim/road';
 import { HEIGHT_STEP } from './terrain';
 import { InstancePool } from './instances';
+import { box, merge } from './models';
 
 /** Half-piece: center to edge midpoint. RoadBits NW=1 SW=2 SE=4 NE=8. */
 const PIECE_DIRS: ReadonlyArray<{ bit: RoadBits; dx: number; dz: number }> = [
@@ -23,7 +24,10 @@ const PIECE_DIRS: ReadonlyArray<{ bit: RoadBits; dx: number; dz: number }> = [
 export class RoadRenderer {
   readonly group = new THREE.Group();
   private meshes: THREE.InstancedMesh[] = [];
-  private rvPool: InstancePool;
+  private busPool: InstancePool;
+  private truckPool: InstancePool;
+  private tramPool: InstancePool;
+  private rvMat = new THREE.MeshStandardNodeMaterial({ vertexColors: true, roughness: 0.5, metalness: 0.15, flatShading: true });
   private dummy = new THREE.Object3D();
   // R1.2: geometry + material are created once and reused across rebuilds; the
   // old rebuild() allocated fresh geo/mat every call and never disposed them.
@@ -47,9 +51,25 @@ export class RoadRenderer {
     private map: GameMap,
     private rvs: RoadVehicleManager,
   ) {
-    const rvGeo = new THREE.BoxGeometry(0.35, 0.18, 0.2);
-    rvGeo.translate(0, 0.12, 0);
-    this.rvPool = new InstancePool(rvGeo, new THREE.MeshStandardNodeMaterial({ color: 0xcc4422, roughness: 0.5 }), this.group, 256);
+    // Bus: long body + window band + roof. Truck: cab + freight box. Tram:
+    // long body + roof + a pantograph stub. Each a merged, vertex-coloured model.
+    const busGeo = merge([
+      box(0.4, 0.15, 0.2, 0xcf3b2f, 0, 0.02, 0),
+      box(0.42, 0.06, 0.22, 0x2a3038, 0, 0.11, 0), // window band
+      box(0.4, 0.05, 0.2, 0xe0c040, 0, 0.17, 0), // roof
+    ]);
+    const truckGeo = merge([
+      box(0.16, 0.14, 0.2, 0x2f6bcf, -0.13, 0.02, 0), // cab
+      box(0.26, 0.18, 0.22, 0xb0b6be, 0.08, 0.02, 0), // freight box
+    ]);
+    const tramGeo = merge([
+      box(0.44, 0.16, 0.18, 0x2f9c4a, 0, 0.02, 0),
+      box(0.44, 0.05, 0.2, 0x1f6c34, 0, 0.18, 0),
+      box(0.03, 0.1, 0.03, 0x303030, 0, 0.23, 0), // pantograph stub
+    ]);
+    this.busPool = new InstancePool(busGeo, this.rvMat, this.group, 128);
+    this.truckPool = new InstancePool(truckGeo, this.rvMat, this.group, 128);
+    this.tramPool = new InstancePool(tramGeo, this.rvMat, this.group, 64);
     this.rebuild();
   }
 
@@ -155,10 +175,15 @@ export class RoadRenderer {
     make(barrierBarred, this.barrierGeo, this.barrierBarredMat);
   }
 
-  /** Per-frame RV positions along their tile paths. */
+  /** Per-frame RV positions along their tile paths, routed by vehicle type. */
   update(): void {
-    this.rvPool.ensure(this.rvs.vehicles.size);
-    let i = 0;
+    // Upper-bound each pool by the whole fleet (cheap; grows rarely).
+    this.busPool.ensure(this.rvs.vehicles.size);
+    this.truckPool.ensure(this.rvs.vehicles.size);
+    this.tramPool.ensure(this.rvs.vehicles.size);
+    let bi = 0;
+    let ti = 0;
+    let mi = 0;
     const TILE_COST = 192 * 16;
     for (const rv of this.rvs.vehicles.values()) {
       if (rv.state === RvState.InDepot || rv.path.length === 0) continue;
@@ -166,16 +191,27 @@ export class RoadRenderer {
       const cur = rv.path[idx]!;
       const next = rv.path[Math.min(idx + 1, rv.path.length - 1)]!;
       const f = rv.state === RvState.Moving ? Math.min(rv.progress / TILE_COST, 1) : 0;
-      const x = this.map.tileX(cur) + (this.map.tileX(next) - this.map.tileX(cur)) * f + 0.5;
-      const z = this.map.tileY(cur) + (this.map.tileY(next) - this.map.tileY(cur)) * f + 0.5;
+      const cx = this.map.tileX(cur);
+      const cz = this.map.tileY(cur);
+      const nx = this.map.tileX(next);
+      const nz = this.map.tileY(next);
+      const x = cx + (nx - cx) * f + 0.5;
+      const z = cz + (nz - cz) * f + 0.5;
       const h = this.map.tileSlope(cur).minH * HEIGHT_STEP;
+      const angle = (nx !== cx || nz !== cz) ? Math.atan2(nz - cz, nx - cx) : 0;
       this.dummy.position.set(x, h + 0.03, z);
-      this.dummy.rotation.set(0, 0, 0);
+      this.dummy.rotation.set(0, -angle, 0);
       this.dummy.scale.setScalar(1);
       this.dummy.updateMatrix();
-      this.rvPool.setMatrixAt(i++, this.dummy.matrix);
+      const pool = rv.spec.tram ? this.tramPool : rv.spec.cargo === 'passengers' ? this.busPool : this.truckPool;
+      const slot = rv.spec.tram ? mi++ : rv.spec.cargo === 'passengers' ? bi++ : ti++;
+      pool.setMatrixAt(slot, this.dummy.matrix);
     }
-    this.rvPool.count = i;
-    this.rvPool.flush();
+    this.busPool.count = bi;
+    this.truckPool.count = ti;
+    this.tramPool.count = mi;
+    this.busPool.flush();
+    this.truckPool.flush();
+    this.tramPool.flush();
   }
 }

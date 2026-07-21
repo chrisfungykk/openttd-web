@@ -67,8 +67,13 @@ export class InstancePool {
   setMatrixAt(i: number, m: THREE.Matrix4): void {
     this.mesh.setMatrixAt(i, m);
   }
+  /** Per-instance tint (company livery hook). three lazily allocates the buffer. */
+  setColorAt(i: number, color: THREE.Color): void {
+    this.mesh.setColorAt(i, color);
+  }
   flush(): void {
     this.mesh.instanceMatrix.needsUpdate = true;
+    if (this.mesh.instanceColor) this.mesh.instanceColor.needsUpdate = true;
   }
 
   /** Dispose the mesh + shared geo/mat (call when the renderer goes away). */

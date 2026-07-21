@@ -1,64 +1,73 @@
 /**
- * House rendering — instanced boxes sized/colored by house type (G0).
+ * House rendering (G-P3) — five archetype silhouettes bucketed from the house
+ * spec (church, monument/park, cottage, townhouse, tower block) instead of the
+ * old two flat boxes. Industries moved to render/industries.ts. Each archetype
+ * is a merged, vertex-coloured geometry drawn by one growable InstancePool.
  */
 
 import * as THREE from 'three/webgpu';
 import { GameMap } from '../sim/map';
 import { isHouseTile, getHouseType } from '../sim/town';
-import { isIndustryTile } from '../sim/industry';
 import { HOUSE_BY_ID } from '../sim/data/houses';
 import { HEIGHT_STEP } from './terrain';
 import { InstancePool } from './instances';
+import { box, cone, roof, merge } from './models';
+
+type Bucket = 'church' | 'monument' | 'cottage' | 'townhouse' | 'tower';
+
+/** Map a house spec to a silhouette bucket (name keyword + population). */
+function bucketOf(name: string | undefined, pop: number): Bucket {
+  if (name && /CHURCH/.test(name)) return 'church';
+  if (pop === 0) return 'monument'; // parks, fountains, statues
+  if (pop < 50) return 'cottage';
+  if (pop < 130) return 'townhouse';
+  return 'tower';
+}
+
+function templates(): Record<Bucket, THREE.BufferGeometry> {
+  return {
+    cottage: merge([box(0.5, 0.3, 0.5, 0xc8a87c), roof(0.6, 0.26, 0.6, 0x8a4b32, 0, 0.3, 0)]),
+    townhouse: merge([box(0.55, 0.6, 0.5, 0xb89068), roof(0.62, 0.28, 0.56, 0x6e4028, 0, 0.6, 0)]),
+    tower: merge([box(0.5, 1.05, 0.5, 0x93a3b3), box(0.54, 0.08, 0.54, 0x6f8090, 0, 1.05, 0)]),
+    church: merge([box(0.42, 0.45, 0.6, 0xcdc4b0), roof(0.5, 0.22, 0.66, 0x5a5048, 0, 0.45, 0), cone(0.1, 0.55, 0x4a4038, 0, 0.45, -0.28, 6)]),
+    monument: merge([box(0.7, 0.05, 0.7, 0x3f6d3a), cone(0.09, 0.32, 0xb0b4ba, 0, 0.05, 0, 6)]),
+  };
+}
 
 export class HouseRenderer {
   readonly group = new THREE.Group();
-  private small: InstancePool;
-  private tall: InstancePool;
-  private industry: InstancePool;
+  private mat = new THREE.MeshStandardNodeMaterial({ vertexColors: true, roughness: 0.75, flatShading: true });
+  private pools: Record<Bucket, InstancePool>;
   private dummy = new THREE.Object3D();
 
   constructor(private map: GameMap) {
-    const smallGeo = new THREE.BoxGeometry(0.7, 0.35, 0.7);
-    smallGeo.translate(0, 0.175, 0);
-    const tallGeo = new THREE.BoxGeometry(0.6, 0.9, 0.6);
-    tallGeo.translate(0, 0.45, 0);
-    const indGeo = new THREE.BoxGeometry(0.85, 0.5, 0.85);
-    indGeo.translate(0, 0.25, 0);
-
-    // R1.3: pools start at 1024 and grow with the town/industry footprint.
-    this.small = new InstancePool(smallGeo, new THREE.MeshStandardNodeMaterial({ color: 0xb08968, roughness: 0.8 }), this.group, 1024);
-    this.tall = new InstancePool(tallGeo, new THREE.MeshStandardNodeMaterial({ color: 0x8899aa, roughness: 0.6 }), this.group, 1024);
-    this.industry = new InstancePool(indGeo, new THREE.MeshStandardNodeMaterial({ color: 0x776644, roughness: 0.7, metalness: 0.2 }), this.group, 512);
+    const tpl = templates();
+    const mk = (b: Bucket, initial: number): InstancePool => new InstancePool(tpl[b], this.mat, this.group, initial);
+    this.pools = {
+      cottage: mk('cottage', 1024),
+      townhouse: mk('townhouse', 1024),
+      tower: mk('tower', 512),
+      church: mk('church', 128),
+      monument: mk('monument', 128),
+    };
     this.rebuild();
   }
 
   rebuild(): void {
     const map = this.map;
-    const smallM: THREE.Matrix4[] = [];
-    const tallM: THREE.Matrix4[] = [];
-    const indM: THREE.Matrix4[] = [];
+    const mats: Record<Bucket, THREE.Matrix4[]> = { church: [], monument: [], cottage: [], townhouse: [], tower: [] };
     for (let t = 0; t < map.size; t++) {
-      if (isIndustryTile(map, t)) {
-        const h = map.tileSlope(t).minH * HEIGHT_STEP;
-        this.dummy.position.set(map.tileX(t) + 0.5, h, map.tileY(t) + 0.5);
-        this.dummy.rotation.set(0, 0, 0);
-        this.dummy.scale.setScalar(1);
-        this.dummy.updateMatrix();
-        indM.push(this.dummy.matrix.clone());
-        continue;
-      }
       if (!isHouseTile(map, t)) continue;
       const spec = HOUSE_BY_ID.get(getHouseType(map, t));
+      const bucket = bucketOf(spec?.name, spec?.population ?? 0);
       const h = map.tileSlope(t).minH * HEIGHT_STEP;
       this.dummy.position.set(map.tileX(t) + 0.5, h, map.tileY(t) + 0.5);
       this.dummy.rotation.set(0, ((t * 13) % 4) * (Math.PI / 2), 0);
       this.dummy.scale.setScalar(1);
       this.dummy.updateMatrix();
-      ((spec?.population ?? 0) > 100 ? tallM : smallM).push(this.dummy.matrix.clone());
+      mats[bucket].push(this.dummy.matrix.clone());
     }
-    this.fill(this.small, smallM);
-    this.fill(this.tall, tallM);
-    this.fill(this.industry, indM);
+    for (const b of Object.keys(mats) as Bucket[]) this.fill(this.pools[b], mats[b]);
   }
 
   private fill(pool: InstancePool, mats: THREE.Matrix4[]): void {

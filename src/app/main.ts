@@ -7,15 +7,18 @@
 
 import * as THREE from 'three/webgpu';
 import { Simulation, DAY_TICKS, MILLISECONDS_PER_TICK } from '../sim';
+import { TileType } from '../sim/map';
 import { TerrainRenderer } from '../render/terrain';
 import { TreeRenderer } from '../render/trees';
 import { RailRenderer } from '../render/rail';
 import { TrainRenderer } from '../render/trains';
 import { RoadRenderer } from '../render/road';
 import { HouseRenderer } from '../render/houses';
+import { IndustryRenderer } from '../render/industries';
 import { StationStructureRenderer } from '../render/stations';
 import { ShipRenderer } from '../render/watercraft';
 import { AircraftRenderer } from '../render/aircraft';
+import { ParticleRenderer } from '../render/particles';
 import { Toolbar } from '../ui/toolbar';
 import { OrbitIsoCamera } from '../render/camera';
 import { TilePicker } from '../render/picking';
@@ -23,7 +26,8 @@ import { registerServiceWorker } from './pwa';
 import { createRenderer } from '../render/backend';
 import { PostFx } from '../render/postfx';
 import { makeDockTile, makeAirportTile, Ship, Aircraft, VState } from '../sim/watervehicles';
-import { makeRoadNormal, makeRoadCrossing, RoadBits } from '../sim/road';
+import { makeRoadNormal, makeRoadCrossing, RoadBits, RoadVehicle, RvState } from '../sim/road';
+import { ROAD_ENGINES } from '../sim/data/road_engines';
 import { makeCanal, makeLockTile, LockPart } from '../sim/water';
 import { SHIP_ENGINES, AIRCRAFT_ENGINES } from '../sim/data/water_air_engines';
 import { installTheme } from '../ui/theme';
@@ -93,6 +97,7 @@ async function startGame(sim: Simulation, veil: HTMLElement): Promise<void> {
   const { renderer, backend } = await createRenderer();
   renderer.setSize(window.innerWidth, window.innerHeight);
   container!.appendChild(renderer.domElement);
+  (window as unknown as Record<string, unknown>)['renderer'] = renderer; // QA/perf probe
 
   const scene = new THREE.Scene();
   scene.background = skyTexture();
@@ -115,6 +120,10 @@ async function startGame(sim: Simulation, veil: HTMLElement): Promise<void> {
   scene.add(roadRenderer.group);
   const houseRenderer = new HouseRenderer(map);
   scene.add(houseRenderer.group);
+  const industryRenderer = new IndustryRenderer(map, sim.state.industryManager);
+  scene.add(industryRenderer.group);
+  const particleRenderer = new ParticleRenderer(map, sim.state.industryManager);
+  scene.add(particleRenderer.group);
   // G-P2 coverage: dock/airport/buoy/lock structures + ships + aircraft.
   const stationStructRenderer = new StationStructureRenderer(map);
   scene.add(stationStructRenderer.group);
@@ -284,10 +293,54 @@ async function startGame(sim: Simulation, veil: HTMLElement): Promise<void> {
     }
     makeRoadCrossing(map, map.tileXY(cx + 2, cy - 4), 0);
 
+    // A bus, a truck, and a tram running the road → bus/truck/tram silhouettes.
+    const roadPath: number[] = [];
+    for (let i = 0; i < 5; i++) roadPath.push(map.tileXY(cx + i, cy - 3));
+    const rvm = sim.state.roadVehicles;
+    const spawnRv = (spec: typeof ROAD_ENGINES[number], startIdx: number): void => {
+      const rv = new RoadVehicle(spec, roadPath[0]!);
+      rv.path = roadPath.slice();
+      rv.pathIdx = startIdx;
+      rv.progress = 1000;
+      rv.state = RvState.Moving;
+      rvm.vehicles.set(rv.id, rv);
+    };
+    const busSpec = ROAD_ENGINES[0]!; // passenger bus
+    const truckSpec = ROAD_ENGINES.find((e) => e.cargo !== 'passengers') ?? busSpec;
+    spawnRv(busSpec, 1);
+    spawnRv(truckSpec, 3);
+    spawnRv({ ...busSpec, tram: true }, 2); // faux tram (no default tram engines exist)
+
+    // A row of industries north of the cluster (flatten+clear the footprint so
+    // the Clear+Flat build check passes) → per-type models + smoke plumes.
+    const level = map.height[map.tileXY(cx, cy)]!;
+    const flattenClear = (x0: number, y0: number, w: number, hh: number): void => {
+      for (let dy = 0; dy <= hh; dy++) for (let dx = 0; dx <= w; dx++) {
+        const gx = x0 + dx, gy = y0 + dy;
+        if (map.isValidXY(gx, gy)) map.height[map.tileXY(gx, gy)] = level;
+      }
+      for (let dy = 0; dy < hh; dy++) for (let dx = 0; dx < w; dx++) {
+        const gx = x0 + dx, gy = y0 + dy;
+        if (map.isValidXY(gx, gy)) map.setTileType(map.tileXY(gx, gy), TileType.Clear);
+      }
+    };
+    const im = sim.state.industryManager;
+    const placeIndustry = (specId: string, x0: number, y0: number, w: number, hh: number): void => {
+      flattenClear(x0, y0, w, hh);
+      im.build(specId, x0, y0);
+    };
+    placeIndustry('power_station', cx - 9, cy - 9, 4, 4);
+    placeIndustry('factory', cx - 3, cy - 9, 4, 4);
+    placeIndustry('farm', cx + 4, cy - 9, 3, 3);
+    placeIndustry('oil_refinery', cx + 8, cy - 9, 4, 4);
+
     stationStructRenderer.rebuild();
     roadRenderer.rebuild();
     railRenderer.rebuild();
-    for (let dy = -6; dy <= 6; dy++) for (let dx = -6; dx <= 8; dx++) {
+    industryRenderer.rebuild();
+    particleRenderer.rebuild();
+    houseRenderer.rebuild();
+    for (let dy = -11; dy <= 8; dy++) for (let dx = -11; dx <= 14; dx++) {
       const gx = cx + dx;
       const gy = cy + dy;
       if (map.isValidXY(gx, gy)) terrain.rebuildChunkAt(gx, gy);
@@ -376,6 +429,8 @@ async function startGame(sim: Simulation, veil: HTMLElement): Promise<void> {
       railRenderer.rebuild();
       roadRenderer.rebuild();
       stationStructRenderer.rebuild();
+      industryRenderer.rebuild();
+      particleRenderer.rebuild();
     }
 
     // R1.1: houses/roads rebuild only when a town actually built something;
@@ -410,6 +465,7 @@ async function startGame(sim: Simulation, veil: HTMLElement): Promise<void> {
     roadRenderer.update();
     shipRenderer.update();
     aircraftRenderer.update();
+    particleRenderer.update(dt / 1000);
     // Sun shadow frustum follows the camera target for crisp nearby shadows.
     sun.position.copy(cam.target).add(sunOffset);
     sun.target.position.copy(cam.target);

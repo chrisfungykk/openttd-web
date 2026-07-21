@@ -1,7 +1,13 @@
 # Progress
 
 Current phase: **Graphics re-port run (plan `i-have-a-graphical-encapsulated-meteor.md`, G-P1…G-P5).
-G-P2 (missing-entity coverage) shipped 2026-07-22 — ships + aircraft renderers wired into the frame loop
+G-P3 (art pass — per-type models) shipped 2026-07-22 — a procedural low-poly model library
+(`render/models.ts`, merged vertex-coloured geometry, no external assets), per-industry-type models
+(11 types: cooling towers / chimneys / headframe / silo / derricks / flare…), five house archetypes
+(church/monument/cottage/townhouse/tower), bus/truck/tram + engine/wagon + ship/aircraft silhouettes, and
+an instanced industry smoke-plume particle system. On-device smoke: **70 draw calls, 2.06M tris, zero JS
+errors**; every industry type visually distinct with rising smoke. 409 tests green, zero determinism churn
+(render-only). G-P2 (missing-entity coverage) shipped 2026-07-22 — ships + aircraft renderers wired into the frame loop
 (previously fully simulated but never drawn), dock/airport/buoy/lock structure geometry (docks & airports
 no longer misrender as rail decks — rail.ts now guards to stationType RAIL=0), tram rails (m3 bits),
 level-crossing road+rail strips + barrier posts, distinct teal canal water. Every sim entity class now has
@@ -29,6 +35,51 @@ every phase tagged and CI-verified on GitHub.
 - P18: WebGPU pass, post-processing, PWA, perf tuning at 4096², public deploy (deploy.yml ready; **blocked on repo being private — Pages needs a public repo**, owner decision)
 
 ## Phase log
+
+### G-P3 — Art pass: per-type procedural models + smoke particles (2026-07-22)
+
+Third phase of the graphics re-port run. Kills the placeholder-cube look: every entity class gets a
+distinct low-poly silhouette. Presentation-only — zero `src/sim` changes, 409 tests + determinism
+byte-identical. **70 draw calls / 2.06M triangles** on the coverage scene (heavy instancing keeps calls
+flat); on-device smoke zero JS errors.
+
+- **`src/render/models.ts`** (new) — a procedural geometry library: `box`/`cyl`/`cone`/`roof` primitives
+  (base-at-y, vertex-painted) + `merge` (`BufferGeometryUtils.mergeGeometries`) so a whole multi-part,
+  multi-colour model is one `BufferGeometry` drawn under a single vertex-colour material — one instanced
+  draw call per model. No external asset packs (Kenney/Quaternius deferred): everything generated, works
+  offline on any backend.
+- **`src/render/industries.ts`** (new) — one model per industry `spec.id` (coal/iron headframe + winding
+  wheel, power-station cooling towers + chimney, factory hall + twin chimneys, sawmill + log pile, forest
+  conifer cluster, oil refinery tanks + distillation column + flare, steel-mill blast furnace, farm barn +
+  domed silo, oil-well derricks, bank portico). Same-type industries batch into one InstancedMesh. Replaces
+  the single shared box in houses.ts (farm = factory = mine → each distinct).
+- **`src/render/houses.ts`** (rewritten) — five archetype silhouettes bucketed from the house spec
+  (church + spire, monument/park, cottage + pitched roof, townhouse, tower block) instead of two flat
+  boxes; industries removed (now in industries.ts).
+- **Vehicle silhouettes** — `trains.ts` loco (hood + cab + roof + chimney) + wagon; `road.ts` bus (window
+  band) / truck (cab + freight box) / tram (body + pantograph), routed by `spec.cargo`/`spec.tram` into
+  three pools; `watercraft.ts` ship (hull + bridge + funnel); `aircraft.ts` plane (fuselage + swept wings +
+  tail fin). `InstancePool` gained a `setColorAt` per-instance tint hook (company-livery ready for MP;
+  single-company colours baked into geometry for now).
+- **`src/render/particles.ts`** (new) — `ParticleRenderer`: an instanced low-poly-sphere smoke/steam plume
+  rising from each producing industry with a chimney/cooling tower (7 puffs/emitter, staggered phase,
+  grow-then-fade), one draw call for all plumes, animated from wall-clock dt. Wired into the frame loop.
+- **`src/app/main.ts`** — constructs the industry + particle renderers; `coverageDemo()` (key `6`) extended
+  to flatten+build a row of industries (power station / factory / farm / refinery) and spawn a bus, truck,
+  and tram so the art pass is visible in one screenshot. Exposes `window.renderer` for the draw-call probe.
+
+**Gate checklist**
+- [x] Per-industry-type models (11) + 5 house archetypes — no shared placeholder box for any class
+- [x] Bus/truck/tram + loco/wagon + ship/aircraft silhouettes; per-instance tint hook
+- [x] Industry smoke/steam particle system (instanced, animated), wired into the loop
+- [x] typecheck + lint + build green; **409 tests, zero determinism-snapshot churn** (render-only)
+- [x] On-device (headless Chrome/SwiftShader CDP): all industry types distinct + smoke plumes; **70 draw
+      calls, 2.06M tris, zero JS errors**
+
+**Deferred (documented → G-P5)**: external GLB asset packs (Kenney/Quaternius) as an alternate art mode;
+per-instance company livery (infra done, needs multi-company/MP to be visible); BatchedMesh multi-geometry
+batching (per-type InstancedMesh is fine at these counts); LOD for distant houses/trees; animated cranes /
+lock water / windsocks; smoke for breakdowns (industry plumes only for now).
 
 ### G-P2 — Missing-entity coverage (ships, aircraft, docks, airports, trams, crossings, canals, locks) (2026-07-22)
 
