@@ -21,6 +21,7 @@ export interface ToolbarHooks {
   onRotateCW?: () => void;
   onRotateCCW?: () => void;
   onIsoReset?: () => void;
+  onTogglePerf?: () => void;
 }
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -75,6 +76,7 @@ export class Toolbar {
 
     // Group 4: session
     const g3 = this.group(bar);
+    this.tbtn(g3, '📊', 'Performance HUD  (P)', () => this.hooks.onTogglePerf?.());
     this.tbtn(g3, '⭳', 'Save game  (Ctrl+S)', () => this.hooks.onSave?.());
     this.tbtn(g3, '☰', 'Main menu', () => this.hooks.onMenu?.());
 

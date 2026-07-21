@@ -20,6 +20,7 @@ import { registerServiceWorker } from './pwa';
 import { createRenderer } from '../render/backend';
 import { installTheme } from '../ui/theme';
 import { showLanding, type StartConfig } from '../ui/landing';
+import { PerfHud } from '../ui/perf_hud';
 
 registerServiceWorker();
 installTheme();
@@ -72,7 +73,11 @@ function startGame(sim: Simulation, veil: HTMLElement): void {
   scene.add(terrain.group);
   const treeRenderer = new TreeRenderer(map);
   scene.add(treeRenderer.group);
-  let lastTreeRefreshDay = 0;
+  // R1.1 render dirty-tracking: gate house/road rebuilds on the town buildVersion,
+  // trees on a wall-clock throttle, window refresh on the day boundary.
+  let seenBuildVersion = -1;
+  let lastTreeRebuild = 0;
+  let lastDay = -1;
   const railRenderer = new RailRenderer(map);
   scene.add(railRenderer.group);
   const trainRenderer = new TrainRenderer(map, sim.state.trainManager);
@@ -99,8 +104,11 @@ function startGame(sim: Simulation, veil: HTMLElement): void {
   const picker = new TilePicker(map);
   scene.add(picker.highlight);
   let picked: { x: number; y: number } | null = null;
+  // R1.5: record the cursor and raycast at most once per frame in loop(), not on
+  // every mousemove event (the CPU raycast was the mousemove hot path).
+  let pendingPick: { x: number; y: number } | null = null;
   renderer.domElement.addEventListener('mousemove', (e) => {
-    picked = picker.pick(e.clientX, e.clientY, renderer.domElement, cam.camera, terrain.group);
+    pendingPick = { x: e.clientX, y: e.clientY };
   });
 
   const pendingRebuilds: Array<{ x: number; y: number }> = [];
@@ -117,18 +125,21 @@ function startGame(sim: Simulation, veil: HTMLElement): void {
     URL.revokeObjectURL(a.href);
   };
 
+  const perfHud = new PerfHud(container!);
   const toolbar = new Toolbar(container!, sim, {
     onSave: () => void saveNow(),
     onMenu: () => location.reload(),
     onRotateCW: () => cam.snapRotate(1),
     onRotateCCW: () => cam.snapRotate(-1),
     onIsoReset: () => cam.toggleIso(),
+    onTogglePerf: () => perfHud.toggle(),
   });
 
   // ---- input: hotkeys ----
   window.addEventListener('keydown', (e) => {
     if (e.key === ' ') { e.preventDefault(); toolbar.togglePause(); return; }
     if (e.ctrlKey && e.key === 's') { e.preventDefault(); void saveNow(); return; }
+    if (e.key === 'p' || e.key === 'P') { perfHud.toggle(); return; }
     if (e.key === '5') { buildDemoLine(); return; }
   });
 
@@ -207,13 +218,20 @@ function startGame(sim: Simulation, veil: HTMLElement): void {
     fpsTime += dt;
     if (fpsTime >= 500) { fps = Math.round((frames * 1000) / fpsTime); frames = 0; fpsTime = 0; }
 
+    let simMs = 0;
     if (!toolbar.controls.paused) {
       accumulator += dt * toolbar.controls.speed;
+      // R1.7: cap the backlog so a GC/tab-switch pause can't queue a huge tick
+      // burst (a single 512-tick stall). At most ~256 ticks catch up per frame.
+      const maxBacklog = MILLISECONDS_PER_TICK * 256;
+      if (accumulator > maxBacklog) accumulator = maxBacklog;
+      const t0 = performance.now();
       let guard = 0;
-      while (accumulator >= MILLISECONDS_PER_TICK && guard++ < 512) {
+      while (accumulator >= MILLISECONDS_PER_TICK && guard++ < 256) {
         sim.tick();
         accumulator -= MILLISECONDS_PER_TICK;
       }
+      simMs = performance.now() - t0;
     } else {
       accumulator = 0;
     }
@@ -232,20 +250,55 @@ function startGame(sim: Simulation, veil: HTMLElement): void {
       roadRenderer.rebuild();
     }
 
-    const curDay = Math.floor(sim.state.tick / DAY_TICKS);
-    if (curDay !== lastTreeRefreshDay) {
-      lastTreeRefreshDay = curDay;
-      treeRenderer.rebuild();
+    // R1.1: houses/roads rebuild only when a town actually built something;
+    // trees on a ≥1s wall-clock throttle (they change continuously via the tile
+    // loop, so a version counter would fire every frame at fast-forward); open
+    // windows refresh on the day boundary. Replaces the old per-day 3× full-map
+    // rebuild that scanned every tile every game day (worse at fast-forward).
+    const buildVersion = sim.state.townManager.buildVersion;
+    if (buildVersion !== seenBuildVersion) {
+      seenBuildVersion = buildVersion;
       houseRenderer.rebuild();
       roadRenderer.rebuild();
+    }
+    if (!toolbar.controls.paused && now - lastTreeRebuild >= 1000) {
+      lastTreeRebuild = now;
+      treeRenderer.rebuild();
+    }
+    const curDay = Math.floor(sim.state.tick / DAY_TICKS);
+    if (curDay !== lastDay) {
+      lastDay = curDay;
       toolbar.refresh();
+    }
+
+    // R1.5: at most one raycast per frame, from the latest cursor position.
+    if (pendingPick) {
+      picked = picker.pick(pendingPick.x, pendingPick.y, renderer.domElement, cam.camera, terrain.group);
+      pendingPick = null;
     }
 
     cam.tick(dt / 1000);
     trainRenderer.update();
     roadRenderer.update();
+    const r0 = performance.now();
     renderer.render(scene, cam.camera);
+    const renderMs = performance.now() - r0;
     toolbar.updateStatus(fps);
+
+    if (perfHud.visible) {
+      const info = renderer.info;
+      const heap = (performance as unknown as { memory?: { usedJSHeapSize: number } }).memory;
+      const st = sim.state;
+      perfHud.update({
+        fps, simMs, renderMs,
+        drawCalls: info.render.calls,
+        triangles: info.render.triangles,
+        geometries: info.memory.geometries,
+        textures: info.memory.textures,
+        heapMB: heap ? Math.round(heap.usedJSHeapSize / 1048576) : null,
+        instances: `veh ${st.trainManager.trains.size}/${st.roadVehicles.vehicles.size} · twn ${st.townManager.towns.size} · ind ${st.industryManager.industries.size}`,
+      }, now);
+    }
 
     if (!started) { started = true; veil.style.opacity = '0'; setTimeout(() => veil.remove(), 420); }
     requestAnimationFrame(loop);

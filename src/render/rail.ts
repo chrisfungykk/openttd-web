@@ -39,10 +39,32 @@ const PIECES: ReadonlyArray<{ bit: TrackBits; from: [number, number]; to: [numbe
 
 export class RailRenderer {
   readonly group = new THREE.Group();
-  private meshes: THREE.Object3D[] = [];
+  private meshes: THREE.InstancedMesh[] = [];
+
+  // R1.2: geometry + material caches. The old rebuild() created fresh geo/mat
+  // on every game-day rebuild and never disposed the removed meshes — an
+  // unbounded GPU leak. Now geo/mat live for the renderer's lifetime and only
+  // the lightweight InstancedMesh wrappers are recreated (+ disposed) per build.
+  private railGeo = new THREE.BoxGeometry(1, 0.04, 0.22);
+  private railMats = new Map<RailType, THREE.MeshStandardMaterial>();
+  private depotGeo = new THREE.BoxGeometry(0.8, 0.3, 0.8);
+  private depotMat = new THREE.MeshStandardMaterial({ color: 0x555577, roughness: 0.7 });
+  private portalGeo = new THREE.BoxGeometry(0.9, 0.4, 0.5);
+  private portalMat = new THREE.MeshStandardMaterial({ color: 0x776655, roughness: 0.8 });
+  private deckGeo = new THREE.BoxGeometry(1, 0.08, 0.7);
+  private deckMat = new THREE.MeshStandardMaterial({ color: 0x8b6f47, roughness: 0.75 });
+  private signalGeo = (() => { const g = new THREE.BoxGeometry(0.06, 0.24, 0.06); g.translate(0, 0.12, 0); return g; })();
+  private signalGreenMat = new THREE.MeshStandardMaterial({ color: 0x22cc44, emissive: 0x22cc44, emissiveIntensity: 0.5 });
+  private signalRedMat = new THREE.MeshStandardMaterial({ color: 0xdd2222, emissive: 0xdd2222, emissiveIntensity: 0.5 });
 
   constructor(private map: GameMap) {
     this.rebuild();
+  }
+
+  private railMatOf(rt: RailType): THREE.MeshStandardMaterial {
+    let m = this.railMats.get(rt);
+    if (!m) this.railMats.set(rt, (m = new THREE.MeshStandardMaterial({ color: RAIL_COLORS[rt], roughness: 0.4, metalness: 0.6 })));
+    return m;
   }
 
   private tileBaseHeight(t: number): number {
@@ -50,13 +72,13 @@ export class RailRenderer {
   }
 
   rebuild(): void {
-    for (const m of this.meshes) this.group.remove(m);
+    for (const m of this.meshes) {
+      this.group.remove(m);
+      m.dispose(); // free the instance buffer; cached geo/mat live on
+    }
     this.meshes = [];
 
     const map = this.map;
-    const railGeoms: THREE.BoxGeometry[] = [];
-    void railGeoms;
-
     const matrices = new Map<RailType, THREE.Matrix4[]>();
     const depotMatrices: THREE.Matrix4[] = [];
     const portalMatrices: THREE.Matrix4[] = [];
@@ -166,72 +188,21 @@ export class RailRenderer {
       }
     }
 
-    // Build instanced meshes
-    for (const [rt, arr] of matrices) {
-      const geo = new THREE.BoxGeometry(1, 0.04, 0.22);
-      const mesh = new THREE.InstancedMesh(
-        geo,
-        new THREE.MeshStandardMaterial({ color: RAIL_COLORS[rt], roughness: 0.4, metalness: 0.6 }),
-        arr.length,
-      );
-      arr.forEach((m, i) => mesh.setMatrixAt(i, m));
-      mesh.instanceMatrix.needsUpdate = true;
-      this.group.add(mesh);
-      this.meshes.push(mesh);
-    }
-
-    if (depotMatrices.length > 0) {
-      const mesh = new THREE.InstancedMesh(
-        new THREE.BoxGeometry(0.8, 0.3, 0.8),
-        new THREE.MeshStandardMaterial({ color: 0x555577, roughness: 0.7 }),
-        depotMatrices.length,
-      );
-      depotMatrices.forEach((m, i) => mesh.setMatrixAt(i, m));
-      mesh.instanceMatrix.needsUpdate = true;
-      this.group.add(mesh);
-      this.meshes.push(mesh);
-    }
-
-    if (portalMatrices.length > 0) {
-      const mesh = new THREE.InstancedMesh(
-        new THREE.BoxGeometry(0.9, 0.4, 0.5),
-        new THREE.MeshStandardMaterial({ color: 0x776655, roughness: 0.8 }),
-        portalMatrices.length,
-      );
-      portalMatrices.forEach((m, i) => mesh.setMatrixAt(i, m));
-      mesh.instanceMatrix.needsUpdate = true;
-      this.group.add(mesh);
-      this.meshes.push(mesh);
-    }
-
-    if (deckMatrices.length > 0) {
-      const mesh = new THREE.InstancedMesh(
-        new THREE.BoxGeometry(1, 0.08, 0.7),
-        new THREE.MeshStandardMaterial({ color: 0x8b6f47, roughness: 0.75 }),
-        deckMatrices.length,
-      );
-      deckMatrices.forEach((m, i) => mesh.setMatrixAt(i, m));
-      mesh.instanceMatrix.needsUpdate = true;
-      this.group.add(mesh);
-      this.meshes.push(mesh);
-    }
-
-    for (const [mats, color] of [
-      [signalGreen, 0x22cc44],
-      [signalRed, 0xdd2222],
-    ] as Array<[THREE.Matrix4[], number]>) {
-      if (mats.length === 0) continue;
-      const geo = new THREE.BoxGeometry(0.06, 0.24, 0.06);
-      geo.translate(0, 0.12, 0);
-      const mesh = new THREE.InstancedMesh(
-        geo,
-        new THREE.MeshStandardMaterial({ color, emissive: color, emissiveIntensity: 0.5 }),
-        mats.length,
-      );
+    // Build instanced-mesh wrappers reusing the cached geometry + materials.
+    const add = (mats: THREE.Matrix4[], geo: THREE.BufferGeometry, mat: THREE.Material): void => {
+      if (mats.length === 0) return;
+      const mesh = new THREE.InstancedMesh(geo, mat, mats.length);
       mats.forEach((m, i) => mesh.setMatrixAt(i, m));
       mesh.instanceMatrix.needsUpdate = true;
       this.group.add(mesh);
       this.meshes.push(mesh);
-    }
+    };
+
+    for (const [rt, arr] of matrices) add(arr, this.railGeo, this.railMatOf(rt));
+    add(depotMatrices, this.depotGeo, this.depotMat);
+    add(portalMatrices, this.portalGeo, this.portalMat);
+    add(deckMatrices, this.deckGeo, this.deckMat);
+    add(signalGreen, this.signalGeo, this.signalGreenMat);
+    add(signalRed, this.signalGeo, this.signalRedMat);
   }
 }

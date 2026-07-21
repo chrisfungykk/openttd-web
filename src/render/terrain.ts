@@ -85,7 +85,10 @@ export class TerrainRenderer {
 
     const positions = new Float32Array(w * h * 4 * 3);
     const colors = new Float32Array(w * h * 4 * 3);
-    const indices = new Uint32Array(w * h * 6);
+    // R1.4: a chunk has at most CHUNK_SIZE²·4 = 16384 verts < 65536, so 16-bit
+    // indices suffice — halves the index buffer vs Uint32. (Dropping the vertex
+    // normals is deferred: it needs an on-device visual check on a real GPU.)
+    const indices = new Uint16Array(w * h * 6);
 
     let vi = 0;
     let ii = 0;

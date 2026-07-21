@@ -19,7 +19,7 @@ import { GameMap, Slope, TileType } from './map';
 import type { Randomizer } from './random';
 import { ClearGround, getClearGround, makeClear } from './clear';
 import { RoadBits, RoadBuilder, isRoadTile, makeRoadNormal } from './road';
-import { HOUSE_SPECS, HouseSpec } from './data/houses';
+import { HOUSE_SPECS, HOUSE_BY_ID, HouseSpec } from './data/houses';
 import { englishOriginalTownName } from './data/townnames';
 import { StationManager } from './station';
 import { Prices } from './prices';
@@ -111,6 +111,13 @@ export class TownManager {
   towns = new Map<number, Town>();
   private nextId = 1;
   private roadBuilder: RoadBuilder;
+  /**
+   * Render dirty-counter (R1.1): bumped whenever town growth changes a house or
+   * road tile, so the renderer rebuilds houses/roads only on actual change
+   * instead of every game day. Purely observational — never hashed or saved,
+   * so determinism + save/load are unaffected.
+   */
+  buildVersion = 0;
 
   constructor(
     private map: GameMap,
@@ -346,6 +353,7 @@ export class TownManager {
       if (((r >>> 8) & 3) === 0) {
         const bits = dir === 0 || dir === 2 ? RoadBits.X : RoadBits.Y;
         this.roadBuilder.build(nt, bits, true);
+        this.buildVersion++; // render dirty-counter (R1.1)
         cur = nt;
         built = true;
       }
@@ -373,6 +381,7 @@ export class TownManager {
     t.numHouses++;
     t.population += spec.population;
     this.updateRadius(t);
+    this.buildVersion++; // render dirty-counter (R1.1)
     return true;
   }
 
@@ -402,7 +411,7 @@ export class TownManager {
   houseTileLoop(tile: number, tick: number): void {
     if (!this.stations) return;
     const houseId = getHouseType(this.map, tile);
-    const spec: HouseSpec | undefined = HOUSE_SPECS.find((h) => h.id === houseId);
+    const spec: HouseSpec | undefined = HOUSE_BY_ID.get(houseId);
     if (!spec) return;
 
     const r = this.rng.next();

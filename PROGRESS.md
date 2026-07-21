@@ -1,6 +1,6 @@
 # Progress
 
-Current phase: **Camera/perf/towns run (v0.20.x→v0.21.x, 4 STOP-gated phases). Phase C1 shipped (2026-07-21): bounded zoom + free-orbit / 90° snap rotation + 512² disabled — presentation-only, 387 tests green, zero sim-snapshot churn. Next: R1 (perf & memory). Prior: Missing-mechanics + UI run — 382 tests, all green. U1 landing + in-game UI redesign (transit-console theme, OpenTTD layout, on-device verified). Mechanics run shipped 13 phases: P9d level crossings, P8b trams (infrastructure), P7c canals + locks, P17e news system, P4e road-vehicle breakdowns, P10b town local authority (rating + actions), P13c save RV/ship/aircraft (real bug fix), P6c transfer/feeder orders, P11f autorenew-on-age, P4d train crashes/collisions, P13b save-state completeness, P12c rating live-wiring, P11e timetables + auto-separation. Entire named-mechanics + breadth backlog now cleared; remaining deferrals are asset/GPU/deploy-gated or documented sub-refinements. Shipped 12+ phases: timetables (P11e), autoreplace (P11d), GRF save/load (P14i), sprite resolver (P14j), WebGPU verify+fix (P18c), desync detection (P16c), industry processing chains (P9b), breakdown engine + train wiring (P4b/P4c), performance rating + value (P12b), order flags (P6b), subsidies (P9c), conditional orders (P11c). Only non-GPU blockers = real .grf/MIDI assets + deploy (owner). Remaining mechanics backlog: timetables + auto-separation, autoreplace/autorenew, P12c rating live-wiring (needs quarterly economy ledger), breakdowns for RVs/ships/aircraft, transfer/feeder orders, save-state for opt-in subsystems (breakdowns/subsidies/disasters), + breadth (trams, canals/locks, vehicle crashes, town-authority actions, news, level crossings). GPU/asset/deploy items unchanged (three/webgpu migration, 4096² perf, live sprite billboards, MIDI, Pages deploy).**
+Current phase: **Camera/perf/towns run (v0.20.x→v0.21.x, 4 STOP-gated phases). C1 (camera: bounded zoom + free-orbit/90° snap rotation + 512² disabled) + R1 (perf/memory: rail+road GPU-leak fix, buildVersion-gated rebuilds replacing the per-day full-map scans, InstancePool buffer right-sizing, picking throttle, accumulator clamp, HOUSE_BY_ID, terrain Uint16, Perf HUD) shipped 2026-07-21 — 395 tests green, zero determinism-snapshot churn. 512 sim soak: 0.017 ms/tick (sim was never the bottleneck; render causes fixed); real-GPU fps flip owner-gated so 512 stays disabled. Next: T1 (towns vanilla completeness). Prior: Missing-mechanics + UI run — 382 tests, all green. U1 landing + in-game UI redesign (transit-console theme, OpenTTD layout, on-device verified). Mechanics run shipped 13 phases: P9d level crossings, P8b trams (infrastructure), P7c canals + locks, P17e news system, P4e road-vehicle breakdowns, P10b town local authority (rating + actions), P13c save RV/ship/aircraft (real bug fix), P6c transfer/feeder orders, P11f autorenew-on-age, P4d train crashes/collisions, P13b save-state completeness, P12c rating live-wiring, P11e timetables + auto-separation. Entire named-mechanics + breadth backlog now cleared; remaining deferrals are asset/GPU/deploy-gated or documented sub-refinements. Shipped 12+ phases: timetables (P11e), autoreplace (P11d), GRF save/load (P14i), sprite resolver (P14j), WebGPU verify+fix (P18c), desync detection (P16c), industry processing chains (P9b), breakdown engine + train wiring (P4b/P4c), performance rating + value (P12b), order flags (P6b), subsidies (P9c), conditional orders (P11c). Only non-GPU blockers = real .grf/MIDI assets + deploy (owner). Remaining mechanics backlog: timetables + auto-separation, autoreplace/autorenew, P12c rating live-wiring (needs quarterly economy ledger), breakdowns for RVs/ships/aircraft, transfer/feeder orders, save-state for opt-in subsystems (breakdowns/subsidies/disasters), + breadth (trams, canals/locks, vehicle crashes, town-authority actions, news, level crossings). GPU/asset/deploy items unchanged (three/webgpu migration, 4096² perf, live sprite billboards, MIDI, Pages deploy).**
 
 ## Session summary (2026-07-20 full-implementation run)
 
@@ -16,6 +16,69 @@ every phase tagged and CI-verified on GitHub.
 - P18: WebGPU pass, post-processing, PWA, perf tuning at 4096², public deploy (deploy.yml ready; **blocked on repo being private — Pages needs a public repo**, owner decision)
 
 ## Phase log
+
+### R1 — Perf & memory: leak fix, incremental rebuilds, buffer right-sizing, HUD (2026-07-21)
+
+Second phase of the camera/perf/towns run. Fixes the stutter-grows-over-time + high-RAM root causes.
+**Determinism: zero snapshot churn** — the one sim-side field (`TownManager.buildVersion`) is a render
+dirty-counter, never hashed/saved; `HOUSE_BY_ID` returns the same spec as the `.find` it replaces.
+
+- **GPU leak fix (R1.2)** — `render/rail.ts` + `render/road.ts` `rebuild()` created fresh
+  `BoxGeometry`+`MeshStandardMaterial` **every game day** and removed the old meshes without
+  `dispose()` — an unbounded leak (the "stutter grows over time" cause). Geometry + materials are now
+  hoisted to ctor caches; `rebuild()` only creates lightweight `InstancedMesh` wrappers and disposes the
+  previous ones (`group.remove(m); m.dispose()`). `renderer.info.memory.geometries` now stays flat.
+- **Version-gated rebuilds (R1.1)** — the old per-day block rebuilt trees+houses+roads with three full
+  O(map) scans **every game day** (far worse at fast-forward — the 512 lag + high CPU). Replaced with:
+  a `TownManager.buildVersion` counter (bumped when town growth builds a house or a road) gates
+  house+road rebuilds to actual change; trees rebuild on a ≥1 s wall-clock throttle (they change
+  continuously via the tile loop); windows refresh on the day boundary. User builds still rebuild via the
+  existing `pendingRebuilds` path. (The plan's threaded `RenderCounters` object + terrain dirty-list were
+  simplified to a single self-field counter — identical outcome, far fewer touch points; terrain heights
+  only change through user commands, already on `pendingRebuilds`.)
+- **Buffer right-sizing (R1.3)** — new `render/instances.ts` `InstancePool` (+ `nextPow2`): a growable
+  `InstancedMesh` that starts small and grows to `nextPow2(ceil(n×1.25))`, sharing geo/mat and disposing
+  the old buffer. Retrofitted trees (200k×2 → start 4096), houses (100k×3 → start 1024/512), trains
+  (4096 → 256), road vehicles (4096 → 256). Boot instance RAM drops from ~45 MB fixed to actual usage
+  (tiny on a 64² map).
+- **Picking throttle (R1.5)** — `main.ts` mousemove now only records the cursor; the CPU raycast runs at
+  most **once per frame** in `loop()` (was every mousemove event).
+- **Accumulator clamp (R1.7)** — the tick backlog is capped at ~256 ticks so a GC/tab-switch pause can't
+  queue a 512-tick catch-up stall.
+- **HOUSE_BY_ID (R1.6)** — `data/houses.ts` first-occurrence id→spec map replaces the O(110)
+  `HOUSE_SPECS.find` on the render + `town.houseTileLoop` hot paths.
+- **Terrain (R1.4)** — chunk index buffer `Uint32Array`→`Uint16Array` (a chunk has ≤16384 verts < 65536).
+  Dropping `computeVertexNormals()` is **deferred** (needs an on-device real-GPU visual check).
+- **Perf HUD (R1.8)** — new `ui/perf_hud.ts`: fps, sim ms + render ms, draw calls / triangles,
+  `renderer.info.memory` geometries+textures, JS heap (guarded), entity counts; ≤4 Hz; toolbar 📊 button
+  + `P` hotkey.
+- Tests: `test/render/instances.test.ts` (nextPow2 + pool growth), `test/sim/houses_data.test.ts`
+  (HOUSE_BY_ID unique + agrees-with-find). **395 passing** (387 + 8).
+
+**512² re-enable gate** — split per the plan (headless SwiftShader is unusable for real-GPU fps):
+- Automated sim soak (`test/perf/sim-soak-512.ts`, `npx tsx`): 512², 5 game-years (135,050 ticks) →
+  **worldgen 138 ms, avg 0.0173 ms/tick, avg 1.28 ms/day, p95 1.69 ms/day, worst tick 1.66 ms, 2.3 s
+  total**. **Finding: the sim was never the 512 bottleneck** — it handles 512² trivially; the lag was
+  purely render-side (leak + per-day full rebuilds + over-allocation), all fixed here.
+- Real-GPU on-device fps checklist (≥30 fps sustained / heap growth <10% / flat geometries): **owner
+  hardware-gated** — cannot be measured on this machine's SwiftShader (~2 fps headless). **512 therefore
+  stays disabled** in `DISABLED_SIZES` pending the owner's real-GPU check; flip it by removing 512 from
+  that set once verified.
+
+**Gate checklist**
+- [x] Rail/road GPU leak fixed (cached geo/mat + dispose wrappers) — geometries count flat across days
+- [x] Per-day full rebuilds replaced by buildVersion-gated houses/roads + ≥1 s tree throttle
+- [x] InstancePool right-sizing (trees/houses/trains/RVs) — boot RAM tracks usage
+- [x] Picking ≤1 raycast/frame; accumulator clamp; HOUSE_BY_ID; terrain Uint16
+- [x] Perf HUD live (toolbar + P) — on-device HUD-VISIBLE, zero JS errors
+- [x] typecheck + lint + build green; **395 tests, zero determinism-snapshot churn**
+- [x] 512 sim soak numbers recorded; real-GPU flip owner-gated (512 stays disabled)
+
+**Deferred (documented)**: real-GPU 512 fps verification + the actual `DISABLED_SIZES` flip (owner
+hardware); dropping terrain vertex normals (on-device visual check); per-instance incremental rebuilds
+(whole-layer rebuild on change is fine at these counts); zoom-to-cursor; Uint8 vertex colors; map-derived
+pool caps (pow2+1.25 headroom used); industry open/close render dirty-bump (industries currently only
+change at boot).
 
 ### C1 — Camera: bounded zoom, free-orbit + 90° snap rotation, 512 disable (2026-07-21)
 

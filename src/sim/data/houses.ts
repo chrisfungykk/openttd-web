@@ -135,3 +135,14 @@ export const HOUSE_SPECS: readonly HouseSpec[] = [
   { id: 0x6C, minYear: 0, population: 25, removalCost: 75, name: 'TEAPOT_HOUSE_1', removeRatingDecrease: 65, mailGeneration: 8, acceptPassengers: 3, acceptMail: 1, acceptGoods: 2, size: '1x1', climates: ['Y'], zones: [0, 1, 2, 3, 4] },
   { id: 0x6D, minYear: 0, population: 18, removalCost: 85, name: 'PIGGY_BANK_1', removeRatingDecrease: 95, mailGeneration: 7, acceptPassengers: 3, acceptMail: 2, acceptGoods: 4, size: '1x1', climates: ['Y'], zones: [0, 1, 2, 3, 4] },
 ];
+
+/**
+ * House lookup by id (R1.6) — replaces the O(110) `HOUSE_SPECS.find(...)` on the
+ * render + town hot paths. Keeps the FIRST occurrence of each id, so it is a
+ * drop-in for `.find(h => h.id === x)` even if ids ever repeated (determinism-safe).
+ */
+export const HOUSE_BY_ID: ReadonlyMap<number, HouseSpec> = (() => {
+  const m = new Map<number, HouseSpec>();
+  for (const h of HOUSE_SPECS) if (!m.has(h.id)) m.set(h.id, h);
+  return m;
+})();

@@ -9,8 +9,7 @@ import { TrainManager, TrainState } from '../sim/train';
 import { pieceAdvanceCost, trackdirToTrack } from '../sim/trackdir';
 import { RailVehType } from '../sim/data/rail_engines';
 import { HEIGHT_STEP } from './terrain';
-
-const MAX_PARTS = 4096;
+import { InstancePool } from './instances';
 
 /** Tile-local piece endpoints matching render/rail.ts PIECES. */
 const PIECE_ENDPOINTS: ReadonlyArray<{ from: [number, number]; to: [number, number] }> = [
@@ -24,8 +23,8 @@ const PIECE_ENDPOINTS: ReadonlyArray<{ from: [number, number]; to: [number, numb
 
 export class TrainRenderer {
   readonly group = new THREE.Group();
-  private engines: THREE.InstancedMesh;
-  private wagons: THREE.InstancedMesh;
+  private engines: InstancePool;
+  private wagons: InstancePool;
   private dummy = new THREE.Object3D();
 
   constructor(
@@ -37,19 +36,9 @@ export class TrainRenderer {
     const wagonGeo = new THREE.BoxGeometry(0.8, 0.16, 0.26);
     wagonGeo.translate(0, 0.11, 0);
 
-    this.engines = new THREE.InstancedMesh(
-      engineGeo,
-      new THREE.MeshStandardMaterial({ color: 0x27408b, roughness: 0.5, metalness: 0.3 }),
-      MAX_PARTS,
-    );
-    this.wagons = new THREE.InstancedMesh(
-      wagonGeo,
-      new THREE.MeshStandardMaterial({ color: 0x8b5a2b, roughness: 0.7 }),
-      MAX_PARTS,
-    );
-    this.engines.frustumCulled = false;
-    this.wagons.frustumCulled = false;
-    this.group.add(this.engines, this.wagons);
+    // R1.3: start at 256 parts, grow with the fleet.
+    this.engines = new InstancePool(engineGeo, new THREE.MeshStandardMaterial({ color: 0x27408b, roughness: 0.5, metalness: 0.3 }), this.group, 256);
+    this.wagons = new InstancePool(wagonGeo, new THREE.MeshStandardMaterial({ color: 0x8b5a2b, roughness: 0.7 }), this.group, 256);
   }
 
   /** Position along a piece at fraction f (0..1), respecting trackdir orientation. */
@@ -76,6 +65,14 @@ export class TrainRenderer {
     let ei = 0;
     let wi = 0;
 
+    // Grow the pools to an upper bound before writing (cheap: O(trains)).
+    let ub = 0;
+    for (const train of this.trains.trains.values()) {
+      if (train.state === TrainState.Moving && train.path.length > 0) ub += train.parts.length;
+    }
+    this.engines.ensure(ub);
+    this.wagons.ensure(ub);
+
     for (const train of this.trains.trains.values()) {
       if (train.state !== TrainState.Moving || train.path.length === 0) continue;
 
@@ -96,17 +93,14 @@ export class TrainRenderer {
         this.dummy.updateMatrix();
 
         const isEngine = train.parts[p]!.spec.vehType !== RailVehType.Wagon;
-        if (isEngine && ei < MAX_PARTS) {
-          this.engines.setMatrixAt(ei++, this.dummy.matrix);
-        } else if (wi < MAX_PARTS) {
-          this.wagons.setMatrixAt(wi++, this.dummy.matrix);
-        }
+        if (isEngine) this.engines.setMatrixAt(ei++, this.dummy.matrix);
+        else this.wagons.setMatrixAt(wi++, this.dummy.matrix);
       }
     }
 
     this.engines.count = ei;
     this.wagons.count = wi;
-    this.engines.instanceMatrix.needsUpdate = true;
-    this.wagons.instanceMatrix.needsUpdate = true;
+    this.engines.flush();
+    this.wagons.flush();
   }
 }
