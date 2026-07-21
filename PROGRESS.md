@@ -1,6 +1,6 @@
 # Progress
 
-Current phase: **P18c (WebGPU on-device verification + truthful backend selection) shipped. All headlessly-verifiable work + on-device WebGL2 QA complete (278 tests). Remaining = genuinely hardware/asset/owner-gated: full three/webgpu node-material migration (now degrades correctly via resolveBackend), real-GPU 4096² perf pass, live sprite billboards from real .grf, MIDI soundfonts, deploy (owner flips repo public). Browser QA 2026-07-21: WebGL2 boot + terrain/trees/water/towns/industries render + live UI windows verified; WebGPU adapter confirmed null in headless (false-positive detection fixed).**
+Current phase: **Missing-mechanics run (2026-07-21) — 320 tests, all green + pushed. Shipped 11 phases: GRF save/load (P14i), sprite resolver (P14j), WebGPU verify+fix (P18c), desync detection (P16c), industry processing chains (P9b), breakdown engine + train wiring (P4b/P4c), performance rating + value (P12b), order flags (P6b), subsidies (P9c), conditional orders (P11c). Only non-GPU blockers = real .grf/MIDI assets + deploy (owner). Remaining mechanics backlog: timetables + auto-separation, autoreplace/autorenew, P12c rating live-wiring (needs quarterly economy ledger), breakdowns for RVs/ships/aircraft, transfer/feeder orders, save-state for opt-in subsystems (breakdowns/subsidies/disasters), + breadth (trams, canals/locks, vehicle crashes, town-authority actions, news, level crossings). GPU/asset/deploy items unchanged (three/webgpu migration, 4096² perf, live sprite billboards, MIDI, Pages deploy).**
 
 ## Session summary (2026-07-20 full-implementation run)
 
@@ -16,6 +16,24 @@ every phase tagged and CI-verified on GitHub.
 - P18: WebGPU pass, post-processing, PWA, perf tuning at 4096², public deploy (deploy.yml ready; **blocked on repo being private — Pages needs a public repo**, owner decision)
 
 ## Phase log
+
+### P11d — Autoreplace (engine swap on depot visit) (2026-07-21)
+
+- `src/sim/train.ts`: `TrainManager.autoreplace` (old engine id → new engine id) + `setAutoreplace`.
+  When a train reaches a depot, `applyAutoreplaceInDepot` swaps each matching part to its replacement
+  engine from the active roster, charges the build-cost difference (new − old) via the income hook, and
+  recaches the consist (autoreplace.cpp). Empty map by default → no replacement, behaviour unchanged.
+- Tests: 322 passing (2 new: a train visiting a depot swaps engine 9→0 with the wagon untouched; with
+  no rule the consist is unchanged).
+
+**Gate checklist**
+- [x] Depot visit swaps engines per the replace map + charges the difference
+- [x] No rule → consist unchanged; wagons untouched by an engine rule
+- [x] 322 tests green; determinism + build green
+
+**Deferred (documented)**: autorenew on age/reliability threshold (needs per-vehicle age), same-length/
+same-cargo replacement constraints + refit, keep-in-depot-if-cannot-afford, group/wildcard rules,
+autoreplace for RVs/ships/aircraft, GUI.
 
 ### P11c — Conditional orders (jump on vehicle-state comparator) (2026-07-21)
 

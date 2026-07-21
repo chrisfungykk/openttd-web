@@ -188,6 +188,15 @@ export class TrainManager {
   private engineParams = new Map<number, EngineReliability>();
   /** Elapsed game months (set by Simulation) — drives engine-reliability aging. */
   gameMonths = 0;
+
+  /**
+   * Autoreplace rules: old engine id → new engine id. Applied when a train visits a
+   * depot (autoreplace.cpp). Empty by default → no replacement, behaviour unchanged.
+   */
+  autoreplace = new Map<number, number>();
+  setAutoreplace(fromEngineId: number, toEngineId: number): void {
+    this.autoreplace.set(fromEngineId, toEngineId);
+  }
   /** Breakdown tick counter (own; drives daily rolls + the delay countdown). */
   private bdTick = 0;
 
@@ -572,6 +581,8 @@ export class TrainManager {
       if (this.breakdownsEnabled && train.breakdown && train.parts[0]) {
         serviceVehicle(train.breakdown, this.engineReliabilityNow(train.parts[0].spec));
       }
+      // Autoreplace old engines with their configured replacements.
+      this.applyAutoreplaceInDepot(train);
       train.state = TrainState.InDepot;
       train.depotTile = dest.tile;
       train.path = [];
@@ -601,6 +612,31 @@ export class TrainManager {
   private static readonly LOAD_CYCLE_TICKS = 40;
 
   /** Loading at a station: unload+pay, then load per cycle; depart when done. */
+  /**
+   * Apply autoreplace rules to a train sitting in a depot (autoreplace.cpp): swap
+   * each part whose engine is in the replace map to the new engine, charging the
+   * price difference (new build cost − old build cost) via the income hook.
+   */
+  private applyAutoreplaceInDepot(train: Train): void {
+    if (this.autoreplace.size === 0) return;
+    let changed = false;
+    let cost = 0;
+    for (const part of train.parts) {
+      const toId = this.autoreplace.get(part.spec.id);
+      if (toId === undefined) continue;
+      const newSpec = this.roster[toId];
+      if (!newSpec) continue;
+      cost += engineBuyCost(newSpec, (base) => this.prices.computeBase(base))
+        - engineBuyCost(part.spec, (base) => this.prices.computeBase(base));
+      part.spec = newSpec;
+      changed = true;
+    }
+    if (changed) {
+      train.recache();
+      if (cost !== 0) this.hooks.onIncome?.(-cost);
+    }
+  }
+
   /** Load percentage of a train (total cargo / total loadable capacity × 100). */
   private loadPercentage(train: Train): number {
     let capacity = 0;
