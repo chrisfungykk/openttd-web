@@ -38,10 +38,11 @@ import { installTheme } from '../ui/theme';
 import { showLanding, type StartConfig } from '../ui/landing';
 import { PerfHud } from '../ui/perf_hud';
 import { PixCanvas } from '../ui/pix/canvas';
-import { PixWindowManager } from '../ui/pix/window';
+import { PixWindowManager, type PixWindow } from '../ui/pix/window';
 import { openDemoWindow } from '../ui/pix/demo';
 import { openErrorWindow } from '../ui/pix/dialog';
 import { openBuildToolbar } from '../ui/pix/toolbar_build';
+import { openRailToolbar } from '../ui/pix/toolbar_rail';
 import { BuildGhost } from './tools/ghost';
 import { ToolController } from './tools/tool';
 
@@ -267,10 +268,18 @@ async function startGame(sim: Simulation, veil: HTMLElement): Promise<void> {
   });
   (window as unknown as Record<string, unknown>)['tools'] = toolController;
 
-  // Build toolbar on the pixel engine (rail/road/water/air openers wired in U2c/U2d).
-  openBuildToolbar(pixMgr, {
-    setTool: (k, o) => toolController.setTool(k, o ?? {}),
-  });
+  // Build toolbar on the pixel engine. Sub-toolbars open on demand (deduped).
+  const setTool = (k: string, o?: Record<string, number>): void =>
+    toolController.setTool(k, o ?? {});
+  const subToolbars: Record<string, PixWindow | null> = { rail: null };
+  const openOnce = (key: string, make: () => PixWindow): void => {
+    const cur = subToolbars[key];
+    if (!cur || cur.closed) subToolbars[key] = make();
+  };
+  const openRail = (): void =>
+    openOnce('rail', () => openRailToolbar(pixMgr, { setTool }));
+  openBuildToolbar(pixMgr, { setTool, openRail });
+  (window as unknown as Record<string, unknown>)['__openRail'] = openRail;
 
   // QA hook: drive a tool programmatically over a tile (bypasses raycast).
   (window as unknown as Record<string, unknown>)['__toolTest'] = (

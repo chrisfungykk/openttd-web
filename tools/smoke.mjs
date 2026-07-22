@@ -124,6 +124,23 @@ async function main() {
   })()` });
   await sleep(1800); // let the queued terraform command tick through
 
+  // U2c: open the rail toolbar and build a rail tile through the tool FSM on a
+  // scanned Clear (type 0) tile → expect it becomes Railway (type 1).
+  send('Runtime.evaluate', { expression: `(() => {
+    const s = window.sim.state, m = s.map;
+    let found = null;
+    for (let yy = 4; yy < m.sizeY - 4 && !found; yy += 3) {
+      for (let xx = 4; xx < m.sizeX - 4 && !found; xx += 3) {
+        const t = m.tileXY(xx, yy);
+        if (m.getTileType(t) === 0) found = { x: xx, y: yy, tile: t };
+      }
+    }
+    window.__u2c = found ? { tile: found.tile, typeBefore: 0 } : null;
+    if (window.__openRail) window.__openRail();
+    if (found) window.__toolTest('rail', found.x, found.y, { track: 0 });
+  })()` });
+  await sleep(1800);
+
   // Probe the live sim + canvas.
   const probeId = ++id;
   ws.send(JSON.stringify({ id: probeId, method: 'Runtime.evaluate', params: {
@@ -136,6 +153,8 @@ async function main() {
         pixWindows: window.pix?.mgr?.windows?.length ?? null,
         toolActive: window.tools?.activeKind ?? null,
         terraformDelta: window.__u2b ? (sim?.state?.map?.height[window.__u2b.tile] - window.__u2b.before) : null,
+        railTypeBefore: window.__u2c?.typeBefore ?? null,
+        railTypeAfter: window.__u2c ? sim?.state?.map?.getTileType(window.__u2c.tile) : null,
         tick: sim?.state?.tick ?? null,
         towns: sim?.state?.townManager?.towns?.size ?? null,
         ships: sim?.state?.waterAir?.ships?.size ?? null,

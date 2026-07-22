@@ -145,7 +145,9 @@ export class ToolController {
     const sim = this.host.sim;
     const tiles = this.coveredTiles(start, cur);
     if (a.action.rectCommand) {
-      const c = a.action.rectCommand(start.x, start.y, cur.x, cur.y, a.opts);
+      const c = a.action.rectCommand(start.x, start.y, cur.x, cur.y, a.opts, (x, y) =>
+        this.host.map.tileXY(x, y),
+      );
       sim.commands.submit({ tick: sim.state.tick, type: c.type, payload: c.payload });
     } else if (a.action.command) {
       for (const t of tiles) {

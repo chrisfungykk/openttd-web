@@ -35,6 +35,17 @@ Viewport build tools: point/line/rect placement with a green/red ghost, dry-run 
 
 **Gate**: typecheck clean · lint clean · **461 tests** (+8 place oracles) · determinism byte-identical (app/UI only) · build green · CDP smoke 0 JS errors — `toolActive:"terraform"`, **`terraformDelta:1`** (terraform driven through the FSM raised the tile), `pixWindows:2`.
 
+### U2c — Rail toolbar (2026-07-22, tag v0.31.2-u2c)
+
+Rail construction toolbar on the pixel engine, driving the existing single-tile rail commands via the tool FSM.
+
+- `ui/pix/toolbar_rail.ts` — track pieces (Track 0..5) + remove, depot orientation (4 dirs), signals (block/path + one-way toggle), station presets (1×1/1×3/2×4 + axis toggle), bridge/tunnel.
+- `app/tools/actions.ts` — added rail / rail_remove / rail_depot / signal / signal_remove / station (whole-command) / tunnel (single-tile) / bridge (line-drag, endpoints via `toTile`) actions over `buildSingleRail`/`removeSingleRail`/`buildDepot`/`signals.build`/`stationManager.build`/`tunnelBridge.buildTunnel`·`buildBridge` (all `execute=false` for estimate). `rectCommand` now receives a `toTile` converter.
+- `main.ts` — Build-toolbar "Rail" button opens the rail toolbar (deduped); `window.__openRail` QA hook.
+- UI wiring over existing commands — no new sim port (no PROVENANCE entry); covered by spec `docs/spec/31-build-tools.md` §5.
+
+**Gate**: typecheck clean · lint clean · **469 tests** (+8 action-payload oracles) · determinism byte-identical (app/UI only) · build green · CDP smoke 0 JS errors — rail built through the FSM (`railTypeBefore:0 → railTypeAfter:1`, Clear→Railway), `toolActive:"rail"`. (One flaky non-repro perf-test blip under concurrent load; clean on re-run.)
+
 ---
 
 ## Previous run

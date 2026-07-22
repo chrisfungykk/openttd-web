@@ -39,13 +39,14 @@ export interface ToolAction {
     y1: number,
     opts: ToolOpts,
   ) => Estimate;
-  /** Whole-rect commit (grid coords). */
+  /** Whole-rect commit (grid coords). `toTile` maps grid (x,y) → TileIndex. */
   rectCommand?: (
     x0: number,
     y0: number,
     x1: number,
     y1: number,
     opts: ToolOpts,
+    toTile: (x: number, y: number) => number,
   ) => Cmd;
 }
 
@@ -77,5 +78,95 @@ export const TOOL_ACTIONS: Record<string, ToolAction> = {
   clear: {
     method: 'rect',
     command: (tile) => ({ type: 'clear_land', payload: { tile } }),
+  },
+
+  // --- Rail (U2c): drives existing single-tile rail commands. ---
+  rail: {
+    method: 'point',
+    estimate: (s, tile, o) => s.rail.buildSingleRail(tile, 0, (o.track ?? 0) as never, false),
+    command: (tile, o) => ({
+      type: 'build_rail',
+      payload: { tile, railtype: 0, track: o.track ?? 0 },
+    }),
+  },
+  rail_remove: {
+    method: 'point',
+    estimate: (s, tile, o) => s.rail.removeSingleRail(tile, (o.track ?? 0) as never, false),
+    command: (tile, o) => ({ type: 'remove_rail', payload: { tile, track: o.track ?? 0 } }),
+  },
+  rail_depot: {
+    method: 'point',
+    estimate: (s, tile, o) => s.rail.buildDepot(tile, 0, o.dir ?? 0, 0, false),
+    command: (tile, o) => ({
+      type: 'build_rail_depot',
+      payload: { tile, railtype: 0, dir: o.dir ?? 0 },
+    }),
+  },
+  signal: {
+    method: 'point',
+    estimate: (s, tile, o) =>
+      s.signals.build(tile, o.track ?? 0, (o.sigtype ?? 0) as never, o.oneway === 1, false),
+    command: (tile, o) => ({
+      type: 'build_signal',
+      payload: { tile, track: o.track ?? 0, sigtype: o.sigtype ?? 0, oneway: o.oneway ?? 0 },
+    }),
+  },
+  signal_remove: {
+    method: 'point',
+    estimate: (s, tile, o) => s.signals.remove(tile, o.track ?? 0, false),
+    command: (tile, o) => ({ type: 'remove_signal', payload: { tile, track: o.track ?? 0 } }),
+  },
+  // Station: a single whole command placed at the clicked tile (opts set the
+  // axis / platforms / length from the picker).
+  station: {
+    method: 'point',
+    rectEstimate: (s, x0, y0, _x1, _y1, o) =>
+      s.stationManager.build(
+        x0,
+        y0,
+        o.axis ?? 0,
+        o.platforms ?? 1,
+        o.length ?? 1,
+        0,
+        false,
+      ),
+    rectCommand: (x0, y0, _x1, _y1, o) => ({
+      type: 'build_station',
+      payload: {
+        x: x0,
+        y: y0,
+        axis: o.axis ?? 0,
+        platforms: o.platforms ?? 1,
+        length: o.length ?? 1,
+        railtype: 0,
+      },
+    }),
+  },
+  // Tunnel is single-tile (auto-finds the exit).
+  tunnel: {
+    method: 'point',
+    estimate: (s, tile) => s.tunnelBridge.buildTunnel(tile, 0, false),
+    command: (tile) => ({ type: 'build_tunnel', payload: { tile, railtype: 0 } }),
+  },
+  // Bridge spans a line drag from start to end tile.
+  bridge: {
+    method: 'lineAuto',
+    rectEstimate: (s, x0, y0, x1, y1, o) =>
+      s.tunnelBridge.buildBridge(
+        s.map.tileXY(x0, y0),
+        s.map.tileXY(x1, y1),
+        o.bridgeType ?? 0,
+        0,
+        false,
+      ),
+    rectCommand: (x0, y0, x1, y1, o, toTile) => ({
+      type: 'build_bridge',
+      payload: {
+        start: toTile(x0, y0),
+        end: toTile(x1, y1),
+        bridgeType: o.bridgeType ?? 0,
+        railtype: 0,
+      },
+    }),
   },
 };
