@@ -29,7 +29,7 @@ export function openWaterToolbar(
   win.onClick(1, () => hooks.setTool('canal'));
   win.onClick(2, () => hooks.setTool('lock', { dir: 0 }));
   win.onClick(3, () => hooks.setTool('dock'));
-  win.onClick(4, () => console.log('[pix] buoy — orderable buoys land in B4'));
+  win.onClick(4, () => hooks.setTool('buoy'));
   mgr.add(win);
   return win;
 }

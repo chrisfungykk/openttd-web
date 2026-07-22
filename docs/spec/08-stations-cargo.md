@@ -64,3 +64,11 @@ Train at platform with station order: load waiting cargo into capacity (per wago
 ## Finances
 
 Company: money (start 100000... upstream: 2×max_loan/3? default start money = max_loan... actual: money = max_loan (300000) as loan taken? Upstream company start: money=max_loan? — c->money = _settings.difficulty.max_loan? verify company_cmd: money = max_loan? Actually money == max_loan and current_loan == max_loan... implement: money=300000, loan=300000, LOAN_INTERVAL=10000, loan interest yearly (P9 inflation full pass). Expenses ledger by category.
+
+## B4 — Station join + spread + waypoints + buoys (2026-07-22)
+
+**Join / adjacent-extend**: `StationManager.build` auto-joins an existing same-owner rail station orthogonally adjacent to any new platform tile (shares its id + entity; appends tiles), else creates a new one (`findAdjacentRailStation`). Mirrors upstream auto-join on adjacency.
+
+**Spread limit**: the combined footprint (existing + new tiles) must fit within `STATION_SPREAD` (12) × 12 tiles (`withinSpread`), else the build is refused — `_settings_game.station.station_spread`.
+
+**Rail waypoints** (`makeRailWaypoint`, StationType.RailWaypoint gfx marker): a 1-tile orderable marker on plain rail (`buildRailWaypoint`, rejects depots/non-rail). **Water buoys** (`makeBuoy`, StationType.Buoy) on water (`buildBuoy`). Both take an id from the shared station pool and are recorded in `StationManager.waypoints` (orderable). Routing vehicles *via* a waypoint/buoy (order integration) is a later refinement; B4 delivers the buildable, identified markers + join/spread fidelity. New encodings + commands are inert in the replay corpus → determinism byte-identical.

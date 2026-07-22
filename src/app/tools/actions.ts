@@ -192,6 +192,21 @@ export const TOOL_ACTIONS: Record<string, ToolAction> = {
       },
     }),
   },
+  // B4: orderable rail waypoint (on plain rail) + water buoy (on water).
+  rail_waypoint: {
+    method: 'point',
+    estimate: (s, tile, o) => s.stationManager.buildRailWaypoint(tile, o.axis ?? 0, false),
+    command: (tile, o) => ({
+      type: 'build_rail_waypoint',
+      payload: { tile, axis: o.axis ?? 0 },
+    }),
+  },
+  buoy: {
+    method: 'point',
+    estimate: (s, tile) => s.stationManager.buildBuoy(tile, false),
+    command: (tile) => ({ type: 'build_buoy', payload: { tile } }),
+  },
+
   // Tunnel is single-tile (auto-finds the exit).
   tunnel: {
     method: 'point',

@@ -14,7 +14,7 @@
 import { GameMap, Slope, TileType } from './map';
 import { Prices } from './prices';
 import { clearTileClearCost } from './clear';
-import { RailType } from './rail';
+import { RailType, RailTileType, getRailTileType } from './rail';
 import type { Randomizer } from './random';
 import { CARGO_SPECS } from './data/cargo';
 
@@ -79,10 +79,70 @@ export class Station {
 /** StationType — station_map.h m6 bits 3..6 (Rail = 0). */
 export enum StationType {
   Rail = 0,
+  RailWaypoint = 1, // B4: orderable rail marker (FACIL_WAYPOINT)
+  Buoy = 2, // B4: orderable water marker
 }
 
 export function isStationTile(map: GameMap, t: number): boolean {
   return map.getTileType(t) === TileType.Station;
+}
+
+/** _settings_game.station.station_spread default. */
+export const STATION_SPREAD = 12;
+
+/** All tiles must fit within a STATION_SPREAD × STATION_SPREAD bounding box. */
+export function withinSpread(map: GameMap, tiles: number[]): boolean {
+  let minX = Infinity;
+  let maxX = -Infinity;
+  let minY = Infinity;
+  let maxY = -Infinity;
+  for (const t of tiles) {
+    const x = map.tileX(t);
+    const y = map.tileY(t);
+    if (x < minX) minX = x;
+    if (x > maxX) maxX = x;
+    if (y < minY) minY = y;
+    if (y > maxY) maxY = y;
+  }
+  return maxX - minX + 1 <= STATION_SPREAD && maxY - minY + 1 <= STATION_SPREAD;
+}
+
+/** Rail waypoint tile (B4) — a 1-tile orderable marker on rail. */
+export function makeRailWaypoint(map: GameMap, t: number, wid: number, axis: number, owner = 1): void {
+  map.setTileType(t, TileType.Station);
+  map.m1[t] = owner;
+  map.m2[t] = wid;
+  map.m3[t] = 0;
+  map.m4[t] = 0;
+  map.m5[t] = axis & 1;
+  map.m6[t] = StationType.RailWaypoint << 3;
+  map.m7[t] = 0;
+  map.m8[t] = 0;
+}
+
+/** Water buoy tile (B4) — an orderable water marker. */
+export function makeBuoy(map: GameMap, t: number, wid: number, owner = 0): void {
+  map.setTileType(t, TileType.Station);
+  map.m1[t] = owner;
+  map.m2[t] = wid;
+  map.m3[t] = 0;
+  map.m4[t] = 0;
+  map.m5[t] = 0;
+  map.m6[t] = StationType.Buoy << 3;
+  map.m7[t] = 0;
+  map.m8[t] = 0;
+}
+
+export function getStationType(map: GameMap, t: number): StationType {
+  return ((map.m6[t]! >> 3) & 0xf) as StationType;
+}
+
+export function isRailWaypoint(map: GameMap, t: number): boolean {
+  return isStationTile(map, t) && getStationType(map, t) === StationType.RailWaypoint;
+}
+
+export function isBuoy(map: GameMap, t: number): boolean {
+  return isStationTile(map, t) && getStationType(map, t) === StationType.Buoy;
 }
 
 export function getStationId(map: GameMap, t: number): number {
@@ -110,11 +170,19 @@ export interface StationResult {
   ok: boolean;
   cost: number;
   error?: string | undefined;
-  stationId?: number;
+  stationId?: number | undefined;
+}
+
+export interface Waypoint {
+  id: number;
+  tile: number;
+  kind: 'rail' | 'buoy';
 }
 
 export class StationManager {
   stations = new Map<number, Station>();
+  /** B4: orderable rail waypoints + water buoys (shared id pool with stations). */
+  waypoints = new Map<number, Waypoint>();
   private nextId = 1;
 
   constructor(
@@ -162,7 +230,22 @@ export class StationManager {
       }
     }
 
-    if (!execute) return { ok: true, cost };
+    // B4: auto-join an adjacent same-owner rail station; enforce the spread limit
+    // on the combined footprint.
+    const owner = 1;
+    const existing = this.findAdjacentRailStation(tiles, owner);
+    const combined = existing ? [...existing.platformTiles, ...tiles] : tiles;
+    if (!withinSpread(map, combined)) {
+      return { ok: false, cost: 0, error: 'Station too spread out' };
+    }
+
+    if (!execute) return { ok: true, cost, stationId: existing?.id };
+
+    if (existing) {
+      existing.platformTiles.push(...tiles);
+      for (const t of tiles) makeRailStation(map, t, existing.id, axis, rt);
+      return { ok: true, cost, stationId: existing.id };
+    }
 
     const sid = this.nextId++;
     const station = new Station(sid, tiles[0]!);
@@ -172,6 +255,57 @@ export class StationManager {
       makeRailStation(map, t, sid, axis, rt);
     }
     return { ok: true, cost, stationId: sid };
+  }
+
+  /** An existing rail station of `owner` orthogonally adjacent to any new tile. */
+  private findAdjacentRailStation(tiles: number[], owner: number): Station | undefined {
+    const map = this.map;
+    const set = new Set(tiles);
+    for (const t of tiles) {
+      const x = map.tileX(t);
+      const y = map.tileY(t);
+      for (const [dx, dy] of [[-1, 0], [1, 0], [0, -1], [0, 1]] as const) {
+        const nx = x + dx;
+        const ny = y + dy;
+        if (!map.isValidXY(nx, ny)) continue;
+        const nt = map.tileXY(nx, ny);
+        if (set.has(nt) || !isStationTile(map, nt)) continue;
+        if (map.m1[nt] !== owner) continue;
+        if (((map.m6[nt]! >> 3) & 0xf) !== StationType.Rail) continue;
+        const st = this.stations.get(getStationId(map, nt));
+        if (st) return st;
+      }
+    }
+    return undefined;
+  }
+
+  /** Build an orderable rail waypoint on a rail tile (B4). */
+  buildRailWaypoint(tile: number, axis: number, execute: boolean): StationResult {
+    if (
+      this.map.getTileType(tile) !== TileType.Railway ||
+      getRailTileType(this.map, tile) === RailTileType.Depot
+    ) {
+      return { ok: false, cost: 0, error: 'Waypoint must be built on plain rail' };
+    }
+    const cost = this.prices.computeBase(200);
+    if (!execute) return { ok: true, cost };
+    const id = this.nextId++;
+    makeRailWaypoint(this.map, tile, id, axis);
+    this.waypoints.set(id, { id, tile, kind: 'rail' });
+    return { ok: true, cost, stationId: id };
+  }
+
+  /** Build an orderable water buoy on a water tile (B4). */
+  buildBuoy(tile: number, execute: boolean): StationResult {
+    if (this.map.getTileType(tile) !== TileType.Water) {
+      return { ok: false, cost: 0, error: 'Buoys can only be built on water' };
+    }
+    const cost = this.prices.computeBase(200);
+    if (!execute) return { ok: true, cost };
+    const id = this.nextId++;
+    makeBuoy(this.map, tile, id);
+    this.waypoints.set(id, { id, tile, kind: 'buoy' });
+    return { ok: true, cost, stationId: id };
   }
 
   stationAt(t: number): Station | undefined {

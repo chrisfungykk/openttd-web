@@ -13,6 +13,15 @@ Goal: make the game **mouse-buildable** (pixel widget engine + tool-FSM + build 
 
 **Gate**: typecheck clean · lint clean · **492 tests** (+7) · determinism byte-identical (DRD defaults 0 on every road; new commands + drive-through encoding inert) · build green. Sim phase → vitest-gated.
 
+### B4 — Station join + spread + waypoints + buoys (2026-07-22, tag v0.31.7-b4)
+
+- `src/sim/station.ts` — `build()` auto-joins an adjacent same-owner rail station (`findAdjacentRailStation`) + enforces `STATION_SPREAD` (12) bbox (`withinSpread`). `makeRailWaypoint`/`makeBuoy` encodings (StationType.RailWaypoint/Buoy) + `isRailWaypoint`/`isBuoy`/`getStationType`; `buildRailWaypoint`/`buildBuoy` + a `waypoints` map (orderable id pool).
+- `src/sim/commands/station.ts` — `build_rail_waypoint`, `build_buoy`.
+- `app/tools/actions.ts` + toolbars — waypoint (rail) + buoy (water) tools; the water toolbar Buoy button is now live.
+- 7 sim oracles (`test/sim/station_b4.test.ts`): join → shared id + combined tiles, non-adjacent stays separate, spread rejects 1×13 / allows 1×12, waypoint on/off rail, buoy on/off water.
+
+**Gate**: typecheck clean · lint clean · **499 tests** (+7) · determinism byte-identical (new encodings/commands inert; existing station tests unaffected by join) · build green. Sim phase → vitest-gated. (Routing *via* waypoints/buoys = later order-integration refinement.)
+
 ---
 
 ### U2a — Pixel widget engine core (2026-07-22, tag v0.31.0-u2a)

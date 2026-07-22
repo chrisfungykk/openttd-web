@@ -21,6 +21,21 @@ export function registerStationCommands(): void {
     if (res.ok) state.money -= res.cost;
   });
 
+  // B4: orderable rail waypoint + water buoy.
+  registerCommand('build_rail_waypoint', (state, cmd) => {
+    const res = state.stationManager.buildRailWaypoint(
+      Number(cmd.payload['tile']),
+      Number(cmd.payload['axis'] ?? 0),
+      true,
+    );
+    if (res.ok) state.money -= res.cost;
+  });
+
+  registerCommand('build_buoy', (state, cmd) => {
+    const res = state.stationManager.buildBuoy(Number(cmd.payload['tile']), true);
+    if (res.ok) state.money -= res.cost;
+  });
+
   registerCommand('set_orders', (state, cmd) => {
     const list = String(cmd.payload['orders'] ?? '')
       .split(';')
