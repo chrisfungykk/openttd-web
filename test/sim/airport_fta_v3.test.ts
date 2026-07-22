@@ -7,8 +7,9 @@
 
 import { describe, expect, it } from 'vitest';
 import {
-  COUNTRY_FTA, COMMUTER_FTA, CITY_FTA, AirportBlocks, ftaRow, ftaAdvance, validateFta, AHeading,
-  BLOCK_AIRPORT_BUSY, BLOCK_TERM1, BLOCK_TERM3, BLOCK_NONE, type FtaCursor,
+  COUNTRY_FTA, COMMUTER_FTA, CITY_FTA, METROPOLITAN_FTA, HELIPORT_FTA, HELIDEPOT_FTA,
+  AirportBlocks, ftaRow, ftaAdvance, validateFta, AHeading,
+  BLOCK_AIRPORT_BUSY, BLOCK_TERM1, BLOCK_TERM3, BLOCK_HELIPAD1, BLOCK_NONE, type FtaCursor,
 } from '../../src/sim/data/airport_fta';
 
 describe('V3 country airport FTA', () => {
@@ -72,10 +73,25 @@ describe('V3 country airport FTA', () => {
 });
 
 describe('V3 commuter + city FTAs', () => {
-  it('all three transcribed graphs are structurally valid', () => {
-    expect(validateFta(COUNTRY_FTA)).toBe(true);
-    expect(validateFta(COMMUTER_FTA)).toBe(true);
-    expect(validateFta(CITY_FTA)).toBe(true);
+  it('all six transcribed graphs are structurally valid', () => {
+    for (const fta of [COUNTRY_FTA, COMMUTER_FTA, CITY_FTA, METROPOLITAN_FTA, HELIPORT_FTA, HELIDEPOT_FTA]) {
+      expect(validateFta(fta)).toBe(true);
+    }
+  });
+
+  it('heliport serialises its pad via AirportBusy + Helipad1', () => {
+    const blocks = new AirportBlocks();
+    // A helicopter landing: 8→2 (Helipad1 block on entry), 2→3, 3→4 (AirportBusy).
+    const p: FtaCursor = { pos: 8, heading: AHeading.HELILANDING, held: BLOCK_NONE };
+    ftaAdvance(HELIPORT_FTA, p, blocks); // 8 → 2, reserve Helipad1
+    expect(blocks.isFree(BLOCK_HELIPAD1)).toBe(false);
+  });
+
+  it('helidepot routes a landing heli through the pre-helipad buffer', () => {
+    const blocks = new AirportBlocks();
+    const p: FtaCursor = { pos: 2, heading: AHeading.HELILANDING, held: BLOCK_NONE };
+    ftaAdvance(HELIDEPOT_FTA, p, blocks); // 2 → 7 (PreHelipad)
+    expect(p.pos).toBe(7);
   });
 
   it('commuter routes a plane to terminal 3 via the taxiway, reserving Term3', () => {

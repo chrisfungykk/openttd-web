@@ -67,6 +67,18 @@ Houses and roads now glow warmly as night falls, keyed to the G-P5 `DayNightCycl
 
 ## Track V — Vehicle-parity sim (started 2026-07-23)
 
+### V3c — Airport FTA tables: metropolitan + heliport + helidepot (2026-07-23, tag v0.34.7-v3c)
+
+Three more layouts — **6 of the 7** airports now have their full FTA graph (country · commuter · city · metropolitan · heliport · helidepot). Only the (huge) international remains.
+
+- `src/sim/data/airport_fta.ts` — `METROPOLITAN_FTA` (airport_movement.h:548-581, split runway-in/out via RunwayIn=AirportBusy + RunwayOut blocks), `HELIPORT_FTA` (:746-757, helicopter-only, single pad) and `HELIDEPOT_FTA` (:765-788, heli + hangar, pre-helipad buffer) transcribed verbatim; new block `Hangar2Area`. `validateFta` now accepts HELITAKEOFF (heli-only airports have no plane TAKEOFF).
+- 3 oracles added (`test/sim/airport_fta_v3.test.ts`, 10 total): all six graphs structurally valid; heliport reserves its pad (Helipad1); helidepot routes a landing heli through the pre-helipad buffer.
+- Determinism-safe: still an unreferenced pure module → corpus byte-identical.
+
+**Gate**: typecheck clean · lint clean · **575 tests** · determinism byte-identical (3/3) · build green.
+
+**Deferred**: the international FTA (52 states, TermGroup1/2 + Hangar2 dual-hangar — the largest layout, `r()`-transcribable in a follow-on); the aircraft-tick integration (inert until the full movement-position model, per spec 32 §V3).
+
 ### V3b — Airport FTA tables: commuter + city (2026-07-23, tag v0.34.6-v3b)
 
 Extends the V3 FTA engine to two more layouts — **3 of the 7** airports now have their full finite-state graph (country + commuter + city). Pure module, vitest-gated.

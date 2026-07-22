@@ -29,6 +29,7 @@ export const BLOCK_TAXIWAY = 10;
 export const BLOCK_OUTWAY = 11;
 export const BLOCK_INWAY = 12;
 export const BLOCK_AIRPORT_ENTRANCE = 13;
+export const BLOCK_HANGAR2_AREA = 16;
 export const BLOCK_PREHELIPAD = 21;
 export const BLOCK_NONE = -1;
 
@@ -134,13 +135,57 @@ export const CITY_FTA: readonly FtaRow[] = [
   r(25, H.TO_ALL, BLOCK_NONE, 20), r(26, H.TO_ALL, BLOCK_NONE, 19), r(27, H.TO_ALL, BLOCK_NONE, 28), r(28, H.TO_ALL, BLOCK_NONE, 19), r(29, H.TO_ALL, BLOCK_NONE, 26),
 ];
 
+/** `_airport_fta_metropolitan` (airport_movement.h:548-581). */
+export const METROPOLITAN_FTA: readonly FtaRow[] = [
+  r(0, H.HANGAR, BLOCK_NONE, 1),
+  r(1, H.TERMGROUP, BLOCK_TAXIWAY, 0), r(1, H.HANGAR, BLOCK_NONE, 0), r(1, H.TERM2, BLOCK_NONE, 6), r(1, H.TERM3, BLOCK_NONE, 6), r(1, H.TO_ALL, BLOCK_NONE, 7),
+  r(2, H.TERM1, BLOCK_TERM1, 7), r(3, H.TERM2, BLOCK_TERM2, 6), r(4, H.TERM3, BLOCK_TERM3, 5),
+  r(5, H.TERMGROUP, BLOCK_TAXIWAY, 0), r(5, H.TERM2, BLOCK_TERM2, 3), r(5, H.TERM3, BLOCK_TERM3, 4), r(5, H.TO_ALL, BLOCK_NONE, 6),
+  r(6, H.TERMGROUP, BLOCK_TAXIWAY, 0), r(6, H.TERM2, BLOCK_TERM2, 3), r(6, H.TERM3, BLOCK_NONE, 5), r(6, H.HANGAR, BLOCK_NONE, 1), r(6, H.TO_ALL, BLOCK_NONE, 7),
+  r(7, H.TERMGROUP, BLOCK_TAXIWAY, 0), r(7, H.TERM1, BLOCK_TERM1, 2), r(7, H.TAKEOFF, BLOCK_NONE, 8), r(7, H.HELITAKEOFF, BLOCK_NONE, 23), r(7, H.HANGAR, BLOCK_NONE, 1), r(7, H.TO_ALL, BLOCK_NONE, 6),
+  r(8, H.TO_ALL, BLOCK_OUTWAY, 9), r(9, H.TO_ALL, BLOCK_RUNWAY_OUT, 10),
+  r(10, H.TAKEOFF, BLOCK_RUNWAY_OUT, 11), r(11, H.STARTTAKEOFF, BLOCK_NONE, 12), r(12, H.ENDTAKEOFF, BLOCK_NONE, 0),
+  r(13, H.FLYING, BLOCK_NONE, 19), r(13, H.LANDING, BLOCK_NONE, 14), r(13, H.HELILANDING, BLOCK_NONE, 25),
+  r(14, H.LANDING, BLOCK_AIRPORT_BUSY, 15), r(15, H.TO_ALL, BLOCK_AIRPORT_BUSY, 16),
+  r(16, H.TERMGROUP, BLOCK_AIRPORT_BUSY, 0), r(16, H.ENDLANDING, BLOCK_INWAY, 17),
+  r(17, H.TERMGROUP, BLOCK_RUNWAY_OUT, 0), r(17, H.ENDLANDING, BLOCK_INWAY, 18), r(18, H.ENDLANDING, BLOCK_INWAY, 27),
+  r(19, H.TO_ALL, BLOCK_NONE, 20), r(20, H.TO_ALL, BLOCK_NONE, 21), r(21, H.TO_ALL, BLOCK_NONE, 22), r(22, H.TO_ALL, BLOCK_NONE, 13),
+  r(23, H.TO_ALL, BLOCK_NONE, 24), r(24, H.HELITAKEOFF, BLOCK_NONE, 0), r(25, H.HELILANDING, BLOCK_INWAY, 26), r(26, H.HELIENDLANDING, BLOCK_INWAY, 18),
+  r(27, H.TERMGROUP, BLOCK_TAXIWAY, 27), r(27, H.TERM1, BLOCK_TERM1, 2), r(27, H.TO_ALL, BLOCK_NONE, 7),
+];
+
+/** `_airport_fta_heliport` (airport_movement.h:746-757). Helicopter-only. */
+export const HELIPORT_FTA: readonly FtaRow[] = [
+  r(0, H.HELIPAD1, BLOCK_HELIPAD1, 1), r(1, H.HELITAKEOFF, BLOCK_NONE, 0),
+  r(2, H.TERMGROUP, BLOCK_AIRPORT_BUSY, 0), r(2, H.HELILANDING, BLOCK_NONE, 3), r(2, H.HELITAKEOFF, BLOCK_NONE, 1),
+  r(3, H.HELILANDING, BLOCK_AIRPORT_BUSY, 4),
+  r(4, H.HELIENDLANDING, BLOCK_AIRPORT_BUSY, 4), r(4, H.HELIPAD1, BLOCK_HELIPAD1, 0), r(4, H.HELITAKEOFF, BLOCK_NONE, 2),
+  r(5, H.TO_ALL, BLOCK_NONE, 6), r(6, H.TO_ALL, BLOCK_NONE, 7), r(7, H.TO_ALL, BLOCK_NONE, 8),
+  r(8, H.FLYING, BLOCK_NONE, 5), r(8, H.HELILANDING, BLOCK_HELIPAD1, 2),
+];
+
+/** `_airport_fta_helidepot` (airport_movement.h:765-788). Helicopter + hangar. */
+export const HELIDEPOT_FTA: readonly FtaRow[] = [
+  r(0, H.HANGAR, BLOCK_NONE, 1),
+  r(1, H.TERMGROUP, BLOCK_HANGAR2_AREA, 0), r(1, H.HANGAR, BLOCK_NONE, 0), r(1, H.HELIPAD1, BLOCK_HELIPAD1, 14), r(1, H.HELITAKEOFF, BLOCK_NONE, 15), r(1, H.TO_ALL, BLOCK_NONE, 0),
+  r(2, H.FLYING, BLOCK_NONE, 3), r(2, H.HELILANDING, BLOCK_PREHELIPAD, 7), r(2, H.HANGAR, BLOCK_NONE, 12), r(2, H.HELITAKEOFF, BLOCK_NONE, 16),
+  r(3, H.TO_ALL, BLOCK_NONE, 4), r(4, H.TO_ALL, BLOCK_NONE, 5), r(5, H.TO_ALL, BLOCK_NONE, 6), r(6, H.TO_ALL, BLOCK_NONE, 2),
+  r(7, H.HELILANDING, BLOCK_PREHELIPAD, 8),
+  r(8, H.HELIENDLANDING, BLOCK_PREHELIPAD, 8), r(8, H.HELIPAD1, BLOCK_NONE, 9), r(8, H.HANGAR, BLOCK_NONE, 12), r(8, H.TO_ALL, BLOCK_NONE, 2),
+  r(9, H.TO_ALL, BLOCK_NONE, 10),
+  r(10, H.TERMGROUP, BLOCK_NONE, 10), r(10, H.HELIPAD1, BLOCK_HELIPAD1, 14), r(10, H.HANGAR, BLOCK_NONE, 1), r(10, H.TO_ALL, BLOCK_NONE, 14),
+  r(11, H.HELITAKEOFF, BLOCK_NONE, 0), r(12, H.TO_ALL, BLOCK_HANGAR2_AREA, 13), r(13, H.TO_ALL, BLOCK_HANGAR2_AREA, 1),
+  r(14, H.HELIPAD1, BLOCK_HELIPAD1, 14), r(14, H.HANGAR, BLOCK_NONE, 1), r(14, H.HELITAKEOFF, BLOCK_NONE, 17),
+  r(15, H.HELITAKEOFF, BLOCK_NONE, 0), r(16, H.HELITAKEOFF, BLOCK_NONE, 14), r(17, H.TO_ALL, BLOCK_NONE, 11),
+];
+
 /** Structural validity: every `next` points to a defined state (catches
- *  transcription typos), and the core FLYING + TAKEOFF entry states resolve. */
+ *  transcription typos), and the core FLYING + a takeoff (plane or heli) exist. */
 export function validateFta(fta: readonly FtaRow[]): boolean {
   const states = new Set(fta.map((x) => x.pos));
   for (const row of fta) if (!states.has(row.next)) return false;
   const hasFlying = fta.some((x) => x.heading === AHeading.FLYING);
-  const hasTakeoff = fta.some((x) => x.heading === AHeading.TAKEOFF);
+  const hasTakeoff = fta.some((x) => x.heading === AHeading.TAKEOFF || x.heading === AHeading.HELITAKEOFF);
   return hasFlying && hasTakeoff;
 }
 
