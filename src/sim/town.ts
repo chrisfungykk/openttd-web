@@ -82,6 +82,9 @@ export class Town {
   growing = true;
   fundBuildingsMonths = 0;
   zoneRadius: readonly number[] = ZONE_RADIUS_TABLE[0]!;
+  /** T5 road layout: 0 original · 1 better · 2 2×2 grid · 3 3×3 grid.
+   *  Only affects growth when townBuildsEnabled. */
+  layout = 0;
 
   /** Vanilla-towns "city" flag (T1, town.h:150 larger_town) — only set when
    *  vanillaTownsEnabled; guarded out of the hash otherwise. */
@@ -125,6 +128,22 @@ export function makeHouseTile(map: GameMap, t: number, townId: number, houseId: 
   map.m8[t] = 0;
 }
 
+/** Tiles of a house's W×H footprint from its north tile (T6). null if off-map. */
+export function houseFootprintTiles(map: GameMap, tile: number, size: string): number[] | null {
+  const w = Number(size[0]);
+  const h = Number(size[2]);
+  const x0 = map.tileX(tile);
+  const y0 = map.tileY(tile);
+  const out: number[] = [];
+  for (let dy = 0; dy < h; dy++) {
+    for (let dx = 0; dx < w; dx++) {
+      if (!map.isValidXY(x0 + dx, y0 + dy)) return null;
+      out.push(map.tileXY(x0 + dx, y0 + dy));
+    }
+  }
+  return out;
+}
+
 export function isHouseTile(map: GameMap, t: number): boolean {
   return map.getTileType(t) === TileType.House;
 }
@@ -157,6 +176,13 @@ export class TownManager {
    * dedicated salted stream off the shared game RNG.
    */
   vanillaTownsEnabled = false;
+  /** T5-T7 town builds: road layouts, multi-tile houses, growth bridges. Opt-in
+   *  — off by default so growth (and the determinism snapshot) is byte-identical.
+   *  The off path leaves growTown/tryBuildHouse exactly as before. */
+  townBuildsEnabled = false;
+  enableTownBuilds(): void {
+    this.townBuildsEnabled = true;
+  }
   /** Town growth-speed setting 0..4 (difficulty.town_growth_rate); 2 = normal. */
   growthSpeed = 2;
   private _townExtRng: Randomizer | null = null;
@@ -474,6 +500,8 @@ export class TownManager {
 
       // Extend road with 1-in-4 chance at walk frontier
       if (((r >>> 8) & 3) === 0) {
+        // T5: 2×2 / 3×3 layouts constrain roads to grid lines (opt-in).
+        if (this.townBuildsEnabled && t.layout >= 2 && !this.onGridLine(t, nt)) continue;
         const bits = dir === 0 || dir === 2 ? RoadBits.X : RoadBits.Y;
         this.roadBuilder.build(nt, bits, true);
         this.buildVersion++; // render dirty-counter (R1.1)
@@ -489,23 +517,41 @@ export class TownManager {
     const zone = this.zoneOf(t, tile);
     if (zone < 0) return false;
 
+    // T6: multi-tile houses (1x2/2x1/2x2) only when townBuildsEnabled; otherwise
+    // 1x1 only, so the off path (and the determinism snapshot) is unchanged.
+    const allowMulti = this.townBuildsEnabled;
     const candidates = HOUSE_SPECS.filter(
       (h) =>
         h.climates.includes('T') &&
         h.zones.includes(zone) &&
         h.minYear <= this.currentYear &&
-        h.size === '1x1' && // multi-tile in follow-up pass this phase
+        (allowMulti || h.size === '1x1') &&
         h.population > 0,
     );
     if (candidates.length === 0) return false;
 
     const spec = candidates[(r >>> 16) % candidates.length]!;
-    makeHouseTile(this.map, tile, t.id, spec.id);
-    t.numHouses++;
+    const foot = houseFootprintTiles(this.map, tile, spec.size);
+    if (!foot) return false;
+    for (const ft of foot) {
+      if (this.map.getTileType(ft) !== TileType.Clear || this.map.tileSlope(ft).slope !== Slope.Flat) {
+        return false;
+      }
+    }
+    for (const ft of foot) makeHouseTile(this.map, ft, t.id, spec.id);
+    t.numHouses++; // a multi-tile house counts once
     t.population += spec.population;
     this.updateRadius(t);
     this.buildVersion++; // render dirty-counter (R1.1)
     return true;
+  }
+
+  /** T5: is `tile` on a grid line of the town's 2×2/3×3 layout? */
+  private onGridLine(t: Town, tile: number): boolean {
+    const spacing = t.layout === 2 ? 3 : 4;
+    const dx = Math.abs(this.map.tileX(tile) - this.map.tileX(t.xy));
+    const dy = Math.abs(this.map.tileY(tile) - this.map.tileY(t.xy));
+    return dx % spacing === 0 || dy % spacing === 0;
   }
 
   /** TownTickHandler — town_cmd.cpp:921-937. */

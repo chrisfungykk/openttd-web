@@ -83,6 +83,7 @@ export function openSettings(
     line('Toggle optional mechanics:'),
     hbox([btn(1, 'Train breakdowns')], { space: 2 }),
     hbox([btn(2, 'Aircraft terminal FSM')], { space: 2 }),
+    hbox([btn(4, 'Town builds (layouts/multi-tile)')], { space: 2 }),
     hbox([btn(3, 'Save game')], { space: 2 }),
   ]);
   win.onClick(1, () => {
@@ -90,6 +91,13 @@ export function openSettings(
   });
   win.onClick(2, () => {
     s.waterAir.airportFsmDepthEnabled = !s.waterAir.airportFsmDepthEnabled;
+  });
+  win.onClick(4, () => {
+    s.townManager.townBuildsEnabled = !s.townManager.townBuildsEnabled;
+    // Give towns a 2×2 grid layout so the effect is visible.
+    if (s.townManager.townBuildsEnabled) {
+      for (const t of s.townManager.towns.values()) t.layout = 2;
+    }
   });
   win.onClick(3, () => hooks.onSave());
   return win;

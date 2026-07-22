@@ -51,6 +51,20 @@ Goal: make the game **mouse-buildable** (pixel widget engine + tool-FSM + build 
 
 ---
 
+### Track T — town builds (2026-07-22, tag v0.32.2-t)
+
+Opt-in (`TownManager.townBuildsEnabled`, default off → growth + determinism byte-identical).
+
+- **T5 road layouts** — `Town.layout` (0 original / 2 2×2 / 3 3×3); growth extends roads only on grid lines (`onGridLine`) when enabled.
+- **T6 multi-tile houses** — `houseFootprintTiles` + `tryBuildHouse` places 1×2/2×1/2×2 house footprints (all clear+flat = one house) when enabled; off path is 1×1-only.
+- **T7 growth bridges — deferred** (needs `TunnelBridgeBuilder` in `TownManager`; road-bridge builder itself is in B5).
+- Settings window gains a "Town builds" toggle (sets 2×2 layout on all towns).
+- 3 sim oracles (`test/sim/town_t.test.ts`): 2×2 grid roads, `houseFootprintTiles` geometry, multi-tile gated-off-by-default.
+
+**Gate**: typecheck clean · lint clean · **514 tests** (+3) · **determinism byte-identical (zero churn — flag-off growth unchanged)** · build green. Sim phase → vitest-gated.
+
+---
+
 ### Track W — parity windows (2026-07-22, tag v0.32.1-w)
 
 Pixel-engine windows + a "Windows" toolbar. W1 News (`NewsManager.items`) · W2 Settings (toggle opt-in flags + save) · W3 Finances (`CompanyLedger` quarterly income/expenses + min/max + cash/loan) · W4 Subsidies (offers/awards) + Company (cash/loan/HQ + **Build HQ** tool, `build_hq`/`hqTile`) · W6 Help (hotkeys). `ui/pix/windows_w.ts`, `toolbar_windows.ts`, spec `docs/spec/33-windows.md`.

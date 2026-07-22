@@ -90,3 +90,11 @@ flag is on, and round-trips through save v5 (`townMeta` + per-town `isCity` /
   follow-up.
 - **Item 5 — construction rating deltas** (nearestTown + changeTownRating from
   clear/tree/station/tunnelbridge commands).
+
+## Track T — town builds (2026-07-22)
+
+Opt-in via `TownManager.townBuildsEnabled` (default off → growth + determinism byte-identical; the off path leaves growTown / tryBuildHouse exactly as before).
+
+- **T5 road layouts** (`Town.layout`: 0 original · 1 better · 2 2×2 · 3 3×3). When enabled + layout ≥ 2, growth extends roads only on grid lines (`onGridLine`, spacing 3 for 2×2, 4 for 3×3) relative to the town centre. Ported concept: `TownLayout` (town_type.h) + `GrowTownWithRoad` grid variants (town_cmd.cpp).
+- **T6 multi-tile houses** (`houseFootprintTiles`): when enabled, `tryBuildHouse` may pick 1×2/2×1/2×2 specs and marks the whole W×H footprint (all clear+flat) as one house (num_houses +1). Off path filters to 1×1 only.
+- **T7 town growth bridges — deferred**: towns building bridges during growth needs `TunnelBridgeBuilder` wired into `TownManager` (constructor change); tracked in ROADMAP. (The road-bridge builder itself landed in B5.)
