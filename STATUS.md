@@ -1,24 +1,25 @@
-Eleven phases shipped this session. Let me consolidate status honestly rather than start an L-sized timetable mirror late in a very long session.
+# Status — Builds-Parity run (active, started 2026-07-22)
 
-Full session ledger — 11 phases, all gated + tagged + pushed
+Repo at **v0.30.2-p13d**. Sim mechanics backlog largely cleared; **construction is the weakest subsystem** — every build command is single-tile, building is keyboard-only (hover-tile + T/G/B/X/1-4), no mouse building, no build toolbars, no drag, no ghost/cost/error feedback, demolish limited to grass/trees, ~15 upstream windows missing.
 
-Graphics re-port plan — COMPLETE (v0.22.0-gp1 … v0.26.0-gp5):
-WebGPU/TSL renderer + shadows + bloom · every entity drawn · per-type procedural models + smoke · real OpenGFX retro sprite mode · day-night + seasons + TSL water + zoom-to-cursor + LOD.
+**This run replaces timetables** with a multi-phase builds-parity push (design: `docs/superpowers/specs/2026-07-22-builds-parity-design.md`; plan: `docs/superpowers/plans/2026-07-22-builds-parity-track-u.md`; roadmap: `docs/ROADMAP.md` §Roadmap v3).
 
-Sim-depth backlog — 6 faithful ports from the pinned ref/openttd clone:
-- v0.27.0-p4f — ship + aircraft breakdowns
-- v0.28.0-t3 — town construction rating deltas
-- v0.29.0-t4 — town cargo-acceptance income gate (towns items 1-5 complete)
-- v0.30.0-p4g — aircraft crashes
-- v0.30.1-p17f — industry-close news
-- v0.30.2-p13d — vehicle id-allocator bump on load (fixes the global-counter gotcha)
+Run mode: multi-phase single run, non-stop; full gate (typecheck/lint/test/determinism/build + tag + push) at MAJOR release boundaries; lighter checks between. Scope: push Track U → B → W → T as far as gates allow.
 
-441 tests green · zero determinism-snapshot churn across all 11 phases (every sim mechanic opt-in-guarded; every graphics phase presentation-only). Verified on-device via the headless-Chrome CDP smoke harness I built. ref/openttd @ 14ec60f2 cloned for faithful porting; OpenGFX 8.0 fetched (both gitignored).
+## Tracks
 
-What's left in the backlog, sized honestly for a fresh session:
-- RV/ship/aircraft timetables (L) — the biggest remaining vehicle-parity item; a full mirror of P11e's per-order travel/wait/lateness across three vehicle types.
-- Airport FSM depth, 4 town road layouts, multi-tile houses (M each) — each needs our correspondingly-simplified model (aircraft FSM, town road-growth) deepened first to port faithfully.
-- RV/ship/aircraft crashes + per-vehicle profit into the score (M) — extends shipped train mechanics.
-- Owner-gated: real-GPU WebGPU fps + 512²/4096² flip + CSM; GitHub Pages deploy (repo must be public); OpenMSX MIDI soundfont.
+- **Track U (UI-first, this run's first):** U2a pixel widget engine → U2b tool-FSM + main toolbar → U2c rail toolbar → U2d road/land/water/air toolbars. **Checkpoint after U2d: game fully mouse-buildable.**
+- **Track B (sim build depth):** B1 drag-build → B2 generic demolish → B3 drive-through+oneway → B4 join/waypoints/buoys → B5 road bridges/tunnels → B6 land purchase+signs → B7 airports+FSM.
+- **Track W (window parity):** W1 news → W2 settings/save → W3 graphs/league → W4 subsidies/company → W5 minimap modes → W6 land-info/help.
+- **Track T (town builds):** T5 road layouts → T6 multi-tile houses → T7 town bridges.
 
-I'll pick up RV timetables next — it's the highest-value unblocked item and deserves a clean, focused run rather than a rushed tail-end of this one. Everything is committed and pushed; the repo is at v0.30.2-p13d, 441 tests green.
+## Architecture anchors
+
+- Pixel engine `src/ui/pix/` — canvas overlay, faithful NWidget layout; **pure `layout.ts` unit-tested**, browser-tier `draw.ts`/`canvas.ts` smoke-tested. Presentation-only (lint-enforced).
+- Tool FSM `src/app/tools/` — **pure `place.ts` tile-geometry unit-tested**; ghost + cost reuse the sim's `execute=false` builder dry-run (`{ok,cost,error?}`).
+- Coexists with the existing HTML toolbar/windows/landing.
+- Determinism: Track U is pure UI (no hashed state → snapshot byte-identical); Track B/W/T sim additions stay opt-in / guarded-hash.
+
+## Deferred (owner/asset/GPU-gated, unchanged)
+
+Real `.grf`/MIDI assets, WebGPU node-material migration, 512²/4096² real-GPU pass, GitHub Pages deploy, RV/ship/aircraft timetables, rivers/aqueducts, localization framework.

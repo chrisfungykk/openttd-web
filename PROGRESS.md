@@ -1,5 +1,13 @@
 # Progress
 
+## RUN: Builds-Parity (active, started 2026-07-22)
+
+Goal: make the game **mouse-buildable** (pixel widget engine + tool-FSM + build toolbars), then deepen build sim (Track B), windows (Track W), town builds (Track T). Design `docs/superpowers/specs/2026-07-22-builds-parity-design.md`; plan `docs/superpowers/plans/2026-07-22-builds-parity-track-u.md`; roadmap `docs/ROADMAP.md` §Roadmap v3. Non-stop multi-phase; full gate at MAJOR release boundaries. Phases appended below as they land.
+
+---
+
+## Previous run
+
 Current phase: **Graphics re-port run COMPLETE (plan `i-have-a-graphical-encapsulated-meteor.md`, all 5
 phases G-P1…G-P5 shipped + gated + tagged 2026-07-22). 412 tests green, zero determinism-snapshot churn
 across the whole run (every phase is presentation-only — no `src/sim` touch).** The renderer is now on the

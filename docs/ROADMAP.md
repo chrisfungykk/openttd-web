@@ -1,4 +1,30 @@
-# Roadmap
+# Roadmap v3 — ACTIVE RUN: Builds-Parity (2026-07-22)
+
+Construction is the weakest subsystem (single-tile commands, keyboard-only, no toolbars/drag/ghost/demolish, ~15 windows missing). This run makes the game **mouse-buildable** then deepens build sim + windows. Replaces RV/ship/aircraft timetables as the next multi-phase run (timetables → backlog below). Design: `docs/superpowers/specs/2026-07-22-builds-parity-design.md`. Plan: `docs/superpowers/plans/2026-07-22-builds-parity-track-u.md`.
+
+Run mode: multi-phase single run, non-stop; full gate at MAJOR release boundaries; scope = push U → B → W → T as far as gates allow.
+
+| Track | Phase | Content | Size |
+|---|---|---|---|
+| **U** | U2a | Pixel widget engine (NWidget layout/draw/scroll/click, window base). Spec `30-widgets.md`. Demo window proves parity. | L |
+| **U** | U2b | Tool-state machine (point/line/rect ghosts, cost estimate, error window) + main toolbar on the engine. Spec `31-build-tools.md`. | L |
+| **U** | U2c | Rail toolbar: autorail+4 pieces, depot orientation, signal selector (6+oneway), station picker, bridge/tunnel — driving existing single-tile commands. | M |
+| **U** | U2d | Road / landscape / water / air toolbars. **Checkpoint: game fully mouse-buildable.** | M |
+| **B** | B1 | Drag commands: CmdBuildRailroadTrack, CmdBuildLongRoad/remove, drag-signals w/ auto-fill. Per-tile skip, single cost. | M |
+| **B** | B2 | Generic demolish: CmdLandscapeClear per-tile-type (houses w/ rating+permission, own-infra refunds, area drag; industries protected). | M |
+| **B** | B3 | Drive-through road stops + one-way roads (RV pathfinding respect). | M |
+| **B** | B4 | Station join/adjacent-extend + spread limit + rail waypoints + water buoys (orderable). | M/L |
+| **B** | B5 | Road/tram bridges + tunnels; bridge-type selection window. | M |
+| **B** | B6 | Land purchase + signs + sign list window. | S |
+| **B** | B7 | Airport layouts + airport FSM depth + hangar windows. | L |
+| **W** | W1–W6 | News · settings/save · graphs+league · subsidies+company(HQ) · minimap modes+extra viewports · land-info/transparency/help. | S–M each |
+| **T** | T5–T7 | 4 town road layouts · multi-tile houses · towns build bridges. | S–M each |
+
+Each phase: locate (cavecrew-investigator) → spec w/ file:line → implement (main agent) → vitest oracles (pure) + CDP smoke (UI) → gate → PROGRESS + commit + tag `v0.31.x-*` + push at major boundaries. Determinism snapshot stays byte-identical (Track U pure-UI; B/W/T opt-in/guarded-hash).
+
+---
+
+# Roadmap (original 19-phase plan — SHIPPED P0–P18)
 
 19 phases to literal full parity. Sizes: S <1 session, M ≈1, L ≈2–3, XL ≈4+.
 **Every phase gate: run checks → update PROGRESS.md → commit + push + tag → STOP for user review.**
