@@ -109,6 +109,10 @@ async function main() {
   send('Runtime.evaluate', { expression: `window.pix && window.pix.__openDemo && window.pix.__openDemo()` });
   await sleep(1500);
 
+  // Track W: open every parity window (must not throw).
+  send('Runtime.evaluate', { expression: `window.__openAllW && window.__openAllW()` });
+  await sleep(1200);
+
   // U2b: drive a terraform through the tool-state machine over a land tile near a
   // town, capturing the tile height before so we can assert it changed.
   send('Runtime.evaluate', { expression: `(() => {

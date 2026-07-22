@@ -1,0 +1,119 @@
+/**
+ * Track W — parity windows on the pixel engine. Each reads sim state and renders
+ * a snapshot; presentation-only. Spec docs/spec/33-windows.md.
+ */
+
+import { PixWindow, type PixWindowManager } from './window';
+import { vbox, hbox, label, textBtn } from './widget';
+import type { Simulation } from '../../sim';
+
+const W = 260;
+const line = (text: string) => label(text, { minWidth: W, minHeight: 14 });
+const money = (n: number): string =>
+  `${n < 0 ? '-' : ''}$${Math.abs(Math.round(n)).toLocaleString('en-US')}`;
+
+/** W1 — news / message history. */
+export function openNews(mgr: PixWindowManager, sim: Simulation): PixWindow {
+  const items = [...sim.state.news.items].reverse().slice(0, 20);
+  const rows = items.length
+    ? items.map((it) => line(`[${it.tick}] ${it.text ?? `news #${it.type}`}`))
+    : [line('(no news yet)')];
+  return add(mgr, 'News', 150, 90, [label('Message history', { minWidth: W, minHeight: 16 }), ...rows]);
+}
+
+/** W3 — finance graphs + company league. */
+export function openGraphs(mgr: PixWindowManager, sim: Simulation): PixWindow {
+  const led = sim.state.ledger;
+  const quarters = [led.cur, ...led.old].slice(0, 6);
+  const rows = quarters.map((q, i) =>
+    line(`Q-${i}:  income ${money(q.income)}   expenses ${money(q.expenses)}`),
+  );
+  const mm = led.incomeMinMax();
+  return add(mgr, 'Finances', 160, 100, [
+    label('Income graph (recent quarters)', { minWidth: W, minHeight: 16 }),
+    ...rows,
+    line(`min/max quarterly net: ${money(mm.min)} / ${money(mm.max)}`),
+    line(`cash ${money(sim.state.money)}   loan ${money(sim.state.loan)}`),
+  ]);
+}
+
+/** W4 — subsidies. */
+export function openSubsidies(mgr: PixWindowManager, sim: Simulation): PixWindow {
+  const subs = sim.state.subsidyManager?.subsidies ?? [];
+  const rows = subs.length
+    ? subs.map((s) =>
+        line(
+          `${s.cargo}: ind ${s.srcIndustry}→${s.dstIndustry}  ${s.awarded ? 'AWARDED' : 'offer'}  ${s.remaining}mo`,
+        ),
+      )
+    : [line('(no subsidies)')];
+  return add(mgr, 'Subsidies', 170, 110, [
+    label('Subsidies', { minWidth: W, minHeight: 16 }),
+    ...rows,
+  ]);
+}
+
+/** W4 — company window incl. Build HQ. */
+export function openCompany(
+  mgr: PixWindowManager,
+  sim: Simulation,
+  hooks: { setTool: (kind: string) => void },
+): PixWindow {
+  const win = add(mgr, 'Company', 180, 120, [
+    label('Company', { minWidth: W, minHeight: 16 }),
+    line(`cash ${money(sim.state.money)}`),
+    line(`loan ${money(sim.state.loan)}`),
+    line(`HQ: ${sim.state.hqTile === null ? 'not built' : `tile ${sim.state.hqTile}`}`),
+    hbox([textBtn(1, 'Build HQ', { minWidth: W, minHeight: 18 })], { space: 2 }),
+  ]);
+  win.onClick(1, () => hooks.setTool('hq'));
+  return win;
+}
+
+/** W2 — settings (opt-in sim flags) + save. */
+export function openSettings(
+  mgr: PixWindowManager,
+  sim: Simulation,
+  hooks: { onSave: () => void },
+): PixWindow {
+  const s = sim.state;
+  const btn = (id: number, text: string) => textBtn(id, text, { minWidth: W, minHeight: 18 });
+  const win = add(mgr, 'Settings', 190, 130, [
+    label('Settings', { minWidth: W, minHeight: 16 }),
+    line('Toggle optional mechanics:'),
+    hbox([btn(1, 'Train breakdowns')], { space: 2 }),
+    hbox([btn(2, 'Aircraft terminal FSM')], { space: 2 }),
+    hbox([btn(3, 'Save game')], { space: 2 }),
+  ]);
+  win.onClick(1, () => {
+    s.trainManager.breakdownsEnabled = !s.trainManager.breakdownsEnabled;
+  });
+  win.onClick(2, () => {
+    s.waterAir.airportFsmDepthEnabled = !s.waterAir.airportFsmDepthEnabled;
+  });
+  win.onClick(3, () => hooks.onSave());
+  return win;
+}
+
+/** W6 — help / hotkeys. */
+export function openHelp(mgr: PixWindowManager): PixWindow {
+  return add(mgr, 'Help', 200, 140, [
+    label('Hotkeys', { minWidth: W, minHeight: 16 }),
+    line('Space pause · 1/2/4 speed · P perf'),
+    line('Land/Rail/Road/Water/Air build toolbars'),
+    line('Left-drag build · right-click / Esc cancel'),
+    line('T/G terraform · X demolish · B tree'),
+  ]);
+}
+
+function add(
+  mgr: PixWindowManager,
+  title: string,
+  x: number,
+  y: number,
+  children: Parameters<typeof vbox>[0],
+): PixWindow {
+  const win = new PixWindow(vbox(children, { space: 2, pad: [3, 3, 3, 3] }), { title, x, y });
+  mgr.add(win);
+  return win;
+}

@@ -345,6 +345,11 @@ export const TOOL_ACTIONS: Record<string, ToolAction> = {
     estimate: (s, tile) => ({ ok: !s.land.isOwned(tile), cost: s.prices.computeBase(200) }),
     command: (tile) => ({ type: 'buy_land', payload: { tile } }),
   },
+  // W4: place the company HQ.
+  hq: {
+    method: 'point',
+    command: (tile) => ({ type: 'build_hq', payload: { tile } }),
+  },
 
   // --- Water (U2d). ---
   canal: {

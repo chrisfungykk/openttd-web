@@ -33,4 +33,10 @@ export function registerSignCommands(): void {
       state.money += Math.floor(state.prices.computeBase(LAND_PRICE_BASE) / 2);
     }
   });
+
+  // W4: build/relocate the company HQ (CmdBuildCompanyHQ, object_cmd.cpp).
+  registerCommand('build_hq', (state, cmd) => {
+    state.hqTile = Number(cmd.payload['tile']);
+    state.money -= state.prices.computeBase(700); // PR_BUILD_STATION_RAIL×… (approx)
+  });
 }

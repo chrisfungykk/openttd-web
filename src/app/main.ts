@@ -49,6 +49,10 @@ import { openWaterToolbar } from '../ui/pix/toolbar_water';
 import { openAirToolbar } from '../ui/pix/toolbar_air';
 import { openSignList } from '../ui/pix/window_signs';
 import { openHangarList } from '../ui/pix/window_hangar';
+import { openWindowsToolbar } from '../ui/pix/toolbar_windows';
+import {
+  openNews, openGraphs, openSubsidies, openCompany, openSettings, openHelp,
+} from '../ui/pix/windows_w';
 import { BuildGhost } from './tools/ghost';
 import { ToolController } from './tools/tool';
 
@@ -292,6 +296,25 @@ async function startGame(sim: Simulation, veil: HTMLElement): Promise<void> {
   const openAir = (): void =>
     openOnce('air', () => openAirToolbar(pixMgr, { setTool, openHangar }));
   openBuildToolbar(pixMgr, { openLand, openRail, openRoad, openWater, openAir });
+
+  // Track W: parity windows toolbar (news / finances / subsidies / company / settings / help).
+  openWindowsToolbar(pixMgr, {
+    openNews: () => openOnce('w-news', () => openNews(pixMgr, sim)),
+    openGraphs: () => openOnce('w-fin', () => openGraphs(pixMgr, sim)),
+    openSubsidies: () => openOnce('w-sub', () => openSubsidies(pixMgr, sim)),
+    openCompany: () => openOnce('w-co', () => openCompany(pixMgr, sim, { setTool })),
+    openSettings: () => openOnce('w-set', () => openSettings(pixMgr, sim, { onSave: () => void saveNow() })),
+    openHelp: () => openOnce('w-help', () => openHelp(pixMgr)),
+  });
+  // QA hook: open every Track-W window (smoke — must not throw).
+  (window as unknown as Record<string, unknown>)['__openAllW'] = (): void => {
+    openNews(pixMgr, sim);
+    openGraphs(pixMgr, sim);
+    openSubsidies(pixMgr, sim);
+    openCompany(pixMgr, sim, { setTool });
+    openSettings(pixMgr, sim, { onSave: () => void saveNow() });
+    openHelp(pixMgr);
+  };
   Object.assign(window as unknown as Record<string, unknown>, {
     __openLand: openLand,
     __openRail: openRail,

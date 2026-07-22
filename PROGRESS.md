@@ -51,6 +51,16 @@ Goal: make the game **mouse-buildable** (pixel widget engine + tool-FSM + build 
 
 ---
 
+### Track W — parity windows (2026-07-22, tag v0.32.1-w)
+
+Pixel-engine windows + a "Windows" toolbar. W1 News (`NewsManager.items`) · W2 Settings (toggle opt-in flags + save) · W3 Finances (`CompanyLedger` quarterly income/expenses + min/max + cash/loan) · W4 Subsidies (offers/awards) + Company (cash/loan/HQ + **Build HQ** tool, `build_hq`/`hqTile`) · W6 Help (hotkeys). `ui/pix/windows_w.ts`, `toolbar_windows.ts`, spec `docs/spec/33-windows.md`.
+
+**W5 deferred** — minimap view-modes (contour/vehicles/industry/routes/vegetation/owner) + click-to-scroll + extra viewports need render-layer work (base HTML minimap already renders); tracked in ROADMAP.
+
+**Gate (UI)**: typecheck clean · lint clean · **511 tests** (windows are presentation) · determinism byte-identical (`build_hq` inert, `hqTile` null default) · build green · CDP smoke 0 JS errors — all 6 windows opened (`pixWindows:14`).
+
+---
+
 ## Track B COMPLETE (2026-07-22, v0.31.4-b1 … v0.32.0-b7)
 
 All 7 sim-build-depth phases shipped, each gated + tagged + pushed, determinism byte-identical throughout: B1 drag-build lines · B2 generic demolish · B3 drive-through stops + one-way roads · B4 station join + spread + waypoints + buoys · B5 road/tram bridges + tunnels · B6 land purchase + signs · B7 airport layouts + FSM depth. **511 tests.** Next: Track W (windows W1–W6), Track T (town builds T5–T7).

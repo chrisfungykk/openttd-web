@@ -82,6 +82,8 @@ export class GameState {
   /** B6: signs + owned land (command-created; inert in the replay corpus). */
   readonly signs = new SignManager();
   readonly land = new LandManager();
+  /** W4: company HQ tile (null until built). */
+  hqTile: number | null = null;
   readonly fleet = new FleetManager();
 
   /**
