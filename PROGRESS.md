@@ -6,6 +6,20 @@ Plan `~/.claude/plans/most-of-the-functions-mossy-quokka.md`: Track E (Persisten
 
 ## Track V — Vehicle-parity sim (started 2026-07-23)
 
+### V5 — Small-parity sweep: town-road-removal rating (2026-07-23, tag v0.34.4-v5)
+
+Closes the T3 town-road-removal deferral: removing a **town-owned** road (owner 0) now costs the nearest town local-authority rating. Opt-in behind vanilla towns → flag-off byte-identical.
+
+- `src/sim/commands/road.ts` — `remove_road` reads the tile's road owner before removal; on a successful town-road removal it applies `applyConstructionRating(tile, dec, RATING_ROAD_MINIMUM)`. New pure `roadRemovalRating` (road_cmd.cpp:282-300): `dec` = `RATING_ROAD_DOWN_STEP_INNER` (−50) when the removed bits disconnect a through road (`KillFirstBit(n)≠0 && n&remove`), else `RATING_ROAD_DOWN_STEP_EDGE` (−18); `n` = neighbour-connected directions.
+- Determinism-safe: `applyConstructionRating` no-ops unless `vanillaTownsEnabled`, and the owner/rating computation is pure (no mutation) otherwise.
+- 4 oracles (`test/sim/road_removal_rating_v5.test.ts`): inner penalty (−50, middle of a 3-tile through road); edge penalty (−18, dead-end); **flag-off → no rating entry**; a player-owned road (owner 1) removal leaves the town rating untouched.
+
+**Gate**: typecheck clean · lint clean · **566 tests** (+4) · determinism byte-identical (3/3; vanilla-guarded) · build green.
+
+**Track V status**: V1 (RV timetables) · V1b (ship+aircraft timetables) · V2 (RV crashes) · V4 (pre-signals) · V5 (road-removal rating) shipped. **V3 (airport taxi-node FSM — port of `airport_movement.h` movement tables + AirportFTA for the 7 layouts, a Large phase) remains** the last Track-V item, documented for a dedicated session.
+
+**Deferred within V5 (documented)**: per-station-type catchment radii (bus 3/dock 5) — touches the hashed industry-cargo path, needs an opt-in guard to stay byte-identical; ship lock z-transit + ship/aircraft depot-service routing (movement refinements).
+
 ### V4 — Pre-signals (entry / exit / combo) (2026-07-23, tag v0.34.3-v4)
 
 Gives entry/combo signals their faithful follow-set semantics (signal.cpp) instead of the block-signal stand-in: an entry (or combo) signal is green **iff at least one exit/combo signal in the block it faces is green** — not its own segment occupancy. Signal GUI already exposes the type buttons.

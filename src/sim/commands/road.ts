@@ -5,8 +5,38 @@
 import { registerCommand } from '../command';
 import {
   RoadBits, makeBayStop, makeRoadCrossing, makeDriveThroughStop,
-  getDisallowedRoadDirections, setDisallowedRoadDirections,
+  getDisallowedRoadDirections, setDisallowedRoadDirections, isRoadTile, getRoadBits,
 } from '../road';
+import {
+  RATING_ROAD_DOWN_STEP_INNER, RATING_ROAD_DOWN_STEP_EDGE, RATING_ROAD_MINIMUM,
+} from '../town_authority';
+import type { GameMap } from '../map';
+
+/**
+ * V5: rating decrease for removing a town-owned road (road_cmd.cpp:282-300).
+ * n = directions where this tile connects to a neighbour; if ≥2 such bits and
+ * one matches the removed bits it's an inner road (−50), else edge (−18).
+ */
+function roadRemovalRating(map: GameMap, tile: number, remove: RoadBits): number {
+  const present = getRoadBits(map, tile);
+  const x = map.tileX(tile), y = map.tileY(tile);
+  // [bit, dx, dy, opposite bit] (road_cmd.cpp:285-288).
+  const dirs: Array<[RoadBits, number, number, RoadBits]> = [
+    [RoadBits.NE, -1, 0, RoadBits.SW],
+    [RoadBits.SE, 0, 1, RoadBits.NW],
+    [RoadBits.SW, 1, 0, RoadBits.NE],
+    [RoadBits.NW, 0, -1, RoadBits.SE],
+  ];
+  let n = 0;
+  for (const [bit, dx, dy, opp] of dirs) {
+    if (!(present & bit)) continue;
+    if (!map.isValidXY(x + dx, y + dy)) continue;
+    const nt = map.tileXY(x + dx, y + dy);
+    if (isRoadTile(map, nt) && (getRoadBits(map, nt) & opp)) n |= bit;
+  }
+  const inner = (n & (n - 1)) !== 0 && (n & remove) !== 0; // KillFirstBit(n)!=0
+  return inner ? RATING_ROAD_DOWN_STEP_INNER : RATING_ROAD_DOWN_STEP_EDGE;
+}
 
 export function registerRoadCommands(): void {
   registerCommand('build_road', (state, cmd) => {
@@ -35,12 +65,18 @@ export function registerRoadCommands(): void {
   });
 
   registerCommand('remove_road', (state, cmd) => {
-    const res = state.roadBuilder.remove(
-      Number(cmd.payload['tile']),
-      Number(cmd.payload['bits']) as RoadBits,
-      true,
-    );
-    if (res.ok) state.spend(res.cost);
+    const tile = Number(cmd.payload['tile']);
+    const bits = Number(cmd.payload['bits']) as RoadBits;
+    // V5: a town-owned road (owner 0) removal costs local-authority rating
+    // (road_cmd.cpp:279-300). Computed before removal; applied (guarded on
+    // vanilla towns) after a successful remove.
+    const wasTownRoad = isRoadTile(state.map, tile) && (state.map.m1[tile]! & 0x1f) === 0;
+    const dec = wasTownRoad ? roadRemovalRating(state.map, tile, bits) : 0;
+    const res = state.roadBuilder.remove(tile, bits, true);
+    if (res.ok) {
+      state.spend(res.cost);
+      if (wasTownRoad) state.townManager.applyConstructionRating(tile, dec, RATING_ROAD_MINIMUM);
+    }
   });
 
   registerCommand('build_road_depot', (state, cmd) => {
