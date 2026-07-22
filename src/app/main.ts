@@ -83,7 +83,19 @@ async function boot(cfg: StartConfig): Promise<void> {
     sim = loadGame(bytes);
   } else {
     sim = new Simulation(cfg.seed, { mapSizeX: cfg.size, mapSizeY: cfg.size, landscape: cfg.landscape });
-    sim.generateWorld();
+    if (cfg.heightmap) {
+      // E2: build from the imported PNG heightmap instead of TGP noise.
+      sim.generateFromHeightmap(cfg.heightmap.grey, cfg.heightmap.width, cfg.heightmap.height, {
+        heightmapHeight: 30, // full-white → 30 levels (OTTD default map_height_limit-ish)
+      });
+    } else {
+      // E2: drive TGP with the chosen terrain/sea/smoothness params.
+      sim.generateWorld({
+        terrainType: cfg.terrainType ?? 1,
+        quantitySeaLakes: cfg.seaLevel ?? 0,
+        smoothness: cfg.smoothness ?? 1,
+      });
+    }
     sim.state.enableVanillaTowns(); // T1: cities/growth-speed/modernization for new games (before generateTowns)
     if (cfg.newTowns) sim.state.enableNewTowns(); // T2: experimental fan-design tier/service layer (opt-in)
     sim.state.townManager.generateTowns(Math.max(2, cfg.size >> 6));

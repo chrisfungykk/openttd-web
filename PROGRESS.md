@@ -15,6 +15,18 @@ Audited `src/sim/save.ts` v5 for every post-v5 field a save silently dropped; fo
 
 **Gate**: typecheck clean · lint clean · **524 tests** (+6) · **determinism byte-identical** (3/3; all new fields command-created/opt-in — replay corpus untouched) · build green. Sim/persistence phase → vitest-gated.
 
+### E2 — World-gen params + PNG heightmap import (2026-07-22, tag v0.33.1-e2)
+
+Landing world-gen GUI now exposes the TGP terrain/sea/smoothness params, and a PNG heightmap can drive the map in place of noise. The heightmap→height conversion is a **pure, DOM-free** sim fn (the app decodes the PNG via canvas → 0..255 grey array → sim).
+
+- `src/sim/heightmap.ts` (new) — `applyHeightmap(map, grey, imgW, imgH, {heightmapHeight, freeformEdges})`: faithful `GreyscaleToMapHeights` (heightmap.cpp:307-390) — CCW rotation, freeform-edge void borders, `num_div=16384` integer nearest-neighbour resample + centring pad, `grey>0 → 1+(grey-1)*H/255` height scaling — then the same z=0 sea/shore flood TGP runs (water_cmd.cpp:1324-1352). Consumes no RNG.
+- `src/sim/simulation.ts` — `generateFromHeightmap(grey, w, h, opts, numTowns, numIndustries)` mirrors `generateWorld` but builds from the imported image.
+- `src/ui/landing.ts` — terrain/sea/smoothness selects + an "Import heightmap" PNG picker; `decodeHeightmap(file)` uses an offscreen canvas (luminance `0.299R+0.587G+0.114B`, ≤1024/side downsample) — the only DOM touch, sim stays pure. `NewGameConfig` carries the params + decoded grey.
+- `src/app/main.ts` — boot drives TGP with the chosen params, or `generateFromHeightmap` when a heightmap is present.
+- 6 oracles (`test/sim/heightmap.test.ts`): grey 0→sea, 128→scaled mid, 255→max; black image floods all-sea; pure-fn (same grey → identical heights); **world-gen determinism per seed** (same seed → identical hash, different seed → different).
+
+**Gate**: typecheck clean · lint clean · **529 tests** (+5) · determinism byte-identical (3/3; heightmap is new/opt-path, generateWorld unchanged) · build green · CDP smoke 0 JS errors (landing renders + boots, canvas true, pixWindows:14, drawCalls 79).
+
 ## RUN: Builds-Parity (started 2026-07-22, COMPLETE)
 
 Goal: make the game **mouse-buildable** (pixel widget engine + tool-FSM + build toolbars), then deepen build sim (Track B), windows (Track W), town builds (Track T). Design `docs/superpowers/specs/2026-07-22-builds-parity-design.md`; plan `docs/superpowers/plans/2026-07-22-builds-parity-track-u.md`; roadmap `docs/ROADMAP.md` §Roadmap v3. Non-stop multi-phase; full gate at MAJOR release boundaries. Phases appended below as they land.

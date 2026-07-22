@@ -13,6 +13,12 @@ export interface NewGameConfig {
   landscape: LandscapeType;
   /** T2 opt-in: experimental "New Towns" fan-design layer (tiers + service growth). */
   newTowns?: boolean;
+  /** E2 world-gen params (TGP). 0=very flat..4=alpinist / 0=very low..3=high water / 0=very smooth..3=very rough. */
+  terrainType?: number;
+  seaLevel?: number;
+  smoothness?: number;
+  /** E2: decoded PNG heightmap (row-major grey 0..255). When set, replaces TGP noise. */
+  heightmap?: { grey: Uint8Array; width: number; height: number } | undefined;
 }
 export interface LoadGameConfig {
   mode: 'load';
@@ -30,7 +36,35 @@ const SIZES = [64, 128, 256, 512];
 // 512² is disabled pending the R1 perf pass (per-day full-map rebuilds stutter). Re-enabled by the R1 gate.
 const DISABLED_SIZES = new Set([512]);
 
+const TERRAINS = ['Very flat', 'Flat', 'Hilly', 'Mountainous', 'Alpinist'];
+const SEA_LEVELS = ['Very low', 'Low', 'Medium', 'High'];
+const SMOOTHNESS = ['Very smooth', 'Smooth', 'Rough', 'Very rough'];
+
 const randSeed = (): number => (Math.floor(Math.random() * 0xffffffff) >>> 0);
+
+/**
+ * E2: decode a PNG/any raster to a row-major greyscale 0..255 array via an
+ * offscreen canvas (the only DOM touch — the sim stays pure). Luminance =
+ * 0.299R+0.587G+0.114B, rounded. Downsamples large images to ≤1024 per side.
+ */
+async function decodeHeightmap(file: File): Promise<{ grey: Uint8Array; width: number; height: number }> {
+  const bmp = await createImageBitmap(file);
+  const MAX = 1024;
+  const scale = Math.min(1, MAX / Math.max(bmp.width, bmp.height));
+  const w = Math.max(1, Math.round(bmp.width * scale));
+  const h = Math.max(1, Math.round(bmp.height * scale));
+  const canvas = document.createElement('canvas');
+  canvas.width = w; canvas.height = h;
+  const ctx = canvas.getContext('2d')!;
+  ctx.drawImage(bmp, 0, 0, w, h);
+  const data = ctx.getImageData(0, 0, w, h).data;
+  const grey = new Uint8Array(w * h);
+  for (let i = 0; i < grey.length; i++) {
+    const p = i * 4;
+    grey[i] = Math.round(0.299 * data[p]! + 0.587 * data[p + 1]! + 0.114 * data[p + 2]!);
+  }
+  return { grey, width: w, height: h };
+}
 
 export function showLanding(parent: HTMLElement, onStart: (cfg: StartConfig) => void): HTMLElement {
   const root = document.createElement('div');
@@ -78,10 +112,34 @@ export function showLanding(parent: HTMLElement, onStart: (cfg: StartConfig) => 
             </div>
           </div>
 
+          <div class="ottd-field">
+            <label>Terrain · sea · smoothness</label>
+            <div class="row">
+              <select id="lg-terrain" class="ottd-select">
+                ${TERRAINS.map((n, i) => `<option value="${i}" ${i === 1 ? 'selected' : ''}>${n}</option>`).join('')}
+              </select>
+              <select id="lg-sea" class="ottd-select">
+                ${SEA_LEVELS.map((n, i) => `<option value="${i}" ${i === 0 ? 'selected' : ''}>${n} sea</option>`).join('')}
+              </select>
+              <select id="lg-smooth" class="ottd-select">
+                ${SMOOTHNESS.map((n, i) => `<option value="${i}" ${i === 1 ? 'selected' : ''}>${n}</option>`).join('')}
+              </select>
+            </div>
+          </div>
+
           <label class="ottd-field" style="flex-direction:row;align-items:center;gap:8px;cursor:pointer">
             <input type="checkbox" id="lg-newtowns" style="width:15px;height:15px;accent-color:var(--go)" />
             <span style="font-size:13px">New Towns <span style="color:var(--ink-faint);font-size:11px">— experimental fan design (tiers + cargo-driven growth)</span></span>
           </label>
+
+          <div class="ottd-field">
+            <label>Heightmap (optional PNG)</label>
+            <div class="row">
+              <button id="lg-hm" class="ottd-btn ghost">⛰ Import heightmap…</button>
+              <span id="lg-hm-name" style="font-size:11px;color:var(--ink-faint);align-self:center"></span>
+            </div>
+            <input id="lg-hm-file" type="file" accept="image/png,image/*" hidden />
+          </div>
 
           <button id="lg-start" class="ottd-btn primary block"><span class="icon">▸</span> Generate world</button>
         </section>
@@ -123,9 +181,32 @@ export function showLanding(parent: HTMLElement, onStart: (cfg: StartConfig) => 
   $('#lg-reseed').addEventListener('click', () => { seedInput.value = String(randSeed()); });
 
   const newTownsChk = $<HTMLInputElement>('#lg-newtowns');
+  const terrainSel = $<HTMLSelectElement>('#lg-terrain');
+  const seaSel = $<HTMLSelectElement>('#lg-sea');
+  const smoothSel = $<HTMLSelectElement>('#lg-smooth');
+  const hmFile = $<HTMLInputElement>('#lg-hm-file');
+  const hmName = $<HTMLSpanElement>('#lg-hm-name');
+  let heightmap: NewGameConfig['heightmap'];
+
+  $('#lg-hm').addEventListener('click', (e) => { e.preventDefault(); hmFile.click(); });
+  hmFile.addEventListener('change', () => {
+    const f = hmFile.files?.[0];
+    if (!f) return;
+    hmName.textContent = 'decoding…';
+    void decodeHeightmap(f).then((hm) => {
+      heightmap = hm;
+      hmName.textContent = `${f.name} (${hm.width}×${hm.height})`;
+    }).catch(() => { hmName.textContent = 'decode failed'; });
+  });
 
   const startNew = (seed: number, size: number, landscape: LandscapeType, newTowns = false): void =>
-    dismiss({ mode: 'new', seed, size, landscape, newTowns });
+    dismiss({
+      mode: 'new', seed, size, landscape, newTowns,
+      terrainType: Number(terrainSel.value),
+      seaLevel: Number(seaSel.value),
+      smoothness: Number(smoothSel.value),
+      heightmap,
+    });
 
   $('#lg-start').addEventListener('click', () => {
     const seed = (Number(seedInput.value) >>> 0) || randSeed();

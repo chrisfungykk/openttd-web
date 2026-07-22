@@ -25,6 +25,7 @@ import { registerDemolishCommands } from './commands/demolish';
 import { registerSignCommands } from './commands/signs';
 import { applyGrfToState } from './newgrf_apply';
 import { TgpGenerator, DEFAULT_TGP, TgpSettings } from './tgp';
+import { applyHeightmap, type HeightmapOptions } from './heightmap';
 
 let commandsRegistered = false;
 
@@ -73,6 +74,26 @@ export class Simulation {
       s.rng.random,
     );
     gen.generate();
+    s.trees.generateTrees();
+    if (numTowns > 0) s.townManager.generateTowns(numTowns);
+    if (numIndustries > 0) s.industryManager.generate(numIndustries);
+  }
+
+  /**
+   * E2: build the world from an imported greyscale heightmap (decoded in the
+   * app layer) instead of TGP noise. `grey` is row-major imgHeight×imgWidth,
+   * 0..255. Then trees/towns/industries as for a generated world.
+   */
+  generateFromHeightmap(
+    grey: Uint8Array | number[],
+    imgWidth: number,
+    imgHeight: number,
+    opts: HeightmapOptions,
+    numTowns = 0,
+    numIndustries = 0,
+  ): void {
+    const s = this.state;
+    applyHeightmap(s.map, grey, imgWidth, imgHeight, opts);
     s.trees.generateTrees();
     if (numTowns > 0) s.townManager.generateTowns(numTowns);
     if (numIndustries > 0) s.industryManager.generate(numIndustries);
