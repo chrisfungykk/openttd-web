@@ -169,4 +169,64 @@ export const TOOL_ACTIONS: Record<string, ToolAction> = {
       },
     }),
   },
+
+  // --- Road / tram (U2d). bits default 15 = fully-connected tile. ---
+  road: {
+    method: 'point',
+    estimate: (s, tile, o) => s.roadBuilder.build(tile, (o.bits ?? 15) as never, false),
+    command: (tile, o) => ({ type: 'build_road', payload: { tile, bits: o.bits ?? 15 } }),
+  },
+  road_remove: {
+    method: 'point',
+    estimate: (s, tile, o) => s.roadBuilder.remove(tile, (o.bits ?? 15) as never, false),
+    command: (tile, o) => ({ type: 'remove_road', payload: { tile, bits: o.bits ?? 15 } }),
+  },
+  tram: {
+    method: 'point',
+    estimate: (s, tile, o) => s.roadBuilder.buildTram(tile, (o.bits ?? 15) as never, false),
+    command: (tile, o) => ({ type: 'build_tram', payload: { tile, bits: o.bits ?? 15 } }),
+  },
+  road_depot: {
+    method: 'point',
+    estimate: (s, tile, o) => s.roadBuilder.buildDepot(tile, o.dir ?? 0, 0, false),
+    command: (tile, o) => ({
+      type: 'build_road_depot',
+      payload: { tile, dir: o.dir ?? 0 },
+    }),
+  },
+  // Bay stop (bus/truck) — no execute=false path, so no estimate (commit only).
+  bay_stop: {
+    method: 'point',
+    command: (tile, o) => ({
+      type: 'build_bay_stop',
+      payload: { tile, truck: o.truck ?? 0, dir: o.dir ?? 0 },
+    }),
+  },
+
+  // --- Landscape (U2d). Trees have no clean dry-run → commit only. ---
+  tree: {
+    method: 'rect',
+    command: (tile) => ({ type: 'plant_tree', payload: { tile } }),
+  },
+
+  // --- Water (U2d). ---
+  canal: {
+    method: 'rect',
+    estimate: (s, tile) => s.water.buildCanal(tile, false),
+    command: (tile) => ({ type: 'build_canal', payload: { tile } }),
+  },
+  lock: {
+    method: 'point',
+    estimate: (s, tile, o) => s.water.buildLock(tile, o.dir ?? 0, false),
+    command: (tile, o) => ({ type: 'build_lock', payload: { tile, dir: o.dir ?? 0 } }),
+  },
+  // Dock / airport have no execute=false path → commit only.
+  dock: {
+    method: 'point',
+    command: (tile) => ({ type: 'build_dock', payload: { tile } }),
+  },
+  airport: {
+    method: 'point',
+    rectCommand: (x0, y0) => ({ type: 'build_airport', payload: { x: x0, y: y0 } }),
+  },
 };

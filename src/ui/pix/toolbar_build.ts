@@ -9,7 +9,7 @@ import { PixWindow, type PixWindowManager } from './window';
 import { hbox, textBtn } from './widget';
 
 export interface BuildToolbarHooks {
-  setTool: (kind: string, opts?: Record<string, number>) => void;
+  openLand?: () => void;
   openRail?: () => void;
   openRoad?: () => void;
   openWater?: () => void;
@@ -17,34 +17,22 @@ export interface BuildToolbarHooks {
 }
 
 const btn = (id: number, text: string) =>
-  textBtn(id, text, { minWidth: 44, minHeight: 20 });
+  textBtn(id, text, { minWidth: 50, minHeight: 20 });
 
 export function openBuildToolbar(
   mgr: PixWindowManager,
   hooks: BuildToolbarHooks,
 ): PixWindow {
   const root = hbox(
-    [
-      btn(1, 'Rse'),
-      btn(2, 'Lwr'),
-      btn(3, 'Lvl'),
-      btn(4, 'Clr'),
-      btn(5, 'Rail'),
-      btn(6, 'Road'),
-      btn(7, 'Watr'),
-      btn(8, 'Air'),
-    ],
+    [btn(1, 'Land'), btn(2, 'Rail'), btn(3, 'Road'), btn(4, 'Water'), btn(5, 'Air')],
     { space: 2, pad: [3, 3, 3, 3] },
   );
   const win = new PixWindow(root, { title: 'Build', x: 20, y: 68 });
-  win.onClick(1, () => hooks.setTool('terraform', { up: 1 }));
-  win.onClick(2, () => hooks.setTool('terraform', { up: 0 }));
-  win.onClick(3, () => hooks.setTool('level', { mode: 0 }));
-  win.onClick(4, () => hooks.setTool('clear'));
-  win.onClick(5, () => hooks.openRail?.());
-  win.onClick(6, () => hooks.openRoad?.());
-  win.onClick(7, () => hooks.openWater?.());
-  win.onClick(8, () => hooks.openAir?.());
+  win.onClick(1, () => hooks.openLand?.());
+  win.onClick(2, () => hooks.openRail?.());
+  win.onClick(3, () => hooks.openRoad?.());
+  win.onClick(4, () => hooks.openWater?.());
+  win.onClick(5, () => hooks.openAir?.());
   mgr.add(win);
   return win;
 }

@@ -43,6 +43,10 @@ import { openDemoWindow } from '../ui/pix/demo';
 import { openErrorWindow } from '../ui/pix/dialog';
 import { openBuildToolbar } from '../ui/pix/toolbar_build';
 import { openRailToolbar } from '../ui/pix/toolbar_rail';
+import { openRoadToolbar } from '../ui/pix/toolbar_road';
+import { openLandToolbar } from '../ui/pix/toolbar_land';
+import { openWaterToolbar } from '../ui/pix/toolbar_water';
+import { openAirToolbar } from '../ui/pix/toolbar_air';
 import { BuildGhost } from './tools/ghost';
 import { ToolController } from './tools/tool';
 
@@ -271,15 +275,24 @@ async function startGame(sim: Simulation, veil: HTMLElement): Promise<void> {
   // Build toolbar on the pixel engine. Sub-toolbars open on demand (deduped).
   const setTool = (k: string, o?: Record<string, number>): void =>
     toolController.setTool(k, o ?? {});
-  const subToolbars: Record<string, PixWindow | null> = { rail: null };
+  const subToolbars: Record<string, PixWindow | null> = {};
   const openOnce = (key: string, make: () => PixWindow): void => {
     const cur = subToolbars[key];
     if (!cur || cur.closed) subToolbars[key] = make();
   };
-  const openRail = (): void =>
-    openOnce('rail', () => openRailToolbar(pixMgr, { setTool }));
-  openBuildToolbar(pixMgr, { setTool, openRail });
-  (window as unknown as Record<string, unknown>)['__openRail'] = openRail;
+  const openLand = (): void => openOnce('land', () => openLandToolbar(pixMgr, { setTool }));
+  const openRail = (): void => openOnce('rail', () => openRailToolbar(pixMgr, { setTool }));
+  const openRoad = (): void => openOnce('road', () => openRoadToolbar(pixMgr, { setTool }));
+  const openWater = (): void => openOnce('water', () => openWaterToolbar(pixMgr, { setTool }));
+  const openAir = (): void => openOnce('air', () => openAirToolbar(pixMgr, { setTool }));
+  openBuildToolbar(pixMgr, { openLand, openRail, openRoad, openWater, openAir });
+  Object.assign(window as unknown as Record<string, unknown>, {
+    __openLand: openLand,
+    __openRail: openRail,
+    __openRoad: openRoad,
+    __openWater: openWater,
+    __openAir: openAir,
+  });
 
   // QA hook: drive a tool programmatically over a tile (bypasses raycast).
   (window as unknown as Record<string, unknown>)['__toolTest'] = (

@@ -46,6 +46,20 @@ Rail construction toolbar on the pixel engine, driving the existing single-tile 
 
 **Gate**: typecheck clean · lint clean · **469 tests** (+8 action-payload oracles) · determinism byte-identical (app/UI only) · build green · CDP smoke 0 JS errors — rail built through the FSM (`railTypeBefore:0 → railTypeAfter:1`, Clear→Railway), `toolActive:"rail"`. (One flaky non-repro perf-test blip under concurrent load; clean on re-run.)
 
+### U2d — Road / landscape / water / air toolbars — **game fully mouse-buildable** (2026-07-22, tag v0.31.3-u2d) — MAJOR RELEASE
+
+The remaining four construction toolbars on the pixel engine. The build bar is now five construction-toolbar openers (Land / Rail / Road / Water / Air). **Checkpoint reached: the game is fully mouse-buildable** — rail, road, terraform, water, air all placeable by mouse through the tool FSM.
+
+- `ui/pix/toolbar_road.ts` — road/tram/remove, depot orientation (4), bus/truck stops + dir.
+- `ui/pix/toolbar_land.ts` — raise/lower/level/trees/dynamite.
+- `ui/pix/toolbar_water.ts` — canal/lock/dock + buoy placeholder (orderable buoys → B4).
+- `ui/pix/toolbar_air.ts` — airport (layouts + FSM depth → B7).
+- `ui/pix/toolbar_build.ts` — rebuilt as five openers.
+- `app/tools/actions.ts` — road/road_remove/tram/road_depot/bay_stop/tree/canal/lock/dock/airport actions (canal/lock/road have `execute=false` estimates; dock/airport/bay_stop/tree are commit-only — no dry-run path upstream). Road bits default 15 (4-way) — valid on flat tiles; sloped tiles need the matching single-axis straight (documented limitation until drag/autoroad in B-track).
+- `main.ts` — five deduped openers + `window.__openLand/__openRoad/__openWater/__openAir` QA hooks.
+
+**Gate (MAJOR)**: typecheck clean · lint clean · **476 tests** (+7 action oracles) · determinism byte-identical (app/UI only, zero snapshot churn across all of Track U) · build green · CDP smoke 0 JS errors — **rail built (Clear→Railway) AND road built (Clear→Road) through the FSM**, all four sub-toolbars opened (`pixWindows:7`), terraform delta 1. Tagged + pushed.
+
 ---
 
 ## Previous run

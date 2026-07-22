@@ -141,6 +141,23 @@ async function main() {
   })()` });
   await sleep(1800);
 
+  // U2d: open road/land/water/air toolbars and build a road tile through the FSM
+  // (Clear → Road, type 2). This is the "game fully mouse-buildable" checkpoint.
+  send('Runtime.evaluate', { expression: `(() => {
+    ['__openLand','__openRoad','__openWater','__openAir'].forEach(f => window[f] && window[f]());
+    const s = window.sim.state, m = s.map;
+    let found = null;
+    for (let yy = 6; yy < m.sizeY - 4 && !found; yy += 2) {
+      for (let xx = 7; xx < m.sizeX - 4 && !found; xx += 2) {
+        const t = m.tileXY(xx, yy);
+        if (m.getTileType(t) === 0 && m.tileSlope(t).slope === 0) found = { x: xx, y: yy, tile: t };
+      }
+    }
+    window.__u2d = found ? { tile: found.tile } : null;
+    if (found) window.__toolTest('road', found.x, found.y, {});
+  })()` });
+  await sleep(1800);
+
   // Probe the live sim + canvas.
   const probeId = ++id;
   ws.send(JSON.stringify({ id: probeId, method: 'Runtime.evaluate', params: {
@@ -155,6 +172,7 @@ async function main() {
         terraformDelta: window.__u2b ? (sim?.state?.map?.height[window.__u2b.tile] - window.__u2b.before) : null,
         railTypeBefore: window.__u2c?.typeBefore ?? null,
         railTypeAfter: window.__u2c ? sim?.state?.map?.getTileType(window.__u2c.tile) : null,
+        roadTypeAfter: window.__u2d ? sim?.state?.map?.getTileType(window.__u2d.tile) : null,
         tick: sim?.state?.tick ?? null,
         towns: sim?.state?.townManager?.towns?.size ?? null,
         ships: sim?.state?.waterAir?.ships?.size ?? null,
