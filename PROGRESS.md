@@ -67,6 +67,18 @@ Houses and roads now glow warmly as night falls, keyed to the G-P5 `DayNightCycl
 
 ## Track V — Vehicle-parity sim (started 2026-07-23)
 
+### V3b — Airport FTA tables: commuter + city (2026-07-23, tag v0.34.6-v3b)
+
+Extends the V3 FTA engine to two more layouts — **3 of the 7** airports now have their full finite-state graph (country + commuter + city). Pure module, vitest-gated.
+
+- `src/sim/data/airport_fta.ts` — the block enum grows to the full set (Term3, Helipad1/2, RunwayOut, Taxiway, OutWay, InWay, AirportEntrance, PreHelipad); `AHeading` gains TERM3/HELIPAD1/HELIPAD2. `COMMUTER_FTA` (airport_movement.h:456-501, 3 terminals + 2 helipads + heli approach/takeoff) and `CITY_FTA` (:507-542, large 3-terminal single-runway) transcribed verbatim via a compact `r()` row builder. `validateFta` checks every `next` targets a defined state (catches transcription typos) + the FLYING/TAKEOFF entry states exist.
+- 3 oracles added (`test/sim/airport_fta_v3.test.ts`, 7 total): all three graphs structurally valid; commuter routes to Term3 via the taxiway (reserves Term3); city serialises its runway via AirportBusy (a landing plane blocks while another holds it on takeoff).
+- Determinism-safe: still an unreferenced pure module → corpus byte-identical.
+
+**Gate**: typecheck clean · lint clean · **573 tests** (+3) · determinism byte-identical (3/3) · build green.
+
+**Deferred**: metropolitan / international / heliport / helidepot FTAs (4 of 7 remain — same `r()` transcription); the aircraft-tick integration (inert in our taxi-less FSM until the full movement-position model lands — documented in spec 32 §V3).
+
 ### V3 — Airport taxi-node FSM: country FTA engine + spec (2026-07-23, tag v0.34.5-v3)
 
 Lands the faithful airport finite-state-machine model (the plan's Large phase) as **spec + a tested FTA contention engine** for the country airfield — the real runway/terminal contention that replaces the B7 capacity approximation.

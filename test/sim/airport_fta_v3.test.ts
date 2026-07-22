@@ -7,8 +7,8 @@
 
 import { describe, expect, it } from 'vitest';
 import {
-  COUNTRY_FTA, AirportBlocks, ftaRow, ftaAdvance, AHeading,
-  BLOCK_AIRPORT_BUSY, BLOCK_TERM1, BLOCK_NONE, type FtaCursor,
+  COUNTRY_FTA, COMMUTER_FTA, CITY_FTA, AirportBlocks, ftaRow, ftaAdvance, validateFta, AHeading,
+  BLOCK_AIRPORT_BUSY, BLOCK_TERM1, BLOCK_TERM3, BLOCK_NONE, type FtaCursor,
 } from '../../src/sim/data/airport_fta';
 
 describe('V3 country airport FTA', () => {
@@ -68,5 +68,34 @@ describe('V3 country airport FTA', () => {
     expect(ftaAdvance(COUNTRY_FTA, b, blocks)).toBe(true); // 11 → 12
     expect(b.pos).toBe(12);
     expect(b.held).toBe(BLOCK_AIRPORT_BUSY);
+  });
+});
+
+describe('V3 commuter + city FTAs', () => {
+  it('all three transcribed graphs are structurally valid', () => {
+    expect(validateFta(COUNTRY_FTA)).toBe(true);
+    expect(validateFta(COMMUTER_FTA)).toBe(true);
+    expect(validateFta(CITY_FTA)).toBe(true);
+  });
+
+  it('commuter routes a plane to terminal 3 via the taxiway, reserving Term3', () => {
+    const blocks = new AirportBlocks();
+    const p: FtaCursor = { pos: 0, heading: AHeading.TERM3, held: BLOCK_NONE };
+    // 0→1 (single/TO_ALL), 1→10 (TERM3 taxiway), 10→5 (Term3), reserve Term3.
+    for (let i = 0; i < 4 && p.pos !== 5; i++) ftaAdvance(COMMUTER_FTA, p, blocks);
+    expect(p.pos).toBe(5);
+    expect(blocks.isFree(BLOCK_TERM3)).toBe(false);
+  });
+
+  it('city serialises the runway via AirportBusy on takeoff', () => {
+    const blocks = new AirportBlocks();
+    // Plane A on the runway (state 10, holds AirportBusy).
+    const a: FtaCursor = { pos: 9, heading: AHeading.TAKEOFF, held: BLOCK_NONE };
+    ftaAdvance(CITY_FTA, a, blocks); // 9 → 10 reserve AirportBusy
+    expect(a.held).toBe(BLOCK_AIRPORT_BUSY);
+    // Plane B landing wants 14→15 (AirportBusy) — blocked while A holds it.
+    const b: FtaCursor = { pos: 14, heading: AHeading.LANDING, held: BLOCK_NONE };
+    expect(ftaAdvance(CITY_FTA, b, blocks)).toBe(false);
+    expect(b.pos).toBe(14);
   });
 });
