@@ -77,3 +77,11 @@ Faithful single-command drag builds over the existing single-tile builders. Port
 - **Station / Water / Tunnel-bridge / Void** → no generic remover yet; must be removed with their own tool (later B-phases).
 
 Area demolish = the FSM's `rect` drag calling `demolish` per tile. New command type, inert unless the demolish tool fires → determinism snapshot unchanged.
+
+## 9. Land purchase + signs (B6)
+
+**Signs** (`SignManager`, signs_cmd.cpp): free text markers `{ id, tile, text, owner }`. `place_sign {tile,text}` / `rename_sign {id,text}` / `remove_sign {id}`. Sign-list window (`ui/pix/window_signs.ts`) lists them.
+
+**Land purchase** (`LandManager`, misc_cmd.cpp CmdPurchaseLandArea): a per-company tile claim. `buy_land {tile}` (charges PR_PURCHASE_LAND, blocks re-purchase) / `sell_land {tile}` (owner-checked, partial refund). Area buy = the FSM's rect drag.
+
+Both live on `GameState` (`signs`, `land`) and are command-created → inert in the determinism replay corpus (snapshot byte-identical). FSM tools: `sign` (point), `buy_land` (rect); landscape toolbar buttons Sign / Buy land / Sign list. Save/load of signs + owned land is a persistence-layer follow-up.

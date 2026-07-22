@@ -23,6 +23,7 @@ import { Economy, IndustryManager } from './industry';
 import { WaterAirManager } from './watervehicles';
 import { WaterBuilder } from './water';
 import { LinkGraph, FleetManager } from './linkgraph';
+import { SignManager, LandManager } from './signs';
 import { SubsidyManager } from './subsidy';
 import { NewsManager, NewsType } from './news';
 import { CompanyLedger } from './ledger';
@@ -78,6 +79,9 @@ export class GameState {
   readonly waterAir: WaterAirManager;
   readonly water: WaterBuilder;
   readonly linkGraph: LinkGraph;
+  /** B6: signs + owned land (command-created; inert in the replay corpus). */
+  readonly signs = new SignManager();
+  readonly land = new LandManager();
   readonly fleet = new FleetManager();
 
   /**

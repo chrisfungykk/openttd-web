@@ -9,6 +9,7 @@ import { vbox, hbox, label, textBtn } from './widget';
 
 export interface LandToolbarHooks {
   setTool: (kind: string, opts?: Record<string, number>) => void;
+  openSigns?: () => void;
 }
 
 const tb = (id: number, text: string, w = 60) =>
@@ -24,6 +25,8 @@ export function openLandToolbar(
       hbox([tb(1, 'Raise'), tb(2, 'Lower')], { space: 2 }),
       hbox([tb(3, 'Level'), tb(4, 'Trees')], { space: 2 }),
       hbox([tb(5, 'Dynamite', 122)], { space: 2 }),
+      hbox([tb(6, 'Buy land'), tb(7, 'Sign')], { space: 2 }),
+      hbox([tb(8, 'Sign list', 122)], { space: 2 }),
     ],
     { space: 2, pad: [3, 3, 3, 3] },
   );
@@ -33,6 +36,9 @@ export function openLandToolbar(
   win.onClick(3, () => hooks.setTool('level', { mode: 0 }));
   win.onClick(4, () => hooks.setTool('tree'));
   win.onClick(5, () => hooks.setTool('clear'));
+  win.onClick(6, () => hooks.setTool('buy_land'));
+  win.onClick(7, () => hooks.setTool('sign'));
+  win.onClick(8, () => hooks.openSigns?.());
   mgr.add(win);
   return win;
 }

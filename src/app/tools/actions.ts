@@ -335,6 +335,17 @@ export const TOOL_ACTIONS: Record<string, ToolAction> = {
     command: (tile) => ({ type: 'plant_tree', payload: { tile } }),
   },
 
+  // --- B6: signs + land purchase. ---
+  sign: {
+    method: 'point',
+    command: (tile) => ({ type: 'place_sign', payload: { tile, text: 'Sign' } }),
+  },
+  buy_land: {
+    method: 'rect',
+    estimate: (s, tile) => ({ ok: !s.land.isOwned(tile), cost: s.prices.computeBase(200) }),
+    command: (tile) => ({ type: 'buy_land', payload: { tile } }),
+  },
+
   // --- Water (U2d). ---
   canal: {
     method: 'rect',

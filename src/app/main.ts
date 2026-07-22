@@ -47,6 +47,7 @@ import { openRoadToolbar } from '../ui/pix/toolbar_road';
 import { openLandToolbar } from '../ui/pix/toolbar_land';
 import { openWaterToolbar } from '../ui/pix/toolbar_water';
 import { openAirToolbar } from '../ui/pix/toolbar_air';
+import { openSignList } from '../ui/pix/window_signs';
 import { BuildGhost } from './tools/ghost';
 import { ToolController } from './tools/tool';
 
@@ -280,7 +281,9 @@ async function startGame(sim: Simulation, veil: HTMLElement): Promise<void> {
     const cur = subToolbars[key];
     if (!cur || cur.closed) subToolbars[key] = make();
   };
-  const openLand = (): void => openOnce('land', () => openLandToolbar(pixMgr, { setTool }));
+  const openSigns = (): void => openOnce('signs', () => openSignList(pixMgr, sim));
+  const openLand = (): void =>
+    openOnce('land', () => openLandToolbar(pixMgr, { setTool, openSigns }));
   const openRail = (): void => openOnce('rail', () => openRailToolbar(pixMgr, { setTool }));
   const openRoad = (): void => openOnce('road', () => openRoadToolbar(pixMgr, { setTool }));
   const openWater = (): void => openOnce('water', () => openWaterToolbar(pixMgr, { setTool }));

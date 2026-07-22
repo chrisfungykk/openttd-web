@@ -31,6 +31,15 @@ Goal: make the game **mouse-buildable** (pixel widget engine + tool-FSM + build 
 
 **Gate**: typecheck clean · lint clean · **503 tests** (+4) · determinism byte-identical (refactor behaviour-preserving; new road paths inert) · build green. Sim phase → vitest-gated.
 
+### B6 — Land purchase + signs (2026-07-22, tag v0.31.9-b6)
+
+- `src/sim/signs.ts` — `SignManager` (place/rename/remove/list) + `LandManager` (purchase/sell/isOwned, per-company). Attached to `GameState` (`signs`, `land`).
+- `commands/signs.ts` — place_sign/rename_sign/remove_sign, buy_land/sell_land.
+- `app/tools/actions.ts` — `sign` (point) + `buy_land` (rect) tools; `ui/pix/window_signs.ts` sign-list window; landscape toolbar Sign / Buy land / Sign list buttons.
+- 5 sim oracles (`test/sim/signs.test.ts`): sign place/rename/remove/list, land purchase/double-block/owner-sell, commands (place_sign, buy_land charge, sell_land refund).
+
+**Gate**: typecheck clean · lint clean · **508 tests** (+5) · determinism byte-identical (new state command-created, inert) · build green. Sim phase → vitest-gated. Save/load of signs+land = persistence follow-up.
+
 ---
 
 ### U2a — Pixel widget engine core (2026-07-22, tag v0.31.0-u2a)
