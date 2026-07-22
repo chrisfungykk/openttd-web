@@ -6,6 +6,19 @@ Plan `~/.claude/plans/most-of-the-functions-mossy-quokka.md`: Track E (Persisten
 
 ## Track V — Vehicle-parity sim (started 2026-07-23)
 
+### V2 — Road-vehicle crashes (2026-07-23, tag v0.34.2-v2)
+
+An RV caught on a level crossing that a train bars is destroyed, then removed after a wreck timer — the iconic level-crossing crash. Opt-in behind a dedicated crash RNG → default off, fixtures byte-identical.
+
+- `src/sim/road.ts` — `RoadVehicle` gains `crashed`/`crashCtr`/`victims`. `RoadVehicleManager.enableCrashes(seed)` (dedicated RNG `gameSeed ^ 0x00c2a5b0`, off the shared stream). Tick loop: a crashed RV runs `crashCtr++` and is removed at `RV_CRASH_MAX=2220` (RoadVehIsCrashed, roadveh_cmd.cpp:524-538); a moving RV whose current tile is a **barred level crossing** crashes (train hit it), and one on a water tile crashes flooded (`crashCtr=2000`, roadveh_cmd.cpp:551). `crashRv`: victims = `RandomRange(cargo+1) + 1` driver (RoadVehicle::Crash, :540-553), cargo lost, `onCrash` news hook.
+- `src/sim/state.ts` — `enableRvCrashes()` + the `onCrash` → `NewsType.Accident` (`rv_crash:<victims>`) wire, parity with train/aircraft crashes.
+- Hash: RV crash state guarded on `crashesEnabled`. Save: per-RV crash fields + manager crash seed/RNG folded into `RoadVehManagerState`.
+- 5 oracles (`test/sim/crash_rv.test.ts`): barred-crossing crash (driver + Accident news); wreck removed past the timer; **default-off → no crash**; crash round-trips through save (hash-identical); replay-deterministic with crashes on.
+
+**Gate**: typecheck clean · lint clean · **558 tests** (+5) · determinism byte-identical (3/3; crashes opt-in, guarded hash) · build green.
+
+**Deferred (documented)**: ship crashes (ships don't collide in our routing — needs disaster/ship-collision infra); the train-side reservation that bars a crossing over an RV (we trigger off the existing barred state — faithful effect); explosion/rubble render stages; the drive-through-stop leave-on-crash detail.
+
 ### V1b — Ship + aircraft timetables (2026-07-23, tag v0.34.1-v1b) — **V1 three-manager goal complete**
 
 Extends the V1 shared engine to the remaining two vehicle types, so all four managers (train/RV/ship/aircraft) now run the P11e timetable model.

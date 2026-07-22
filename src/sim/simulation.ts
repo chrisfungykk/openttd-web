@@ -205,6 +205,12 @@ export class Simulation {
         h.u32(rv.timetableStart >>> 0);
         h.u32(rv.timetableStarted ? 1 : 0);
       }
+      // RV crash state (V2) — guarded on the flag.
+      if (s.roadVehicles.crashesEnabled) {
+        h.u32(rv.crashed ? 1 : 0);
+        h.u32(rv.crashCtr >>> 0);
+        h.u32(rv.victims >>> 0);
+      }
     }
     h.u32(s.economy.inflationPrices >>> 0);
     h.u32(s.economy.year);

@@ -199,6 +199,9 @@ export function saveGame(sim: Simulation): Uint8Array {
       latenessCounter: rv.latenessCounter,
       timetableStart: rv.timetableStart,
       timetableStarted: rv.timetableStarted,
+      crashed: rv.crashed,
+      crashCtr: rv.crashCtr,
+      victims: rv.victims,
     })),
     ships: [...s.waterAir.ships.values()].map((sh) => ({
       id: sh.id,
@@ -430,6 +433,9 @@ export function loadGame(bytes: Uint8Array): Simulation {
     rv.latenessCounter = (rd['latenessCounter'] as number) ?? 0;
     rv.timetableStart = (rd['timetableStart'] as number) ?? 0;
     rv.timetableStarted = (rd['timetableStarted'] as boolean) ?? false;
+    rv.crashed = (rd['crashed'] as boolean) ?? false;
+    rv.crashCtr = (rd['crashCtr'] as number) ?? 0;
+    rv.victims = (rd['victims'] as number) ?? 0;
     s.roadVehicles.vehicles.set(rv.id, rv);
   }
 

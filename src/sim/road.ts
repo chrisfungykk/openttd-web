@@ -398,6 +398,11 @@ export class RoadVehicle {
   breakdown: VehicleBreakdown | null = null;
   breakdownFlag = false;
 
+  /** Crash state (V2). crashed=false → fine; crashCtr counts to removal. */
+  crashed = false;
+  crashCtr = 0;
+  victims = 0;
+
   constructor(spec: RoadEngineSpec, depotTile: number) {
     this.id = nextRvId++;
     this.spec = spec;
@@ -413,6 +418,9 @@ export interface RoadVehManagerState {
   gameMonths: number;
   bdRngState: [number, number] | null;
   timetablesEnabled?: boolean;
+  crashesEnabled?: boolean;
+  crashSeed?: number;
+  crashRngState?: [number, number] | null;
 }
 
 export interface RvHooks {
@@ -421,6 +429,7 @@ export interface RvHooks {
   deliver?: (cargoType: string, amount: number, src: number, dst: number, loadTick: number, tick: number) => number;
   onIncome?: (income: number) => void;
   currentTick?: () => number;
+  onCrash?: (rvId: number, victims: number) => void;
 }
 
 /** Default RV base_life in years (RoadEngineSpec has no lifelength — refinement). */
@@ -429,6 +438,10 @@ const DEFAULT_RV_BASE_LIFE = 8;
 const DEFAULT_RV_DECAY_SPEED = 20;
 /** Dedicated RV breakdown RNG salt (off the main _random stream). */
 const RV_BREAKDOWN_SALT = 0x00d0eac0;
+/** Dedicated RV crash RNG salt (V2). */
+const RV_CRASH_SALT = 0x00c2a5b0;
+/** RoadVehIsCrashed removes the wreck at crashed_ctr ≥ 2220 (roadveh_cmd.cpp:531). */
+const RV_CRASH_MAX = 2220;
 
 export class RoadVehicleManager {
   vehicles = new Map<number, RoadVehicle>();
@@ -460,6 +473,37 @@ export class RoadVehicleManager {
   setTimetableStart(rvIds: number[], startTick: number): boolean {
     const vehs = rvIds.map((id) => this.vehicles.get(id)).filter((v): v is RoadVehicle => !!v);
     return ttSetStart(vehs, startTick);
+  }
+
+  /** Crashes (V2). Opt-in — off by default so fixtures are byte-identical.
+   *  Dedicated RNG off the main stream; state hashed/saved only when enabled. */
+  crashesEnabled = false;
+  crashSeed = 0;
+  private _crashRng: Randomizer | null = null;
+  enableCrashes(gameSeed: number): void {
+    this.crashesEnabled = true;
+    this.crashSeed = (gameSeed ^ RV_CRASH_SALT) >>> 0;
+    this.crashRng();
+  }
+  private crashRng(): Randomizer {
+    if (!this._crashRng) { this._crashRng = new Randomizer(); this._crashRng.setSeed(this.crashSeed); }
+    return this._crashRng;
+  }
+
+  /**
+   * Crash an RV (RoadVehicle::Crash, roadveh_cmd.cpp:540-553). victims =
+   * RandomRange(cargo+1) + 1 driver; crashed_ctr = flooded?2000:1. Passengers
+   * lost; Accident news fired via the hook.
+   */
+  private crashRv(rv: RoadVehicle, flooded: boolean): void {
+    if (rv.crashed) return;
+    rv.crashed = true;
+    rv.crashCtr = flooded ? 2000 : 1;
+    rv.victims = (this.crashRng().next() % (rv.cargoAmount + 1)) + 1; // +1 driver
+    rv.cargoAmount = 0;
+    rv.curSpeed = 0;
+    rv.subspeed = 0;
+    this.hooks.onCrash?.(rv.id, rv.victims);
   }
 
   constructor(
@@ -585,6 +629,18 @@ export class RoadVehicleManager {
     const tick = this.hooks.currentTick?.() ?? 0;
     const newDay = this.breakdownsEnabled && this.bdTick % DAY_TICKS === 0;
     for (const rv of this.vehicles.values()) {
+      // V2: a crashed RV runs its wreck timer, then is removed (RoadVehIsCrashed).
+      if (rv.crashed) {
+        rv.crashCtr++;
+        if (rv.crashCtr >= RV_CRASH_MAX) this.vehicles.delete(rv.id);
+        continue;
+      }
+      // V2: level-crossing collision — a train barred the crossing this RV is on.
+      if (this.crashesEnabled && rv.state === RvState.Moving) {
+        const cur = rv.path[rv.pathIdx];
+        if (cur !== undefined && isCrossingBarred(this.map, cur)) { this.crashRv(rv, false); continue; }
+        if (cur !== undefined && this.map.getTileType(cur) === TileType.Water) { this.crashRv(rv, true); continue; }
+      }
       if (this.timetablesEnabled) rv.currentOrderTime++; // per-tick order timer
       if (rv.state === RvState.Moving) {
         if (this.breakdownsEnabled && rv.breakdown && this.stepBreakdown(rv, newDay)) continue;
@@ -632,6 +688,9 @@ export class RoadVehicleManager {
       gameMonths: this.gameMonths,
       bdRngState: this._bdRng ? [this._bdRng.state[0], this._bdRng.state[1]] : null,
       timetablesEnabled: this.timetablesEnabled,
+      crashesEnabled: this.crashesEnabled,
+      crashSeed: this.crashSeed,
+      crashRngState: this._crashRng ? [this._crashRng.state[0], this._crashRng.state[1]] : null,
     };
   }
   restoreState(st: RoadVehManagerState): void {
@@ -640,6 +699,14 @@ export class RoadVehicleManager {
     this.bdTick = st.bdTick ?? 0;
     this.gameMonths = st.gameMonths ?? 0;
     this.timetablesEnabled = st.timetablesEnabled ?? false;
+    this.crashesEnabled = st.crashesEnabled ?? false;
+    this.crashSeed = st.crashSeed ?? 0;
+    if (st.crashRngState) {
+      this._crashRng = new Randomizer();
+      this._crashRng.state = [st.crashRngState[0] >>> 0, st.crashRngState[1] >>> 0];
+    } else {
+      this._crashRng = null;
+    }
     if (st.bdRngState) {
       this._bdRng = new Randomizer();
       this._bdRng.state = [st.bdRngState[0] >>> 0, st.bdRngState[1] >>> 0];

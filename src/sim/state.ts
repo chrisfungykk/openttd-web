@@ -331,6 +331,9 @@ export class GameState {
         this.ledger.addMoney(income);
         this.money += income;
       },
+      onCrash: (rvId, victims) => {
+        this.news.add(NewsType.Accident, this.tick, rvId, `rv_crash:${victims}`);
+      },
     };
 
     // Ships + aircraft too
@@ -358,6 +361,11 @@ export class GameState {
   /** Turn aircraft crashes on (P4g) — opt-in, dedicated crash RNG. */
   enableAircraftCrashes(): void {
     this.waterAir.enableAircraftCrashes(this.seed);
+  }
+
+  /** Turn RV level-crossing + flooded crashes on (V2) — opt-in, dedicated RNG. */
+  enableRvCrashes(): void {
+    this.roadVehicles.enableCrashes(this.seed);
   }
 
   /**
