@@ -18,7 +18,7 @@ export function registerStationCommands(): void {
       Number(cmd.payload['railtype'] ?? 0),
       true,
     );
-    if (res.ok) state.money -= res.cost;
+    if (res.ok) state.spend(res.cost);
   });
 
   // B4: orderable rail waypoint + water buoy.
@@ -28,12 +28,12 @@ export function registerStationCommands(): void {
       Number(cmd.payload['axis'] ?? 0),
       true,
     );
-    if (res.ok) state.money -= res.cost;
+    if (res.ok) state.spend(res.cost);
   });
 
   registerCommand('build_buoy', (state, cmd) => {
     const res = state.stationManager.buildBuoy(Number(cmd.payload['tile']), true);
-    if (res.ok) state.money -= res.cost;
+    if (res.ok) state.spend(res.cost);
   });
 
   registerCommand('set_orders', (state, cmd) => {
@@ -59,7 +59,7 @@ export function registerStationCommands(): void {
     const step = GameState.LOAN_INTERVAL;
     if (state.loan >= step && state.money >= step) {
       state.loan -= step;
-      state.money -= step;
+      state.spend(step);
     }
   });
 }

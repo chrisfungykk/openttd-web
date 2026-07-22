@@ -12,7 +12,7 @@ export function registerTrainCommands(): void {
       Number(cmd.payload['engine']),
       cmd.payload['train'] !== undefined ? Number(cmd.payload['train']) : undefined,
     );
-    if (res.ok) state.money -= res.cost;
+    if (res.ok) state.spend(res.cost);
   });
 
   registerCommand('sell_train', (state, cmd) => {

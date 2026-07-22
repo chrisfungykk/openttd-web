@@ -23,7 +23,7 @@ export function registerSignCommands(): void {
   registerCommand('buy_land', (state, cmd) => {
     const tile = Number(cmd.payload['tile']);
     if (state.land.purchase(tile, 1)) {
-      state.money -= state.prices.computeBase(LAND_PRICE_BASE);
+      state.spend(state.prices.computeBase(LAND_PRICE_BASE));
     }
   });
 
@@ -37,6 +37,6 @@ export function registerSignCommands(): void {
   // W4: build/relocate the company HQ (CmdBuildCompanyHQ, object_cmd.cpp).
   registerCommand('build_hq', (state, cmd) => {
     state.hqTile = Number(cmd.payload['tile']);
-    state.money -= state.prices.computeBase(700); // PR_BUILD_STATION_RAIL×… (approx)
+    state.spend(state.prices.computeBase(700)); // PR_BUILD_STATION_RAIL×… (approx)
   });
 }

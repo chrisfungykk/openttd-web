@@ -18,7 +18,7 @@ export function registerLandscapeCommands(): void {
     const slope = Number(cmd.payload['slope']) as Slope;
     const up = cmd.payload['up'] === 1;
     const res = state.terraformer.terraform(tile, slope, up, true);
-    if (res.ok) state.money -= res.cost;
+    if (res.ok) state.spend(res.cost);
   });
 
   registerCommand('level_land', (state, cmd) => {
@@ -30,7 +30,7 @@ export function registerLandscapeCommands(): void {
       Number(cmd.payload['mode']) as 0 | 1 | -1,
       true,
     );
-    if (res.ok) state.money -= res.cost;
+    if (res.ok) state.spend(res.cost);
   });
 
   registerCommand('plant_tree', (state, cmd) => {
@@ -43,7 +43,7 @@ export function registerLandscapeCommands(): void {
       // tree_cmd.cpp:520-540 — add to existing, 2× cost
       if (getTreeCount(map, tile) < 4) {
         addTreeCount(map, tile, 1);
-        state.money -= state.prices.get('buildTrees') * 2;
+        state.spend(state.prices.get('buildTrees') * 2);
         // T1 item 5: planting raises the local town's rating (tree_cmd.cpp:591).
         state.townManager.applyConstructionRating(tile, RATING_TREE_UP_STEP, RATING_TREE_MAXIMUM);
       }
@@ -65,7 +65,7 @@ export function registerLandscapeCommands(): void {
     }
     state.trees.plantTreesOnTile(tile, treetype, 0, TreeGrowth.Growing1);
     cost += state.prices.get('buildTrees');
-    state.money -= cost;
+    state.spend(cost);
     // T1 item 5: planting raises the local town's rating (tree_cmd.cpp:591).
     state.townManager.applyConstructionRating(tile, RATING_TREE_UP_STEP, RATING_TREE_MAXIMUM);
   });
@@ -86,6 +86,6 @@ export function registerLandscapeCommands(): void {
     } else {
       return;
     }
-    state.money -= cost;
+    state.spend(cost);
   });
 }

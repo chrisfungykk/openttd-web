@@ -17,6 +17,6 @@ export function registerTownCommands(): void {
     const cost = tm.townActionCost(action);
     if (state.money < cost) return; // can't afford
     const applied = tm.doTownAction(town, action, 1);
-    if (applied !== null) state.money -= applied;
+    if (applied !== null) state.spend(applied);
   });
 }

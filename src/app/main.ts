@@ -45,6 +45,7 @@ import { openBuildToolbar } from '../ui/pix/toolbar_build';
 import { openRailToolbar } from '../ui/pix/toolbar_rail';
 import { openRoadToolbar } from '../ui/pix/toolbar_road';
 import { openLandToolbar } from '../ui/pix/toolbar_land';
+import { openEditorToolbar } from '../ui/pix/toolbar_editor';
 import { openWaterToolbar } from '../ui/pix/toolbar_water';
 import { openAirToolbar } from '../ui/pix/toolbar_air';
 import { openSignList } from '../ui/pix/window_signs';
@@ -307,7 +308,13 @@ async function startGame(sim: Simulation, veil: HTMLElement): Promise<void> {
   const openHangar = (): void => openOnce('hangar', () => openHangarList(pixMgr, sim));
   const openAir = (): void =>
     openOnce('air', () => openAirToolbar(pixMgr, { setTool, openHangar }));
-  openBuildToolbar(pixMgr, { openLand, openRail, openRoad, openWater, openAir });
+  const submitCmd = (type: string, payload: Record<string, number | string>): void =>
+    sim.commands.submit({ tick: sim.state.tick, type, payload });
+  const openEditor = (): void =>
+    openOnce('editor', () => openEditorToolbar(pixMgr, {
+      setTool, submit: submitCmd, isEditor: () => sim.state.editorMode,
+    }));
+  openBuildToolbar(pixMgr, { openLand, openRail, openRoad, openWater, openAir, openEditor });
 
   // Track W: parity windows toolbar (news / finances / subsidies / company / settings / help).
   openWindowsToolbar(pixMgr, {
@@ -333,6 +340,7 @@ async function startGame(sim: Simulation, veil: HTMLElement): Promise<void> {
     __openRoad: openRoad,
     __openWater: openWater,
     __openAir: openAir,
+    __openEditor: openEditor,
   });
 
   // QA hook: drive a tool programmatically over a tile (bypasses raycast).

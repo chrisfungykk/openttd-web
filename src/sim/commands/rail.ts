@@ -16,7 +16,7 @@ export function registerRailCommands(): void {
       Number(cmd.payload['track']) as Track,
       true,
     );
-    if (res.ok) state.money -= res.cost;
+    if (res.ok) state.spend(res.cost);
   });
 
   registerCommand('remove_rail', (state, cmd) => {
@@ -25,7 +25,7 @@ export function registerRailCommands(): void {
       Number(cmd.payload['track']) as Track,
       true,
     );
-    if (res.ok) state.money -= res.cost;
+    if (res.ok) state.spend(res.cost);
   });
 
   registerCommand('build_rail_depot', (state, cmd) => {
@@ -36,14 +36,14 @@ export function registerRailCommands(): void {
       state.nextDepotId++,
       true,
     );
-    if (res.ok) state.money -= res.cost;
+    if (res.ok) state.spend(res.cost);
   });
 
   registerCommand('build_tunnel', (state, cmd) => {
     const tile = Number(cmd.payload['tile']);
     const res = state.tunnelBridge.buildTunnel(tile, Number(cmd.payload['railtype']) as RailType, true);
     if (res.ok) {
-      state.money -= res.cost;
+      state.spend(res.cost);
       // T1 item 5: bridging/tunnelling near a town raises its rating (tunnelbridge_cmd.cpp:444).
       state.townManager.applyConstructionRating(tile, RATING_TUNNEL_BRIDGE_UP_STEP, RATING_MAXIMUM);
     }
@@ -59,7 +59,7 @@ export function registerRailCommands(): void {
       true,
     );
     if (res.ok) {
-      state.money -= res.cost;
+      state.spend(res.cost);
       state.townManager.applyConstructionRating(start, RATING_TUNNEL_BRIDGE_UP_STEP, RATING_MAXIMUM);
     }
   });

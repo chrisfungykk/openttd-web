@@ -374,4 +374,24 @@ export const TOOL_ACTIONS: Record<string, ToolAction> = {
       payload: { x: x0, y: y0, type: o.type ?? 0 },
     }),
   },
+
+  // --- E3: scenario editor hand-placement (free in editor mode). ---
+  place_town: {
+    method: 'point',
+    command: (tile) => ({ type: 'place_town', payload: { tile } }),
+  },
+  place_industry: {
+    method: 'point',
+    // spec chosen via the editor toolbar → EDITOR_INDUSTRY_SPECS[o.spec].
+    rectCommand: (x0, y0, _x1, _y1, o) => ({
+      type: 'place_industry',
+      payload: { x: x0, y: y0, specId: EDITOR_INDUSTRY_SPECS[o.spec ?? 0] ?? 'coal_mine' },
+    }),
+  },
 };
+
+/** E3: the industries the editor toolbar can hand-place (by `o.spec` index). */
+export const EDITOR_INDUSTRY_SPECS = [
+  'coal_mine', 'power_station', 'sawmill', 'forest', 'oil_refinery',
+  'farm', 'factory', 'steel_mill', 'oil_wells', 'bank',
+] as const;

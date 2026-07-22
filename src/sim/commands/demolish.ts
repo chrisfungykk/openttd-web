@@ -87,6 +87,6 @@ export function registerDemolishCommands(): void {
         return;
     }
 
-    if (ok) state.money -= cost;
+    if (ok) state.spend(cost);
   });
 }

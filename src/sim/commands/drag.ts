@@ -76,7 +76,7 @@ export function registerDragCommands(): void {
         had = true;
       }
     }
-    if (had) state.money -= total;
+    if (had) state.spend(total);
   });
 
   registerCommand('remove_rail_line', (state, cmd) => {
@@ -95,7 +95,7 @@ export function registerDragCommands(): void {
         had = true;
       }
     }
-    if (had) state.money -= total;
+    if (had) state.spend(total);
   });
 
   registerCommand('build_long_road', (state, cmd) => {
@@ -117,7 +117,7 @@ export function registerDragCommands(): void {
         had = true;
       }
     }
-    if (had) state.money -= total;
+    if (had) state.spend(total);
   });
 
   registerCommand('remove_long_road', (state, cmd) => {
@@ -136,7 +136,7 @@ export function registerDragCommands(): void {
         had = true;
       }
     }
-    if (had) state.money -= total;
+    if (had) state.spend(total);
   });
 
   registerCommand('build_signal_line', (state, cmd) => {
@@ -158,6 +158,6 @@ export function registerDragCommands(): void {
         had = true;
       }
     }
-    if (had) state.money -= total;
+    if (had) state.spend(total);
   });
 }

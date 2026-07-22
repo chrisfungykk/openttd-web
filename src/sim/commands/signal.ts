@@ -16,7 +16,7 @@ export function registerSignalCommands(): void {
       true,
     );
     if (res.ok) {
-      state.money -= res.cost;
+      state.spend(res.cost);
       state.trainManager.signalsDirty = true;
     }
   });
@@ -24,7 +24,7 @@ export function registerSignalCommands(): void {
   registerCommand('remove_signal', (state, cmd) => {
     const res = state.signals.remove(Number(cmd.payload['tile']), Number(cmd.payload['track']), true);
     if (res.ok) {
-      state.money -= res.cost;
+      state.spend(res.cost);
       state.trainManager.signalsDirty = true;
     }
   });

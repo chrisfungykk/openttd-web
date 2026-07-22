@@ -23,6 +23,7 @@ import { registerWaterCommands } from './commands/water';
 import { registerDragCommands } from './commands/drag';
 import { registerDemolishCommands } from './commands/demolish';
 import { registerSignCommands } from './commands/signs';
+import { registerEditorCommands } from './commands/editor';
 import { applyGrfToState } from './newgrf_apply';
 import { TgpGenerator, DEFAULT_TGP, TgpSettings } from './tgp';
 import { applyHeightmap, type HeightmapOptions } from './heightmap';
@@ -55,6 +56,7 @@ export class Simulation {
       registerDragCommands();
       registerDemolishCommands();
       registerSignCommands();
+      registerEditorCommands();
       commandsRegistered = true;
     }
     this.state = new GameState(seed, opts);

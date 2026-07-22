@@ -104,6 +104,18 @@ export class GameState {
   maxLoan = 300000;
   static readonly LOAN_INTERVAL = 10000;
 
+  /**
+   * E3: scenario-editor mode. Runs as no company (OWNER_NONE) — construction is
+   * free and towns/industries are placed by hand. Off by default → normal play
+   * and the determinism corpus are untouched.
+   */
+  editorMode = false;
+
+  /** Deduct `cost` unless in editor mode (free construction, editor.cpp / OWNER_NONE). */
+  spend(cost: number): void {
+    if (!this.editorMode) this.money -= cost;
+  }
+
   /** Depot ID allocator (upstream Depot pool). */
   nextDepotId = 1;
 

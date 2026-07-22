@@ -15,6 +15,18 @@ Audited `src/sim/save.ts` v5 for every post-v5 field a save silently dropped; fo
 
 **Gate**: typecheck clean · lint clean · **524 tests** (+6) · **determinism byte-identical** (3/3; all new fields command-created/opt-in — replay corpus untouched) · build green. Sim/persistence phase → vitest-gated.
 
+### E3 — Scenario editor (2026-07-22, tag v0.33.2-e3)
+
+Editor mode runs as **no company** (OWNER_NONE): construction is free and towns/industries are placed by hand. Off by default → normal play + the determinism corpus untouched.
+
+- `src/sim/state.ts` — `editorMode` flag + `spend(cost)` helper (deducts money unless in editor mode). All 42 `state.money -= cost` build/purchase sites across `src/sim/commands/*` routed through `spend()` (behaviour-identical in normal play; free in editor). Income (`+=`) untouched.
+- `src/sim/commands/editor.ts` (new) — `set_editor_mode {on}`, `place_town {tile}` (CmdFoundTown), `place_industry {specId,x,y}` (CmdBuildIndustry) over the existing `foundTown`/`industryManager.build` APIs.
+- `src/sim/save.ts` — v6 persists `editorMode` (off default for pre-v6).
+- `src/ui/pix/toolbar_editor.ts` (new) + `toolbar_build.ts` "Editor" opener + `main.ts` wiring (`__openEditor`): toggle editor, place town, place industry (spec cycle over 10 types), free raise/lower/level/clear/trees.
+- 5 oracles (`test/sim/editor.test.ts`): editor clear/terraform free vs normal charges; `place_town` founds a town; `place_industry` builds; `set_editor_mode` toggles; `editorMode` round-trips through save.
+
+**Gate**: typecheck clean · lint clean · **534 tests** (+5) · determinism byte-identical (3/3; spend() identical in normal play, editor opt-in) · build green · CDP smoke 0 JS errors (editor toolbar opens). Drive-by: bumped the pre-existing flaky `random.test.ts` "long runs" perf test's self-imposed 20s cap → 60s (it ran 18.8s and flaked under full-suite thrash on this box; RNG untouched — raw loop is 11ms, the cost is 300k vitest `expect()` calls).
+
 ### E2 — World-gen params + PNG heightmap import (2026-07-22, tag v0.33.1-e2)
 
 Landing world-gen GUI now exposes the TGP terrain/sea/smoothness params, and a PNG heightmap can drive the map in place of noise. The heightmap→height conversion is a **pure, DOM-free** sim fn (the app decodes the PNG via canvas → 0..255 grey array → sim).

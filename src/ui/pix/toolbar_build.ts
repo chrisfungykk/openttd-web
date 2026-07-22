@@ -14,6 +14,7 @@ export interface BuildToolbarHooks {
   openRoad?: () => void;
   openWater?: () => void;
   openAir?: () => void;
+  openEditor?: () => void;
 }
 
 const btn = (id: number, text: string) =>
@@ -24,7 +25,7 @@ export function openBuildToolbar(
   hooks: BuildToolbarHooks,
 ): PixWindow {
   const root = hbox(
-    [btn(1, 'Land'), btn(2, 'Rail'), btn(3, 'Road'), btn(4, 'Water'), btn(5, 'Air')],
+    [btn(1, 'Land'), btn(2, 'Rail'), btn(3, 'Road'), btn(4, 'Water'), btn(5, 'Air'), btn(6, 'Editor')],
     { space: 2, pad: [3, 3, 3, 3] },
   );
   const win = new PixWindow(root, { title: 'Build', x: 20, y: 68 });
@@ -33,6 +34,7 @@ export function openBuildToolbar(
   win.onClick(3, () => hooks.openRoad?.());
   win.onClick(4, () => hooks.openWater?.());
   win.onClick(5, () => hooks.openAir?.());
+  win.onClick(6, () => hooks.openEditor?.());
   mgr.add(win);
   return win;
 }

@@ -9,13 +9,13 @@ export function registerWaterCommands(): void {
   registerCommand('build_canal', (state, cmd) => {
     const tile = Number(cmd.payload['tile']);
     const res = state.water.buildCanal(tile, true);
-    if (res.ok) state.money -= res.cost;
+    if (res.ok) state.spend(res.cost);
   });
 
   registerCommand('build_lock', (state, cmd) => {
     const tile = Number(cmd.payload['tile']);
     const dir = Number(cmd.payload['dir'] ?? 0);
     const res = state.water.buildLock(tile, dir, true);
-    if (res.ok) state.money -= res.cost;
+    if (res.ok) state.spend(res.cost);
   });
 }

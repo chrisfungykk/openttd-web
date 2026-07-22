@@ -100,6 +100,8 @@ interface SaveData {
   hqTile?: number | null;
   /** E1: town-builds opt-in flag (T5-T7); present only when on. */
   townBuildsEnabled?: boolean | undefined;
+  /** E3: scenario-editor mode flag; present only when on. */
+  editorMode?: boolean | undefined;
 }
 
 export function saveGame(sim: Simulation): Uint8Array {
@@ -283,6 +285,7 @@ export function saveGame(sim: Simulation): Uint8Array {
     signs: s.signs.serialize(),
     land: s.land.serialize(),
     hqTile: s.hqTile,
+    editorMode: s.editorMode || undefined,
     trainMeta: s.trainManager.serializeState(),
     roadVehMeta: s.roadVehicles.serializeState(),
     waterAirMeta: s.waterAir.serializeState(),
@@ -531,6 +534,7 @@ export function loadGame(bytes: Uint8Array): Simulation {
   if (data.signs) s.signs.restore(data.signs);
   if (data.land) s.land.restore(data.land);
   s.hqTile = data.hqTile ?? null;
+  if (data.editorMode) s.editorMode = true;
 
   // Industries
   for (const idd of data.industries) {

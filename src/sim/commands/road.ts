@@ -15,14 +15,14 @@ export function registerRoadCommands(): void {
       Number(cmd.payload['bits']) as RoadBits,
       true,
     );
-    if (res.ok) state.money -= res.cost;
+    if (res.ok) state.spend(res.cost);
   });
 
   registerCommand('build_crossing', (state, cmd) => {
     const tile = Number(cmd.payload['tile']);
     const axis = Number(cmd.payload['axis'] ?? 0);
     makeRoadCrossing(state.map, tile, axis, 1);
-    state.money -= state.roadBuilder.pieceCost();
+    state.spend(state.roadBuilder.pieceCost());
   });
 
   registerCommand('build_tram', (state, cmd) => {
@@ -31,7 +31,7 @@ export function registerRoadCommands(): void {
       Number(cmd.payload['bits']) as RoadBits,
       true,
     );
-    if (res.ok) state.money -= res.cost;
+    if (res.ok) state.spend(res.cost);
   });
 
   registerCommand('remove_road', (state, cmd) => {
@@ -40,7 +40,7 @@ export function registerRoadCommands(): void {
       Number(cmd.payload['bits']) as RoadBits,
       true,
     );
-    if (res.ok) state.money -= res.cost;
+    if (res.ok) state.spend(res.cost);
   });
 
   registerCommand('build_road_depot', (state, cmd) => {
@@ -50,7 +50,7 @@ export function registerRoadCommands(): void {
       state.nextDepotId++,
       true,
     );
-    if (res.ok) state.money -= res.cost;
+    if (res.ok) state.spend(res.cost);
   });
 
   registerCommand('build_bay_stop', (state, cmd) => {
@@ -60,7 +60,7 @@ export function registerRoadCommands(): void {
     // Bay stop cost: PR_BUILD_STATION_BUS/TRUCK 200 → 150
     const st = state.stationManager.register([tile]);
     makeBayStop(state.map, tile, st.id, isTruck, dir);
-    state.money -= state.prices.computeBase(200);
+    state.spend(state.prices.computeBase(200));
   });
 
   // B3: drive-through road stop — RVs drive straight through along `axis`.
@@ -70,7 +70,7 @@ export function registerRoadCommands(): void {
     const axis = Number(cmd.payload['axis'] ?? 0) & 1;
     const st = state.stationManager.register([tile]);
     makeDriveThroughStop(state.map, tile, st.id, isTruck, axis);
-    state.money -= state.prices.computeBase(200);
+    state.spend(state.prices.computeBase(200));
   });
 
   // B3: one-way road — cycle DisallowedRoadDirections none→SB→NB→both→none.
@@ -87,7 +87,7 @@ export function registerRoadCommands(): void {
       cmd.payload['tram'] === 1,
       true,
     );
-    if (res.ok) state.money -= res.cost;
+    if (res.ok) state.spend(res.cost);
   });
 
   registerCommand('build_road_bridge', (state, cmd) => {
@@ -98,12 +98,12 @@ export function registerRoadCommands(): void {
       cmd.payload['tram'] === 1,
       true,
     );
-    if (res.ok) state.money -= res.cost;
+    if (res.ok) state.spend(res.cost);
   });
 
   registerCommand('buy_rv', (state, cmd) => {
     const res = state.roadVehicles.buy(Number(cmd.payload['depot']), Number(cmd.payload['engine']));
-    if (res.ok) state.money -= res.cost;
+    if (res.ok) state.spend(res.cost);
   });
 
   registerCommand('set_rv_stops', (state, cmd) => {
