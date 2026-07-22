@@ -687,6 +687,10 @@ async function startGame(sim: Simulation, veil: HTMLElement): Promise<void> {
     ambient.color.copy(sky.ambColor);
     ambient.intensity = sky.ambIntensity;
     hemi.color.copy(sky.skyHorizon);
+    // G2: house window-lights + road streetlights glow as night falls.
+    const night = dayNight.nightFactor;
+    houseRenderer.setNight(night);
+    roadRenderer.setNight(night);
     // Sun follows the camera target (crisp local shadows) along the sky direction.
     sun.position.copy(cam.target).addScaledVector(sky.sunDir, SUN_DIST);
     sun.target.position.copy(cam.target);

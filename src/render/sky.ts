@@ -102,6 +102,12 @@ export class DayNightCycle {
     return s;
   }
 
+  /** G2: 0 = full day, 1 = full night — drives window/streetlight emissives.
+   *  Derived from the sun intensity (low sun ⇒ night). */
+  get nightFactor(): number {
+    return Math.min(1, Math.max(0, 1 - this.state.sunIntensity * 1.6));
+  }
+
   /** Build a 2×256 equirectangular sky gradient texture from the current state. */
   buildSkyTexture(): THREE.Texture {
     const c = document.createElement('canvas');

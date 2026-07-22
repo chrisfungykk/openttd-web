@@ -32,7 +32,12 @@ export class RoadRenderer {
   // R1.2: geometry + material are created once and reused across rebuilds; the
   // old rebuild() allocated fresh geo/mat every call and never disposed them.
   private roadGeo = new THREE.BoxGeometry(0.5, 0.03, 0.34);
-  private roadMat = new THREE.MeshStandardNodeMaterial({ color: 0x3d3d42, roughness: 0.85 });
+  private roadMat = new THREE.MeshStandardNodeMaterial({ color: 0x3d3d42, roughness: 0.85, emissive: new THREE.Color(0xffdd99), emissiveIntensity: 0 });
+
+  /** G2: faint warm road glow at night = streetlight approximation. */
+  setNight(factor: number): void {
+    this.roadMat.emissiveIntensity = factor * 0.12;
+  }
   private depotGeo = new THREE.BoxGeometry(0.8, 0.28, 0.8);
   private depotMat = new THREE.MeshStandardNodeMaterial({ color: 0x775555, roughness: 0.85 });
   private stopGeo = new THREE.BoxGeometry(0.9, 0.1, 0.9);

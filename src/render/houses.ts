@@ -36,9 +36,15 @@ function templates(): Record<Bucket, THREE.BufferGeometry> {
 
 export class HouseRenderer {
   readonly group = new THREE.Group();
-  private mat = new THREE.MeshStandardNodeMaterial({ vertexColors: true, roughness: 0.75, flatShading: true });
+  private mat = new THREE.MeshStandardNodeMaterial({ vertexColors: true, roughness: 0.75, flatShading: true, emissive: new THREE.Color(0xffcc66), emissiveIntensity: 0 });
   private pools: Record<Bucket, InstancePool>;
   private dummy = new THREE.Object3D();
+
+  /** G2: warm window glow at night (0 = day, 1 = full night). Kept subtle so it
+   *  reads as lit windows from a distance rather than a glowing block. */
+  setNight(factor: number): void {
+    this.mat.emissiveIntensity = factor * 0.28;
+  }
 
   constructor(private map: GameMap) {
     const tpl = templates();

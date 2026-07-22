@@ -4,6 +4,21 @@
 
 Plan `~/.claude/plans/most-of-the-functions-mossy-quokka.md`: Track E (Persistence/editor) → V (Vehicle-parity sim) → G (SOTA graphics) → UI (window parity). Non-stop within a track; git-tracked at each phase. Determinism byte-identical throughout (all new state opt-in/command-created/guarded-hash).
 
+## Track G — SOTA graphics (started 2026-07-23)
+
+### G2 (slice 1) — Night window-lights + streetlights (2026-07-23, tag v0.35.0-g2)
+
+Houses and roads now glow warmly as night falls, keyed to the G-P5 `DayNightCycle` — the first of Track G's water+night work. Presentation-only → zero `src/sim` touch, tests + determinism byte-identical.
+
+- `src/render/sky.ts` — `DayNightCycle.nightFactor` (0 day → 1 night), derived from the sun intensity.
+- `src/render/houses.ts` — the shared house material gains a warm emissive (`0xffcc66`); `setNight(f)` scales `emissiveIntensity` to `f·0.28` (subtle window-glow read).
+- `src/render/road.ts` — road surface gains a warm emissive (`0xffdd99`); `setNight(f)` → `f·0.12` (streetlight approximation).
+- `src/app/main.ts` — the frame loop drives `houseRenderer.setNight` / `roadRenderer.setNight` from `dayNight.nightFactor` each tick.
+
+**Gate**: typecheck clean · lint clean · **570 tests** (render-only, unchanged) · determinism byte-identical (no `src/sim` touch) · build green · CDP smoke 0 JS errors.
+
+**Deferred (G2 continuation, documented)**: TSL water planar reflections/refraction + shore-foam band (needs render-target reflection passes); per-window emissive bands (whole-building tint now); per-streetlight post geometry along road edges (surface glow now).
+
 ## Track V — Vehicle-parity sim (started 2026-07-23)
 
 ### V3 — Airport taxi-node FSM: country FTA engine + spec (2026-07-23, tag v0.34.5-v3)
