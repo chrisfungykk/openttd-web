@@ -143,6 +143,9 @@ export interface WaterAirManagerState {
   crashesEnabled?: boolean;
   crashSeed?: number;
   crashRngState?: [number, number] | null;
+  /** E1: airport layout type per station + FSM-depth opt-in flag (B7). */
+  airportType?: [number, number][];
+  airportFsmDepthEnabled?: boolean;
 }
 
 const DEFAULT_WA_BASE_LIFE = 8; // years — ShipSpec/AircraftSpec carry no lifelength
@@ -311,6 +314,8 @@ export class WaterAirManager {
       crashesEnabled: this.crashesEnabled,
       crashSeed: this.crashSeed,
       crashRngState: this._crashRng ? [this._crashRng.state[0], this._crashRng.state[1]] : null,
+      airportType: [...this.airportType.entries()],
+      airportFsmDepthEnabled: this.airportFsmDepthEnabled,
     };
   }
   restoreState(st: WaterAirManagerState): void {
@@ -332,6 +337,9 @@ export class WaterAirManager {
     } else {
       this._crashRng = null;
     }
+    // E1: airport layout types + FSM-depth flag (?? defaults for pre-v6 saves).
+    this.airportType = new Map(st.airportType ?? []);
+    this.airportFsmDepthEnabled = st.airportFsmDepthEnabled ?? false;
   }
 
   // --- Build ---------------------------------------------------------------

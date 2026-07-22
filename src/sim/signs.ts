@@ -38,6 +38,16 @@ export class SignManager {
   list(): Sign[] {
     return [...this.signs.values()].sort((a, b) => a.id - b.id);
   }
+
+  /** E1: persist signs + id allocator (round-trip identical). */
+  serialize(): { signs: Sign[]; nextId: number } {
+    return { signs: [...this.signs.values()], nextId: this.nextId };
+  }
+  restore(data: { signs: Sign[]; nextId: number }): void {
+    this.signs.clear();
+    for (const s of data.signs) this.signs.set(s.id, { ...s });
+    this.nextId = data.nextId;
+  }
 }
 
 export class LandManager {
@@ -64,5 +74,14 @@ export class LandManager {
 
   get count(): number {
     return this.owned.size;
+  }
+
+  /** E1: persist owned-land claims as [tile, company] pairs. */
+  serialize(): [number, number][] {
+    return [...this.owned.entries()];
+  }
+  restore(pairs: [number, number][]): void {
+    this.owned.clear();
+    for (const [tile, company] of pairs) this.owned.set(tile, company);
   }
 }

@@ -33,7 +33,10 @@ import { SHIP_ENGINES, AIRCRAFT_ENGINES } from './data/water_air_engines';
 // a round-trip (P14h; upstream persists the GRF list).
 // v5 (T1): town vanilla-completeness — townMeta {vanillaTownsEnabled, growthSpeed,
 // extRngState} + per-town isCity. v4 saves load with the flag off (?? defaults).
-export const SAVE_VERSION = 5;
+// v6 (E1): save-completeness sweep — signs, owned land, hqTile, airport layout
+// types + FSM flag, town layout + townBuildsEnabled. Pre-v6 saves load with
+// ?? defaults (empty signs/land, hqTile null, airportType {}, layout 0).
+export const SAVE_VERSION = 6;
 /** Oldest save version this build can load. */
 const MIN_SAVE_VERSION = 4;
 
@@ -89,6 +92,14 @@ interface SaveData {
   townMeta?: { growthSpeed: number; extRngState: [number, number] } | undefined;
   /** New Towns (T2) opt-in flag; present only when the flag is on. */
   newTownsEnabled?: boolean | undefined;
+  /** E1: signs (list + id allocator). */
+  signs?: { signs: import('./signs').Sign[]; nextId: number };
+  /** E1: owned-land claims as [tile, company] pairs. */
+  land?: [number, number][];
+  /** E1: company HQ tile (B6/W4). */
+  hqTile?: number | null;
+  /** E1: town-builds opt-in flag (T5-T7); present only when on. */
+  townBuildsEnabled?: boolean | undefined;
 }
 
 export function saveGame(sim: Simulation): Uint8Array {
@@ -246,6 +257,8 @@ export function saveGame(sim: Simulation): Uint8Array {
       // Vanilla towns (T1) — only meaningful when the flag is on.
       isCity: t.isCity,
       timeUntilRebuild: t.timeUntilRebuild,
+      // Town builds (T5) road layout — only meaningful when townBuildsEnabled.
+      layout: t.layout,
       // New Towns (T2) service counters — only meaningful when that flag is on.
       cargoServedThisMonth: t.cargoServedThisMonth,
       cargoServedLastMonth: t.cargoServedLastMonth,
@@ -266,6 +279,10 @@ export function saveGame(sim: Simulation): Uint8Array {
       ? { growthSpeed: s.townManager.growthSpeed, extRngState: s.townManager.townExtRngState() }
       : undefined,
     newTownsEnabled: s.townManager.newTownsEnabled || undefined,
+    townBuildsEnabled: s.townManager.townBuildsEnabled || undefined,
+    signs: s.signs.serialize(),
+    land: s.land.serialize(),
+    hqTile: s.hqTile,
     trainMeta: s.trainManager.serializeState(),
     roadVehMeta: s.roadVehicles.serializeState(),
     waterAirMeta: s.waterAir.serializeState(),
@@ -493,6 +510,7 @@ export function loadGame(bytes: Uint8Array): Simulation {
     // Vanilla towns (T1) — v4 saves lack these → flag-off defaults.
     town.isCity = (td['isCity'] as boolean) ?? false;
     town.timeUntilRebuild = (td['timeUntilRebuild'] as number) ?? 0;
+    town.layout = (td['layout'] as number) ?? 0;
     // New Towns (T2) service counters.
     town.cargoServedThisMonth = (td['cargoServedThisMonth'] as number) ?? 0;
     town.cargoServedLastMonth = (td['cargoServedLastMonth'] as number) ?? 0;
@@ -507,6 +525,12 @@ export function loadGame(bytes: Uint8Array): Simulation {
     s.townManager.restoreTownExtRng(data.townMeta.growthSpeed, data.townMeta.extRngState);
   }
   if (data.newTownsEnabled) s.townManager.newTownsEnabled = true;
+  if (data.townBuildsEnabled) s.townManager.townBuildsEnabled = true;
+
+  // E1: signs + owned land + HQ tile (pre-v6 saves omit → empty/null defaults).
+  if (data.signs) s.signs.restore(data.signs);
+  if (data.land) s.land.restore(data.land);
+  s.hqTile = data.hqTile ?? null;
 
   // Industries
   for (const idd of data.industries) {

@@ -1,6 +1,21 @@
 # Progress
 
-## RUN: Builds-Parity (active, started 2026-07-22)
+## RUN: Full-Parity Mega-Run (active, started 2026-07-22)
+
+Plan `~/.claude/plans/most-of-the-functions-mossy-quokka.md`: Track E (Persistence/editor) → V (Vehicle-parity sim) → G (SOTA graphics) → UI (window parity). Non-stop within a track; git-tracked at each phase. Determinism byte-identical throughout (all new state opt-in/command-created/guarded-hash).
+
+### E1 — Save-completeness sweep (2026-07-22, tag v0.33.0-e1)
+
+Audited `src/sim/save.ts` v5 for every post-v5 field a save silently dropped; folded them into a new **v6** with `?? default` back-compat (MIN_SAVE_VERSION stays 4 → old saves still load).
+
+- `src/sim/signs.ts` — `SignManager.serialize/restore` (signs list + `nextId` allocator) and `LandManager.serialize/restore` (`[tile, company]` pairs).
+- `src/sim/watervehicles.ts` — `WaterAirManagerState` gains `airportType` (`[stationId, type]` pairs) + `airportFsmDepthEnabled`; serialize/restore wired (pre-v6 → empty map / flag off).
+- `src/sim/save.ts` — v6: persists `signs`, `land`, `hqTile`, per-town `layout`, manager `townBuildsEnabled`; load restores each with defaults for pre-v6 saves (empty signs/land, `hqTile` null, `airportType` {}, `layout` 0, flags off).
+- 6 oracles (`test/sim/save_e1.test.ts`): signs (text/owner/allocator continuity), owned land per-company, hqTile (+null default), airport type + FSM flag, town layout + townBuildsEnabled, and a **populated save stays hash-identical** after round-trip + 1000-tick run.
+
+**Gate**: typecheck clean · lint clean · **524 tests** (+6) · **determinism byte-identical** (3/3; all new fields command-created/opt-in — replay corpus untouched) · build green. Sim/persistence phase → vitest-gated.
+
+## RUN: Builds-Parity (started 2026-07-22, COMPLETE)
 
 Goal: make the game **mouse-buildable** (pixel widget engine + tool-FSM + build toolbars), then deepen build sim (Track B), windows (Track W), town builds (Track T). Design `docs/superpowers/specs/2026-07-22-builds-parity-design.md`; plan `docs/superpowers/plans/2026-07-22-builds-parity-track-u.md`; roadmap `docs/ROADMAP.md` §Roadmap v3. Non-stop multi-phase; full gate at MAJOR release boundaries. Phases appended below as they land.
 
