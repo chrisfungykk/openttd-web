@@ -105,10 +105,11 @@ export const TOOL_ACTIONS: Record<string, ToolAction> = {
     }),
   },
 
-  // Clear/demolish (grass + trees for now; faithful CmdLandscapeClear in B2).
+  // Generic demolish (B2): dispatches by tile type — clear/trees, own rail/road
+  // (refund), houses (rating+permission); industries protected. Area = rect drag.
   clear: {
     method: 'rect',
-    command: (tile) => ({ type: 'clear_land', payload: { tile } }),
+    command: (tile) => ({ type: 'demolish', payload: { tile } }),
   },
 
   // --- Rail. B1: single-command drag lines (single click = 1 tile). ---

@@ -13,7 +13,7 @@ Run mode: multi-phase single run, non-stop; full gate (typecheck/lint/test/deter
 ## Tracks
 
 - **Track U (UI-first) — ✅ DONE:** U2a pixel widget engine → U2b tool-FSM + main toolbar → U2c rail toolbar → U2d road/land/water/air toolbars. **Game fully mouse-buildable.**
-- **Track B (sim build depth):** B1 drag-build → B2 generic demolish → B3 drive-through+oneway → B4 join/waypoints/buoys → B5 road bridges/tunnels → B6 land purchase+signs → B7 airports+FSM.
+- **Track B (sim build depth):** ✅ B1 drag-build (faithful single-command lines) → ✅ B2 generic demolish (CmdLandscapeClear per-type dispatch, house permission, industry protected) → B3 drive-through+oneway → B4 join/waypoints/buoys → B5 road bridges/tunnels → B6 land purchase+signs → B7 airports+FSM. **B1–B2 done (v0.31.4/5); B3–B7 remain.**
 - **Track W (window parity):** W1 news → W2 settings/save → W3 graphs/league → W4 subsidies/company → W5 minimap modes → W6 land-info/help.
 - **Track T (town builds):** T5 road layouts → T6 multi-tile houses → T7 town bridges.
 

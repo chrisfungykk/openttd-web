@@ -28,9 +28,12 @@ import {
   RATING_INITIAL, RATING_BRIBE_UP_STEP, RATING_BRIBE_MAXIMUM, RATING_BRIBE_DOWN_TO,
   TownAction, TOWN_ACTION_COSTS, PR_TOWN_ACTION_BASE, ADVERTISE_PARAMS,
   isActionAvailable, clampTownRating, DIST_LOCAL_AUTHORITY,
+  HOUSE_REMOVE_RATING_DECREASE, RATING_MINIMUM,
 } from './town_authority';
 
 export const TOWN_GROWTH_TICKS = 70;
+/** Representative house demolition cost (upstream: per-house GetRemovalCost). */
+const HOUSE_CLEAR_COST = 40;
 
 /** Salt for the dedicated vanilla-town RNG stream (T1) — keeps it off the shared
  *  game RNG so flag-off play stays byte-identical (pattern: subsidy.ts). */
@@ -566,6 +569,29 @@ export class TownManager {
         }
       }
     }
+  }
+
+  /**
+   * Demolish a house tile with the local-authority permission check + rating
+   * penalty (ClearTile_Town, town_cmd.cpp:717). Refused when our rating with the
+   * town is below the house's removal penalty; on success the rating drops by it.
+   * Returns the removal cost, or an error string when refused.
+   */
+  clearHouseTile(tile: number, company = 1): { ok: boolean; cost: number; error?: string } {
+    const town = this.nearestTown(tile);
+    if (town && HOUSE_REMOVE_RATING_DECREASE > this.getRating(town, company)) {
+      return {
+        ok: false,
+        cost: 0,
+        error: 'Local authority refuses to allow you to remove this house',
+      };
+    }
+    // Apply the rating penalty directly (not via applyConstructionRating, which is
+    // gated on vanillaTownsEnabled): this is a player-initiated command, inert in
+    // the replay corpus, so it stays determinism-safe.
+    if (town) this.changeTownRating(town, -HOUSE_REMOVE_RATING_DECREASE, RATING_MINIMUM, company);
+    this.demolishHouse(tile);
+    return { ok: true, cost: HOUSE_CLEAR_COST };
   }
 
   /** Remove a house tile, crediting the town's counts back (T1, ClearTownHouse). */

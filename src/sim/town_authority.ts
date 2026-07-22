@@ -34,6 +34,11 @@ export const RATING_STATION_DOWN_STEP = -15;
 export const RATING_BRIBE_UP_STEP = 200;
 export const RATING_BRIBE_MAXIMUM = 800;
 export const RATING_BRIBE_DOWN_TO = -50;
+/** House removal (ClearTile_Town): the local authority refuses the demolish when
+ *  our rating is below this, and the rating drops by it on success. Upstream uses
+ *  a per-house `remove_rating_decrease`; we use one representative value. */
+export const RATING_HOUSE_REMOVED = -40;
+export const HOUSE_REMOVE_RATING_DECREASE = 40;
 
 /** Rating clamp bounds for construction deltas (town_type.h:49-74). */
 export const RATING_TREE_MAXIMUM = 220;

@@ -21,6 +21,7 @@ import { registerCheatCommands } from './commands/cheats';
 import { registerTownCommands } from './commands/town';
 import { registerWaterCommands } from './commands/water';
 import { registerDragCommands } from './commands/drag';
+import { registerDemolishCommands } from './commands/demolish';
 import { applyGrfToState } from './newgrf_apply';
 import { TgpGenerator, DEFAULT_TGP, TgpSettings } from './tgp';
 
@@ -50,6 +51,7 @@ export class Simulation {
       registerTownCommands();
       registerWaterCommands();
       registerDragCommands();
+      registerDemolishCommands();
       commandsRegistered = true;
     }
     this.state = new GameState(seed, opts);

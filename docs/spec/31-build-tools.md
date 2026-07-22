@@ -64,3 +64,16 @@ Faithful single-command drag builds over the existing single-tile builders. Port
 - **Signals**: `build_signal_line` places a signal every `spacing` tiles along the derived track (density stride; upstream `signal_density` scales by `TILE_AXIAL/CORNER_DISTANCE`).
 - **Commands**: `build_rail_line` / `remove_rail_line` / `build_long_road` (`tram:1` for tram) / `remove_long_road` / `build_signal_line` — one replay-log entry per drag, one cost. New command types, inert unless dragged → determinism snapshot unchanged.
 - **FSM wiring**: rail / rail_remove / road / road_remove / tram / signal tools use `method: 'lineAuto'` + a `rectCommand` emitting the line command; `rectEstimate` walks the line dry-running each tile (`execute=false`) for the ghost colour + cost.
+
+## 8. Generic demolish (B2)
+
+`demolish` command — ports `CmdLandscapeClear` (`landscape.cpp:679`) + the per-type `ClearTile_*` procs. Dispatches by `GetTileType(tile)`:
+
+- **Clear** → grass clear cost (`ClearTile_Clear`); **Trees** → clear + a town-rating drop (`RATING_TREE_DOWN_STEP`).
+- **Railway** → remove every track present on the tile via `removeSingleRail` (refund each) (`ClearTile_Track`).
+- **Road** → `roadBuilder.remove(all present bits)` (refund) (`ClearTile_Road`).
+- **House** → `TownManager.clearHouseTile`: the local authority **refuses** when our rating with the nearest town is below the house removal penalty (`HOUSE_REMOVE_RATING_DECREASE`), else demolishes and drops the rating by it (`ClearTile_Town`, town_cmd.cpp:717). The rating change goes through `changeTownRating` directly (not the `vanillaTownsEnabled`-gated `applyConstructionRating`) — it's command-driven and absent from the replay corpus, so still determinism-safe.
+- **Industry** → PROTECTED: no-op (`ClearTile_Industry` — industries can't be demolished normally).
+- **Station / Water / Tunnel-bridge / Void** → no generic remover yet; must be removed with their own tool (later B-phases).
+
+Area demolish = the FSM's `rect` drag calling `demolish` per tile. New command type, inert unless the demolish tool fires → determinism snapshot unchanged.

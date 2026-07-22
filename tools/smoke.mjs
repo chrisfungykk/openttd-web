@@ -177,6 +177,16 @@ async function main() {
   })()` });
   await sleep(1800);
 
+  // B2: generic demolish — clear the last rail tile of the B1 line via the FSM.
+  send('Runtime.evaluate', { expression: `(() => {
+    if (!window.__b1) { window.__b2 = null; return; }
+    const s = window.sim.state, m = s.map;
+    const x = window.__b1.x0 + 3, y = window.__b1.y;
+    window.__b2 = { tile: m.tileXY(x, y) };
+    window.__toolTest('clear', x, y, {});
+  })()` });
+  await sleep(1600);
+
   // Probe the live sim + canvas.
   const probeId = ++id;
   ws.send(JSON.stringify({ id: probeId, method: 'Runtime.evaluate', params: {
@@ -193,6 +203,7 @@ async function main() {
         railTypeAfter: window.__u2c ? sim?.state?.map?.getTileType(window.__u2c.tile) : null,
         roadTypeAfter: window.__u2d ? sim?.state?.map?.getTileType(window.__u2d.tile) : null,
         b1RailCount: window.__b1 ? [0,1,2,3].filter(k => sim?.state?.map?.getTileType(sim.state.map.tileXY(window.__b1.x0 + k, window.__b1.y)) === 1).length : null,
+        b2Demolished: window.__b2 ? (sim?.state?.map?.getTileType(window.__b2.tile) !== 1) : null,
         tick: sim?.state?.tick ?? null,
         towns: sim?.state?.townManager?.towns?.size ?? null,
         ships: sim?.state?.waterAir?.ships?.size ?? null,

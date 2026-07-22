@@ -75,6 +75,23 @@ Single-command drag builds over the existing single-tile builders (rail_cmd.cpp/
 
 **Gate**: typecheck clean · lint clean · **481 tests** (+5 drag oracles) · determinism byte-identical (new commands inert, zero snapshot churn) · build green · CDP smoke 0 JS errors — **`b1RailCount:4`** (a 4-tile rail drag built all 4 tiles in one command), single-tile rail/road still build.
 
+### B2 — Generic demolish (CmdLandscapeClear) (2026-07-22, tag v0.31.5-b2)
+
+`demolish` command dispatching a single-tile clear by tile type, ported from `landscape.cpp` `CmdLandscapeClear` + the per-type `ClearTile_*` procs. Spec `docs/spec/31-build-tools.md §8`, PROVENANCE.
+
+- `src/sim/commands/demolish.ts` — dispatch: Clear/Trees (grass cost / tree clear + rating), Railway (remove every present track, refund), Road (remove present bits, refund), House (permission + penalty), **Industry PROTECTED** (no-op); station/water/tunnel-bridge left to their own tools.
+- `src/sim/town.ts` — `clearHouseTile(tile, company)`: local-authority **refuses** when the company's rating with the nearest town is below the removal penalty, else demolishes + drops the rating by it. Rating applied via `changeTownRating` directly (command-driven, determinism-safe — not the `vanillaTownsEnabled`-gated path). New constants `RATING_HOUSE_REMOVED`/`HOUSE_REMOVE_RATING_DECREASE`.
+- `app/tools/actions.ts` — the demolish tool (Clr/Dynamite) now emits `demolish` (rect drag = area demolish).
+- 4 sim oracles (`test/sim/demolish.test.ts`): rail refund-clear, road clear, grass (free), house permission (refuse-when-low-rating → demolish-when-good + penalty applied).
+
+**Gate**: typecheck clean · lint clean · **485 tests** (+4 demolish oracles) · determinism byte-identical (new command inert, zero snapshot churn) · build green · CDP smoke 0 JS errors — **`b2Demolished:true`** (demolish cleared a built rail tile).
+
+---
+
+## This session's reach (2026-07-22)
+
+Delivered the plan's stated realistic reach — **Track U (U2a–U2d) + B1–B2** — all gated, tagged (`v0.31.0-u2a` … `v0.31.5-b2`), determinism byte-identical throughout. Plus a drive-by fix of a pre-existing repo-wide breakage (`postfx.ts`/`three` 0.178 `RenderPipeline`→`PostProcessing`) that had been aborting `startGame` + breaking `npm run build`. Remaining Track B (B3–B7), Track W (windows), Track T (town builds) stay in `docs/ROADMAP.md §Roadmap v3` for subsequent sessions.
+
 ---
 
 ## Previous run
