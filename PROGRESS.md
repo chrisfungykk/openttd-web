@@ -4,6 +4,17 @@
 
 Goal: make the game **mouse-buildable** (pixel widget engine + tool-FSM + build toolbars), then deepen build sim (Track B), windows (Track W), town builds (Track T). Design `docs/superpowers/specs/2026-07-22-builds-parity-design.md`; plan `docs/superpowers/plans/2026-07-22-builds-parity-track-u.md`; roadmap `docs/ROADMAP.md` §Roadmap v3. Non-stop multi-phase; full gate at MAJOR release boundaries. Phases appended below as they land.
 
+### T7 — Town growth bridges (2026-07-22, tag v0.32.3-t7) — **builds-parity run COMPLETE**
+
+Closes the last builds-parity deferral: towns now build road bridges across water during growth. Faithful subset of `GrowTownWithBridge` (town_cmd.cpp:1312-1389; call site town_cmd.cpp:1731 — tried before a normal road extend). **Opt-in behind `townBuildsEnabled`, default off → growth + determinism byte-identical.** Spec `docs/spec/10-towns.md §Track T (T7)`.
+
+- `src/sim/town.ts` — `TownManager` lazily builds its own `TunnelBridgeBuilder(map, prices, new Terraformer(map, prices))`. New `tryGrowBridge(t, near, dx, dy)`: when the growth walk reaches a flat-clear **shore** tile (`nt` clear + next tile in-dir is water), probe the water gap in the walk direction — max span `= min(floor(population/1000) + 5, 11)` (`TOWN_BRIDGE_LENGTH_CAP=11`, base 5; town_cmd.cpp:1334-1336), require ≥1 water tile (reject `bridge_length==1`, line 1358) and a flat-clear far landing, then `buildRoadBridge(near, far, type=0, isTram=false, execute)`. Wired into `growTown` right before the road-extend branch (matches upstream ordering). The bridge type is the first-admissible (Wooden — any length, always available), a **deterministic** stand-in for the `RandomRange(MAX_BRIDGES-1)` roll (town_cmd.cpp:1377-1386), so the opt-in path draws **no** RNG and stays replay-identical.
+- 4 sim oracles (`test/sim/town_t.test.ts`): bridges a 3-tile water channel (near/far become linked road bridge heads, span stays water); the population-scaled length cap (pop 0 → accepts span 5, rejects span 6); guards (no water beyond → false, occupied far head → false); **gated off by default — growth beside water builds zero bridges** (off path never reaches `tryGrowBridge`).
+
+**Gate**: typecheck clean · lint clean · **518 tests** (+4) · **determinism byte-identical (flag-off growth unchanged — `npm run determinism` 3/3, guarded-hash: bridge path opt-in)** · build green. Sim phase → vitest-gated. **Builds-parity run (U → B → W → T) now fully complete — only W5 minimap view-modes (render-layer, browser-tier) remains, tracked in ROADMAP.**
+
+**Deferred (documented)**: rail + one-way-road crossings (water only); sloped near heads for longer bridges (`max_bridge_length` branch — flat shore only); random bridge-type roll (first-admissible Wooden instead); parallel-bridge redundancy scan + `CanRoadContinueIntoNextTile` layout check (town_cmd.cpp:1363-1375); `GrowTownWithTunnel` (town_cmd.cpp:1401-1458).
+
 ### B3 — Drive-through stops + one-way roads (2026-07-22, tag v0.31.6-b3)
 
 - `src/sim/road.ts` — `makeDriveThroughStop`/`isDriveThroughStop`/`getDriveThroughAxis` (gfx 4+axis), `isRoadStop` (bay ∪ drive-through), `getDisallowedRoadDirections`/`setDisallowedRoadDirections` (m5[4:5]), `oneWayBlocks`. RV route BFS now: passes through drive-through stops (along their axis), skips edges leaving a tile against its one-way restriction.

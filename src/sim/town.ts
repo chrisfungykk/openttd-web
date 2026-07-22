@@ -19,6 +19,9 @@ import { GameMap, Slope, TileType } from './map';
 import { Randomizer, chance16I } from './random';
 import { ClearGround, getClearGround, makeClear } from './clear';
 import { RoadBits, RoadBuilder, isRoadTile, makeRoadNormal } from './road';
+import { isWaterTile } from './water';
+import { TunnelBridgeBuilder } from './tunnelbridge';
+import { Terraformer } from './terraform';
 import { HOUSE_SPECS, HOUSE_BY_ID, HouseSpec } from './data/houses';
 import { applyServiceBonus } from './town_tiers';
 import { englishOriginalTownName } from './data/townnames';
@@ -160,6 +163,9 @@ export class TownManager {
   towns = new Map<number, Town>();
   private nextId = 1;
   private roadBuilder: RoadBuilder;
+  /** T7: lazily-built road-bridge builder for town growth bridges (only used on
+   *  the opt-in `townBuildsEnabled` path). */
+  private _tunnelBridge: TunnelBridgeBuilder | null = null;
   /**
    * Render dirty-counter (R1.1): bumped whenever town growth changes a house or
    * road tile, so the renderer rebuilds houses/roads only on actual change
@@ -207,6 +213,14 @@ export class TownManager {
     public currentYear = 1970,
   ) {
     this.roadBuilder = new RoadBuilder(map, this.prices);
+  }
+
+  /** T7: the road-bridge builder, constructed on first use (opt-in growth path). */
+  private get tunnelBridge(): TunnelBridgeBuilder {
+    if (!this._tunnelBridge) {
+      this._tunnelBridge = new TunnelBridgeBuilder(this.map, this.prices, new Terraformer(this.map, this.prices));
+    }
+    return this._tunnelBridge;
   }
 
   /**
@@ -498,6 +512,16 @@ export class TownManager {
       if (slope !== Slope.Flat) continue;
       if (map.getTileType(nt) !== TileType.Clear) continue;
 
+      // T7: town growth bridges (GrowTownWithBridge, town_cmd.cpp:1731 — tried
+      // before a normal road extend). If `nt` is a flat-clear shore tile (the
+      // next tile in this direction is water), bridge across the gap. Opt-in.
+      if (this.townBuildsEnabled && this.tryGrowBridge(t, nt, dx, dy)) {
+        this.buildVersion++; // render dirty-counter (R1.1)
+        cur = nt;
+        built = true;
+        continue;
+      }
+
       // Extend road with 1-in-4 chance at walk frontier
       if (((r >>> 8) & 3) === 0) {
         // T5: 2×2 / 3×3 layouts constrain roads to grid lines (opt-in).
@@ -510,6 +534,52 @@ export class TownManager {
       }
     }
     return built;
+  }
+
+  /**
+   * T7 — GrowTownWithBridge (town_cmd.cpp:1312-1389). `near` is a flat-clear
+   * shore tile; probe across the water gap in the walk direction (dx,dy) and, if
+   * a flat-clear land tile lies within the population-scaled length cap, build a
+   * road bridge from `near` to it. Returns true if a bridge was placed.
+   *
+   * Faithful subset: water crossings only, flat near head, first-admissible
+   * (Wooden) bridge type — so the opt-in path draws no RNG (replay-identical).
+   * See docs/spec/10-towns.md §Track T (T7) for the documented simplifications.
+   */
+  private tryGrowBridge(t: Town, near: number, dx: number, dy: number): boolean {
+    const map = this.map;
+    // Only bridge when the tile immediately beyond the shore is water.
+    let fx = map.tileX(near) + dx;
+    let fy = map.tileY(near) + dy;
+    if (!map.isValidXY(fx, fy) || !isWaterTile(map, map.tileXY(fx, fy))) return false;
+
+    // Length probe: max span = min(pop/1000 + 5, 11) (town_cmd.cpp:1334-1336).
+    const maxLen = Math.min(Math.trunc(t.population / 1000) + 5, 11);
+    let span = 0;
+    for (;;) {
+      if (!map.isValidXY(fx, fy)) return false;
+      const ft = map.tileXY(fx, fy);
+      if (isWaterTile(map, ft)) {
+        span++;
+        if (span > maxLen) return false; // too long (town_cmd.cpp:1341-1343/1349-1351)
+        fx += dx;
+        fy += dy;
+        continue;
+      }
+      break; // first non-water tile = far head candidate
+    }
+    // Need ≥1 water tile so total length ≥ 2 (reject bridge_length==1, line 1358).
+    if (span < 1) return false;
+
+    // Far head must be flat, clear land the road can continue onto.
+    const far = map.tileXY(fx, fy);
+    if (map.getTileType(far) !== TileType.Clear) return false;
+    if (map.tileSlope(far).slope !== Slope.Flat) return false;
+
+    // First admissible bridge type (Wooden: any length, always available) —
+    // deterministic stand-in for the RandomRange roll (town_cmd.cpp:1377-1386).
+    const res = this.tunnelBridge.buildRoadBridge(near, far, 0, false, true);
+    return res.ok;
   }
 
   /** Pick and place a house matching climate/zone/year. */

@@ -8,7 +8,9 @@ import { Simulation } from '../../src/sim';
 import { ClearGround, makeClear } from '../../src/sim/clear';
 import { getHouseType, houseFootprintTiles } from '../../src/sim/town';
 import { HOUSE_SPECS } from '../../src/sim/data/houses';
-import { isRoadTile } from '../../src/sim/road';
+import { isRoadTile, makeRoadNormal, RoadBits } from '../../src/sim/road';
+import { makeCanal, isWaterTile } from '../../src/sim/water';
+import { isBridgeHead, isRoadTunnelBridge, getOtherTunnelBridgeEnd } from '../../src/sim/tunnelbridge';
 import { TileType } from '../../src/sim/map';
 
 function flatSim(): Simulation {
@@ -81,5 +83,100 @@ describe('T6 — multi-tile houses', () => {
       const spec = HOUSE_SPECS.find((h) => h.id === getHouseType(m, t));
       expect(spec?.size).toBe('1x1'); // off path never places multi-tile
     }
+  });
+});
+
+// tryGrowBridge is private — reach it for deterministic oracles.
+function bridge(tm: unknown, town: unknown, near: number, dx: number, dy: number): boolean {
+  const f = (tm as { tryGrowBridge(t: unknown, n: number, dx: number, dy: number): boolean }).tryGrowBridge;
+  return f.call(tm, town, near, dx, dy);
+}
+
+// Carve a straight water channel from (x0..x1, y).
+function channelX(sim: Simulation, x0: number, x1: number, y: number): void {
+  const m = sim.state.map;
+  for (let x = x0; x <= x1; x++) makeCanal(m, m.tileXY(x, y));
+}
+
+function clearAt(sim: Simulation, x: number, y: number): number {
+  const m = sim.state.map;
+  const t = m.tileXY(x, y);
+  makeClear(m, t, ClearGround.Grass, 0);
+  return t;
+}
+
+function countTunnelBridge(sim: Simulation): number {
+  const m = sim.state.map;
+  let n = 0;
+  for (let t = 0; t < m.size; t++) if (m.getTileType(t) === TileType.TunnelBridge) n++;
+  return n;
+}
+
+// The bridge fixtures are placed at row 50 — clear of the worldgen town road
+// cluster around the map centre — and the head tiles are explicitly cleared, so
+// the near head is Clear land exactly as growTown guarantees at the call site.
+describe('T7 — town growth bridges', () => {
+  it('bridges across a water channel (near/far become road bridge heads, span stays water)', () => {
+    const sim = flatSim();
+    const m = sim.state.map;
+    const tm = sim.state.townManager;
+    tm.townBuildsEnabled = true;
+    const town = tm.foundTown(m.tileXY(30, 30))!;
+    channelX(sim, 34, 36, 50); // 3-tile water gap
+    const near = clearAt(sim, 33, 50);
+    const far = clearAt(sim, 37, 50);
+
+    expect(bridge(tm, town, near, 1, 0)).toBe(true);
+    // Both ends are road bridge heads linked to each other.
+    expect(isBridgeHead(m, near) && isRoadTunnelBridge(m, near)).toBe(true);
+    expect(isBridgeHead(m, far) && isRoadTunnelBridge(m, far)).toBe(true);
+    expect(getOtherTunnelBridgeEnd(m, near)).toBe(far);
+    // The span is untouched water.
+    for (let x = 34; x <= 36; x++) expect(isWaterTile(m, m.tileXY(x, 50))).toBe(true);
+  });
+
+  it('the length cap scales with population (pop 0 → max span 5)', () => {
+    // Accept a 5-tile gap.
+    const a = flatSim();
+    const ta = a.state.townManager; ta.townBuildsEnabled = true;
+    const townA = ta.foundTown(a.state.map.tileXY(30, 30))!; // population 0 → cap 5
+    channelX(a, 34, 38, 50); // span 5 == cap
+    expect(bridge(ta, townA, clearAt(a, 33, 50), 1, 0)).toBe(true);
+    clearAt(a, 39, 50); // far landing
+
+    // Reject a 6-tile gap.
+    const b = flatSim();
+    const tb = b.state.townManager; tb.townBuildsEnabled = true;
+    const townB = tb.foundTown(b.state.map.tileXY(30, 30))!;
+    channelX(b, 34, 39, 50); // span 6 > cap
+    clearAt(b, 40, 50); // far landing (still rejected: probe exceeds the cap)
+    expect(bridge(tb, townB, clearAt(b, 33, 50), 1, 0)).toBe(false);
+    expect(countTunnelBridge(b)).toBe(0);
+  });
+
+  it('guards: no water beyond → false; far head occupied → false', () => {
+    const sim = flatSim();
+    const m = sim.state.map;
+    const tm = sim.state.townManager; tm.townBuildsEnabled = true;
+    const town = tm.foundTown(m.tileXY(30, 30))!;
+
+    // (a) tile beyond the near head is dry land — nothing to bridge.
+    expect(bridge(tm, town, clearAt(sim, 10, 50), 1, 0)).toBe(false);
+
+    // (b) far landing tile is occupied (a road), not clear land → refused.
+    channelX(sim, 34, 35, 50);
+    makeRoadNormal(m, m.tileXY(36, 50), RoadBits.X, 1);
+    expect(bridge(tm, town, clearAt(sim, 33, 50), 1, 0)).toBe(false);
+  });
+
+  it('gated off by default: growth beside water never builds a bridge', () => {
+    const sim = flatSim();
+    const m = sim.state.map;
+    const tm = sim.state.townManager; // townBuildsEnabled stays false
+    const town = tm.foundTown(m.tileXY(30, 30))!;
+    // Carve a water channel right through the growth area.
+    channelX(sim, 20, 40, 33);
+    grow(tm, town, 500);
+    expect(countTunnelBridge(sim)).toBe(0); // off path never reaches tryGrowBridge
   });
 });

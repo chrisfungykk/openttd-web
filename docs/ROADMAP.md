@@ -4,7 +4,7 @@ Construction is the weakest subsystem (single-tile commands, keyboard-only, no t
 
 Run mode: multi-phase single run, non-stop; full gate at MAJOR release boundaries; scope = push U → B → W → T as far as gates allow.
 
-**Status (2026-07-22): essentially COMPLETE — 514 tests, all pushed CI-green, determinism byte-identical throughout.** Track U (v0.31.0…3-u2), Track B B1–B7 (v0.31.4-b1 … v0.32.0-b7), Track W W1–W4+W6 (v0.32.1-w), Track T T5–T6 (v0.32.2-t) all shipped. **Two deferrals remain:** W5 (minimap view-modes + click-to-scroll + extra viewports — render-layer work) and T7 (towns building bridges during growth — needs `TunnelBridgeBuilder` wired into `TownManager`). Both are small, self-contained follow-ups.
+**Status (2026-07-22): COMPLETE — 518 tests, all pushed CI-green, determinism byte-identical throughout.** Track U (v0.31.0…3-u2), Track B B1–B7 (v0.31.4-b1 … v0.32.0-b7), Track W W1–W4+W6 (v0.32.1-w), Track T T5–T7 (v0.32.2-t … v0.32.3-t7) all shipped. **One deferral remains:** W5 (minimap view-modes + click-to-scroll + extra viewports — render-layer, browser-tier work). Self-contained follow-up.
 
 | Track | Phase | Content | Size |
 |---|---|---|---|
@@ -20,7 +20,7 @@ Run mode: multi-phase single run, non-stop; full gate at MAJOR release boundarie
 | **B** | B6 | Land purchase + signs + sign list window. | S |
 | **B** | B7 | Airport layouts + airport FSM depth + hangar windows. | L |
 | **W** | W1–W6 | News · settings/save · graphs+league · subsidies+company(HQ) · minimap modes+extra viewports · land-info/transparency/help. | S–M each |
-| **T** | T5–T7 | 4 town road layouts · multi-tile houses · towns build bridges. | S–M each |
+| **T** | T5–T7 | 4 town road layouts · multi-tile houses · towns build bridges. ✅ shipped | S–M each |
 
 Each phase: locate (cavecrew-investigator) → spec w/ file:line → implement (main agent) → vitest oracles (pure) + CDP smoke (UI) → gate → PROGRESS + commit + tag `v0.31.x-*` + push at major boundaries. Determinism snapshot stays byte-identical (Track U pure-UI; B/W/T opt-in/guarded-hash).
 
