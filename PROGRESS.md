@@ -4,6 +4,23 @@
 
 Goal: make the game **mouse-buildable** (pixel widget engine + tool-FSM + build toolbars), then deepen build sim (Track B), windows (Track W), town builds (Track T). Design `docs/superpowers/specs/2026-07-22-builds-parity-design.md`; plan `docs/superpowers/plans/2026-07-22-builds-parity-track-u.md`; roadmap `docs/ROADMAP.md` §Roadmap v3. Non-stop multi-phase; full gate at MAJOR release boundaries. Phases appended below as they land.
 
+### U2a — Pixel widget engine core (2026-07-22, tag v0.31.0-u2a)
+
+Faithful NWidget pixel engine as a canvas overlay `src/ui/pix/` (above three.js, below HTML windows), ported from `ref/openttd` widget.cpp/widget_type.h/window_gui.h (spec `docs/spec/30-widgets.md`, PROVENANCE entry). **Testability split**: pure integer layout is vitest-tested, browser-tier drawing is smoke-tested.
+
+- `pix/layout.ts` — pure `computeSmallestSize` + `assignLayout` (sum/max + padding, even fill distribution w/ trailing integer remainder). 8 oracle tests.
+- `pix/types.ts` — `WidgetType`, `NWidgetPart`, `ResolvedWidget`, `WD` (WidgetDimensions.unscaled verbatim).
+- `pix/draw.ts` — `drawBevel` (raised/lowered/inset shade rule from DrawFrameRect) + `drawText`; procedural palette shades.
+- `pix/canvas.ts` — `PixCanvas` overlay (DPR-aware, per-move pointer-events toggle so clicks fall through except over windows).
+- `pix/widget.ts` — NWidgetPart builders (`vbox/hbox/label/textBtn/inset/scrollbar/...`) + `renderWidget`.
+- `pix/window.ts` — `PixWindow` (layout → caption bar + bevel body, `hitTest` per IsInsideBS, title drag) + `PixWindowManager` (stack/raise/route). 4 hit-test oracle tests.
+- `pix/demo.ts` — demo window (parity proof + `window.pix.__openDemo()` QA hook).
+- Lint boundary extended: `src/ui/pix` may not import sim internals.
+- Wired into `main.ts`: canvas mounted, manager drawn each frame.
+- **Drive-by fix**: `render/postfx.ts` used `THREE.RenderPipeline`, absent in the installed three 0.178 (it's `PostProcessing`), which was aborting `startGame` at tick 0 and breaking `npm run build` repo-wide. Now resolves either class + degrades gracefully. Restores full runtime (smoke: drawCalls 0→78) and unblocks the build gate.
+
+**Gate**: typecheck clean · lint clean · **453 tests** (+12 pix oracles) · determinism byte-identical (zero churn — pure UI) · build green · CDP smoke 0 JS errors (`pixCanvas:true`, `pixWindows:1`, tick 554, drawCalls 78).
+
 ---
 
 ## Previous run

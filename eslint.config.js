@@ -59,4 +59,24 @@ export default [
       ],
     },
   },
+  {
+    // Presentation boundary: the pixel widget engine is UI-only. It may read
+    // sim state + submit commands via the public sim index, but must not reach
+    // into src/sim internals (keeps it swappable + the sim independent of UI).
+    files: ['src/ui/pix/**/*.ts'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          patterns: [
+            {
+              group: ['../../sim/*', '../../sim/**', '**/sim/*/**'],
+              message:
+                'src/ui/pix is presentation-only: import the sim via its public index (../../sim), not internals.',
+            },
+          ],
+        },
+      ],
+    },
+  },
 ];

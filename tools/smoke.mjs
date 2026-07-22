@@ -104,6 +104,11 @@ async function main() {
   send('Runtime.evaluate', { expression: `window.coverageDemo && window.coverageDemo()` });
   await sleep(6000); // rebuild + several render frames on SwiftShader
 
+  // U2a: open the pixel-widget-engine demo window (exercises layout + draw +
+  // canvas overlay). A throw here surfaces as a JS error → non-zero exit.
+  send('Runtime.evaluate', { expression: `window.pix && window.pix.__openDemo && window.pix.__openDemo()` });
+  await sleep(1500);
+
   // Probe the live sim + canvas.
   const probeId = ++id;
   ws.send(JSON.stringify({ id: probeId, method: 'Runtime.evaluate', params: {
@@ -112,6 +117,8 @@ async function main() {
       const sim = window.sim;
       return JSON.stringify({
         canvas: !!c, w: c?.width||0, h: c?.height||0,
+        pixCanvas: !!document.getElementById('ui-pix'),
+        pixWindows: window.pix?.mgr?.windows?.length ?? null,
         tick: sim?.state?.tick ?? null,
         towns: sim?.state?.townManager?.towns?.size ?? null,
         ships: sim?.state?.waterAir?.ships?.size ?? null,

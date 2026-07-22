@@ -1,0 +1,174 @@
+/**
+ * Pixel widget engine — window base + manager.
+ * PixWindow lays out an NWidgetPart tree at its origin, draws a caption bar +
+ * bevelled body, routes clicks by hit-test (widget.cpp GetWidgetFromPos rule),
+ * and supports title-bar drag. PixWindowManager stacks windows, raises on focus,
+ * and drives them from PixCanvas pointer events. Spec 30-widgets §7,8.
+ */
+
+import { computeSmallestSize, assignLayout } from './layout';
+import type { NWidgetPart, ResolvedWidget } from './types';
+import { drawBevel, drawText } from './draw';
+import { renderWidget } from './widget';
+import type { PixCanvas, PixPointer } from './canvas';
+
+const TITLE_H = 16;
+const TITLE_COLOUR = '#2a3644';
+const BODY_COLOUR = '#1e2733';
+
+let nextWindowSeq = 1;
+
+export interface PixWindowOpts {
+  title: string;
+  x: number;
+  y: number;
+  colour?: string;
+}
+
+export class PixWindow {
+  readonly key: string;
+  root: NWidgetPart;
+  title: string;
+  x: number;
+  y: number;
+  w = 0;
+  h = 0;
+  colour: string;
+  closed = false;
+  private leaves: ResolvedWidget[] = [];
+  private clickHandlers = new Map<number, () => void>();
+
+  constructor(root: NWidgetPart, opts: PixWindowOpts) {
+    this.root = root;
+    this.title = opts.title;
+    this.x = opts.x;
+    this.y = opts.y;
+    this.colour = opts.colour ?? BODY_COLOUR;
+    this.key = `pixwin-${nextWindowSeq++}`;
+    this.relayout();
+  }
+
+  private relayout(): void {
+    const s = computeSmallestSize(this.root);
+    this.w = s.w;
+    this.h = s.h + TITLE_H;
+    this.leaves = assignLayout(this.root, this.x, this.y + TITLE_H, s.w, s.h);
+  }
+
+  widgetRect(id: number): ResolvedWidget | undefined {
+    return this.leaves.find((l) => l.id === id);
+  }
+
+  containsPoint(px: number, py: number): boolean {
+    return px >= this.x && px < this.x + this.w && py >= this.y && py < this.y + this.h;
+  }
+
+  inTitleBar(px: number, py: number): boolean {
+    return (
+      py >= this.y && py < this.y + TITLE_H && px >= this.x && px < this.x + this.w
+    );
+  }
+
+  /** Widget id under a point, or undefined (GetWidgetFromPos + IsInsideBS). */
+  hitTest(px: number, py: number): number | undefined {
+    if (!this.containsPoint(px, py)) return undefined;
+    for (const l of this.leaves) {
+      if (
+        l.id !== undefined &&
+        px >= l.x &&
+        px < l.x + l.w &&
+        py >= l.y &&
+        py < l.y + l.h
+      ) {
+        return l.id;
+      }
+    }
+    return undefined;
+  }
+
+  onClick(id: number, cb: () => void): void {
+    this.clickHandlers.set(id, cb);
+  }
+
+  handleClick(id: number): void {
+    this.clickHandlers.get(id)?.();
+  }
+
+  moveTo(x: number, y: number): void {
+    this.x = x;
+    this.y = y;
+    this.relayout();
+  }
+
+  close(): void {
+    this.closed = true;
+  }
+
+  draw(ctx: CanvasRenderingContext2D): void {
+    drawBevel(ctx, this.x, this.y, this.w, this.h, 'raised', this.colour);
+    drawBevel(ctx, this.x, this.y, this.w, TITLE_H, 'raised', TITLE_COLOUR);
+    drawText(ctx, this.x + 2, this.y, this.w - 4, TITLE_H, this.title, 'left', '#e8eef5');
+    for (const l of this.leaves) renderWidget(ctx, l);
+  }
+}
+
+export class PixWindowManager {
+  readonly windows: PixWindow[] = [];
+  private dragging: { win: PixWindow; dx: number; dy: number } | null = null;
+
+  constructor(private pix: PixCanvas) {
+    pix.setHitTest((x, y) => this.windows.some((w) => !w.closed && w.containsPoint(x, y)));
+    pix.onPointer((e) => this.onPointer(e));
+  }
+
+  add(w: PixWindow): PixWindow {
+    this.windows.push(w);
+    return w;
+  }
+
+  private topAt(x: number, y: number): PixWindow | null {
+    for (let i = this.windows.length - 1; i >= 0; i--) {
+      const w = this.windows[i];
+      if (w && !w.closed && w.containsPoint(x, y)) return w;
+    }
+    return null;
+  }
+
+  private raise(w: PixWindow): void {
+    const i = this.windows.indexOf(w);
+    if (i >= 0 && i < this.windows.length - 1) {
+      this.windows.splice(i, 1);
+      this.windows.push(w);
+    }
+  }
+
+  private onPointer(e: PixPointer): void {
+    if (e.type === 'down') {
+      const w = this.topAt(e.x, e.y);
+      if (!w) return;
+      this.raise(w);
+      if (e.button === 0 && w.inTitleBar(e.x, e.y)) {
+        this.dragging = { win: w, dx: e.x - w.x, dy: e.y - w.y };
+        return;
+      }
+      if (e.button === 0) {
+        const id = w.hitTest(e.x, e.y);
+        if (id !== undefined) w.handleClick(id);
+      }
+    } else if (e.type === 'move') {
+      if (this.dragging) {
+        this.dragging.win.moveTo(e.x - this.dragging.dx, e.y - this.dragging.dy);
+      }
+    } else if (e.type === 'up') {
+      this.dragging = null;
+    }
+  }
+
+  /** Redraw all open windows. Call once per frame. */
+  draw(): void {
+    this.pix.clear();
+    for (const w of this.windows) {
+      if (!w.closed) w.draw(this.pix.ctx);
+    }
+  }
+}

@@ -1,0 +1,91 @@
+/**
+ * Pixel widget engine — canvas overlay + pointer routing.
+ * A single <canvas> above the three.js view (z-index 15) and below the HTML
+ * overlay windows (z-index 22). Pointer-events are toggled per-move: the canvas
+ * only captures the pointer over regions a window claims (via setHitTest), so
+ * clicks elsewhere fall through to the 3D viewport. Browser-tier (CDP smoke).
+ */
+
+export interface PixPointer {
+  type: 'down' | 'up' | 'move';
+  x: number;
+  y: number;
+  button: number;
+}
+
+export class PixCanvas {
+  readonly canvas: HTMLCanvasElement;
+  readonly ctx: CanvasRenderingContext2D;
+  private handlers: Array<(e: PixPointer) => void> = [];
+  private hitTest: (x: number, y: number) => boolean = () => false;
+
+  constructor(parent: HTMLElement) {
+    this.canvas = document.createElement('canvas');
+    this.canvas.id = 'ui-pix';
+    Object.assign(this.canvas.style, {
+      position: 'absolute',
+      left: '0',
+      top: '0',
+      zIndex: '15',
+      pointerEvents: 'none',
+    } as CSSStyleDeclaration);
+    parent.appendChild(this.canvas);
+    this.ctx = this.canvas.getContext('2d')!;
+    this.resize();
+    window.addEventListener('resize', () => this.resize());
+
+    // Capture the pointer only over claimed (window) regions.
+    window.addEventListener(
+      'mousemove',
+      (e) => {
+        this.canvas.style.pointerEvents = this.hitTest(e.clientX, e.clientY)
+          ? 'auto'
+          : 'none';
+      },
+      true,
+    );
+
+    const forward = (type: PixPointer['type']) => (e: MouseEvent) => {
+      for (const h of this.handlers) {
+        h({ type, x: e.clientX, y: e.clientY, button: e.button });
+      }
+      if (type !== 'move') {
+        e.preventDefault();
+        e.stopPropagation();
+      }
+    };
+    this.canvas.addEventListener('mousedown', forward('down'));
+    this.canvas.addEventListener('mouseup', forward('up'));
+    this.canvas.addEventListener('mousemove', forward('move'));
+    this.canvas.addEventListener('contextmenu', (e) => e.preventDefault());
+  }
+
+  /** Predicate deciding whether a screen point belongs to the pixel UI. */
+  setHitTest(fn: (x: number, y: number) => boolean): void {
+    this.hitTest = fn;
+  }
+
+  onPointer(cb: (e: PixPointer) => void): void {
+    this.handlers.push(cb);
+  }
+
+  clear(): void {
+    this.ctx.clearRect(0, 0, this.width, this.height);
+  }
+
+  resize(): void {
+    const dpr = window.devicePixelRatio || 1;
+    this.canvas.width = Math.floor(window.innerWidth * dpr);
+    this.canvas.height = Math.floor(window.innerHeight * dpr);
+    this.canvas.style.width = `${window.innerWidth}px`;
+    this.canvas.style.height = `${window.innerHeight}px`;
+    this.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  }
+
+  get width(): number {
+    return window.innerWidth;
+  }
+  get height(): number {
+    return window.innerHeight;
+  }
+}

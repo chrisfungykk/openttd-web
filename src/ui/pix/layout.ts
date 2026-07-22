@@ -61,72 +61,61 @@ export function assignLayout(
   h: number,
 ): ResolvedWidget[] {
   if (part.type === 'hcontainer' || part.type === 'vcontainer') {
-    const kids = part.children ?? [];
     const horizontal = part.type === 'hcontainer';
     const sep = part.space ?? 0;
-    const gaps = Math.max(0, kids.length - 1);
-    const smalls = kids.map(computeSmallestSize);
+    // Zip each child with its smallest size + main-axis fill flag.
+    const items = (part.children ?? []).map((k) => ({
+      k,
+      s: computeSmallestSize(k),
+      fillMain: (k.fill?.[horizontal ? 'x' : 'y'] ?? 0) === 1,
+    }));
+    const gaps = Math.max(0, items.length - 1);
 
     // Surplus along the main axis after smallest sizes, padding and gaps.
     let used = gaps * sep;
-    for (let i = 0; i < kids.length; i++) {
-      used += horizontal
-        ? smalls[i].w + padH(kids[i].pad)
-        : smalls[i].h + padV(kids[i].pad);
+    for (const it of items) {
+      used += horizontal ? it.s.w + padH(it.k.pad) : it.s.h + padV(it.k.pad);
     }
-    let additional = Math.max(0, (horizontal ? w : h) - used);
+    const additional = Math.max(0, (horizontal ? w : h) - used);
 
-    // Fill children along the main axis.
-    const fillIdx: number[] = [];
-    for (let i = 0; i < kids.length; i++) {
-      const f = kids[i].fill?.[horizontal ? 'x' : 'y'] ?? 0;
-      if (f === 1) fillIdx.push(i);
-    }
-
-    // Main-axis size per child (smallest + distributed surplus).
-    const mainSize = smalls.map((s) => (horizontal ? s.w : s.h));
-    if (fillIdx.length > 0 && additional > 0) {
-      const inc = Math.floor(additional / fillIdx.length);
-      const rem = additional - inc * fillIdx.length;
-      for (let j = 0; j < fillIdx.length; j++) {
-        mainSize[fillIdx[j]] += inc + (j === fillIdx.length - 1 ? rem : 0);
+    // Distribute surplus evenly among fill children (remainder to trailing one).
+    const fillItems = items.filter((it) => it.fillMain);
+    const mainSize = items.map((it) => (horizontal ? it.s.w : it.s.h));
+    if (fillItems.length > 0 && additional > 0) {
+      const inc = Math.floor(additional / fillItems.length);
+      const rem = additional - inc * fillItems.length;
+      let seen = 0;
+      for (let i = 0; i < items.length; i++) {
+        if (!items[i]!.fillMain) continue;
+        seen++;
+        mainSize[i] = mainSize[i]! + inc + (seen === fillItems.length ? rem : 0);
       }
     }
 
-    // Cross-axis size per child.
     const crossFull = horizontal ? h : w;
-    const crossSize = kids.map((k, i) => {
-      const f = k.fill?.[horizontal ? 'y' : 'x'] ?? 0;
-      const pad = horizontal ? padV(k.pad) : padH(k.pad);
-      const smallest = horizontal ? smalls[i].h : smalls[i].w;
-      return f === 1 ? crossFull - pad : smallest;
-    });
-
     const out: ResolvedWidget[] = [];
     let cursor = horizontal ? x : y;
-    for (let i = 0; i < kids.length; i++) {
-      const k = kids[i];
-      const cw = horizontal ? mainSize[i] : crossSize[i];
-      const ch = horizontal ? crossSize[i] : mainSize[i];
+    for (let i = 0; i < items.length; i++) {
+      const { k, s } = items[i]!;
+      const fillCross = (k.fill?.[horizontal ? 'y' : 'x'] ?? 0) === 1;
+      const crossPad = horizontal ? padV(k.pad) : padH(k.pad);
+      const crossSmall = horizontal ? s.h : s.w;
+      const cross = fillCross ? crossFull - crossPad : crossSmall;
+      const main = mainSize[i]!;
+      const cw = horizontal ? main : cross;
+      const ch = horizontal ? cross : main;
       const cx = (horizontal ? cursor : x) + padLeft(k.pad);
       const cy = (horizontal ? y : cursor) + padTop(k.pad);
       out.push(...assignLayout(k, cx, cy, cw, ch));
-      cursor += (horizontal ? padH(k.pad) : padV(k.pad)) + mainSize[i] + sep;
+      cursor += (horizontal ? padH(k.pad) : padV(k.pad)) + main + sep;
     }
     return out;
   }
 
-  // Leaf.
-  return [
-    {
-      id: part.id,
-      type: part.type,
-      x,
-      y,
-      w,
-      h,
-      text: part.text,
-      colour: part.colour,
-    },
-  ];
+  // Leaf — attach only defined optional keys (exactOptionalPropertyTypes).
+  const leaf: ResolvedWidget = { type: part.type, x, y, w, h };
+  if (part.id !== undefined) leaf.id = part.id;
+  if (part.text !== undefined) leaf.text = part.text;
+  if (part.colour !== undefined) leaf.colour = part.colour;
+  return [leaf];
 }

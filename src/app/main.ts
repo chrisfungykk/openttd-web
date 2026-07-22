@@ -37,6 +37,9 @@ import { SHIP_ENGINES, AIRCRAFT_ENGINES } from '../sim/data/water_air_engines';
 import { installTheme } from '../ui/theme';
 import { showLanding, type StartConfig } from '../ui/landing';
 import { PerfHud } from '../ui/perf_hud';
+import { PixCanvas } from '../ui/pix/canvas';
+import { PixWindowManager } from '../ui/pix/window';
+import { openDemoWindow } from '../ui/pix/demo';
 
 registerServiceWorker();
 installTheme();
@@ -202,6 +205,16 @@ async function startGame(sim: Simulation, veil: HTMLElement): Promise<void> {
     onIsoReset: () => cam.toggleIso(),
     onTogglePerf: () => perfHud.toggle(),
   });
+
+  // ---- pixel widget engine (U2a): canvas overlay above three.js, below HTML
+  // windows. Presentation-only. Redrawn each frame from the sim state. ----
+  const pix = new PixCanvas(container!);
+  const pixMgr = new PixWindowManager(pix);
+  (window as unknown as Record<string, unknown>)['pix'] = {
+    canvas: pix,
+    mgr: pixMgr,
+    __openDemo: () => openDemoWindow(pixMgr),
+  };
 
   // ---- input: hotkeys ----
   window.addEventListener('keydown', (e) => {
@@ -515,6 +528,7 @@ async function startGame(sim: Simulation, veil: HTMLElement): Promise<void> {
     if (postfx.enabled) postfx.render();
     else renderer.render(scene, cam.camera);
     const renderMs = performance.now() - r0;
+    pixMgr.draw();
     toolbar.updateStatus(fps);
 
     if (perfHud.visible) {

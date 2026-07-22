@@ -16,32 +16,60 @@ import * as THREE from 'three/webgpu';
 import { pass } from 'three/tsl';
 import { bloom } from 'three/addons/tsl/display/BloomNode.js';
 
+/** Minimal shape of r185 `RenderPipeline` (typed against @types/three 0.178,
+ *  which still exports the old `PostProcessing` name — runtime three is r185). */
+interface RenderPipelineLike {
+  outputNode: unknown;
+  render(): void;
+}
+
 export class PostFx {
   enabled = false;
-  private pp: THREE.RenderPipeline;
+  private pp: RenderPipelineLike | null = null;
   readonly bloomPass: ReturnType<typeof bloom>;
 
   constructor(renderer: THREE.WebGPURenderer, scene: THREE.Scene, camera: THREE.Camera) {
-    // r185: `PostProcessing` was renamed `RenderPipeline` (same node API).
-    this.pp = new THREE.RenderPipeline(renderer);
     const scenePass = pass(scene, camera);
     const scenePassColor = scenePass.getTextureNode('output');
     // strength, radius, threshold — a soft glow biased to bright/emissive pixels.
     this.bloomPass = bloom(scenePassColor, 0.55, 0.25, 0.15);
-    this.pp.outputNode = scenePassColor.add(this.bloomPass);
+    // The node post class is `PostProcessing` (three ≤0.178); r185 renamed it
+    // `RenderPipeline`. Support both, and degrade gracefully if neither exists so
+    // a missing/renamed class never aborts startGame (base render path is fine).
+    const T = THREE as unknown as {
+      RenderPipeline?: new (r: THREE.WebGPURenderer) => RenderPipelineLike;
+      PostProcessing?: new (r: THREE.WebGPURenderer) => RenderPipelineLike;
+    };
+    const Ctor = T.RenderPipeline ?? T.PostProcessing;
+    if (!Ctor) {
+      console.warn('PostFx unavailable — three build exposes no PostProcessing/RenderPipeline');
+      return;
+    }
+    try {
+      this.pp = new Ctor(renderer);
+      this.pp.outputNode = scenePassColor.add(this.bloomPass);
+    } catch (e) {
+      console.warn('PostFx unavailable — post chain failed to build', e);
+      this.pp = null;
+    }
+  }
+
+  /** Whether the post chain compiled on this backend. */
+  get available(): boolean {
+    return this.pp !== null;
   }
 
   /** Render the post chain (only call when `enabled`). */
   render(): void {
-    this.pp.render();
+    this.pp?.render();
   }
 
   setEnabled(v: boolean): void {
-    this.enabled = v;
+    this.enabled = v && this.pp !== null;
   }
 
   toggle(): boolean {
-    this.enabled = !this.enabled;
+    this.enabled = !this.enabled && this.pp !== null;
     return this.enabled;
   }
 }
