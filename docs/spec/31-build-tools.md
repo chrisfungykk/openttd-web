@@ -53,3 +53,14 @@ Main toolbar (`pix/toolbar_main.ts`) opens the build sub-toolbars and the existi
 ## 6. Tests
 
 `test/app/tools/place.test.ts` (pure): point=1 tile; lineX (2,5)→(6,5)=5 tiles in order; lineY vertical; lineAuto picks the longer axis (and tie→lineY); rect 2×3=6 tiles row-major; reversed drags normalise. Values from §1.
+
+## 7. Drag commands (B1)
+
+Faithful single-command drag builds over the existing single-tile builders. Ports the line-walk + "skip-and-succeed-if-any" semantics of `CmdBuildRailroadTrack` (`rail_cmd.cpp:873`), `CmdBuildLongRoad` (`road_cmd.cpp:966`), `CmdRemoveLongRoad` (`road_cmd.cpp:1063`) and `CmdBuildSignalTrack` (`rail_cmd.cpp:1255`). **Straight (X/Y-axis) lines only** — diagonal autorail lines (trackdir toggling every 2 steps, `_trackdelta`, `rail_cmd.cpp:804`) are a later refinement.
+
+- **Line walk** (`straightLineTiles`): pick the dominant axis (`|dy| < |dx|` → horizontal), walk it inclusive, hold the other coordinate at the start. Matches the FSM's `lineAuto` tile set (§1) so the ghost equals what gets built.
+- **Per-tile piece by axis**: rail track = `Track.X` (horizontal) / `Track.Y` (vertical); road bits = `RoadBits.X`=10 / `RoadBits.Y`=5. A single tile (start==end) uses the toolbar-selected piece.
+- **Single cost + skip**: accumulate cost over buildable tiles; already-built/invalid tiles are skipped; the command succeeds (charges the total) iff at least one tile was placed (`had_success`).
+- **Signals**: `build_signal_line` places a signal every `spacing` tiles along the derived track (density stride; upstream `signal_density` scales by `TILE_AXIAL/CORNER_DISTANCE`).
+- **Commands**: `build_rail_line` / `remove_rail_line` / `build_long_road` (`tram:1` for tram) / `remove_long_road` / `build_signal_line` — one replay-log entry per drag, one cost. New command types, inert unless dragged → determinism snapshot unchanged.
+- **FSM wiring**: rail / rail_remove / road / road_remove / tram / signal tools use `method: 'lineAuto'` + a `rectCommand` emitting the line command; `rectEstimate` walks the line dry-running each tile (`execute=false`) for the ghost colour + cost.

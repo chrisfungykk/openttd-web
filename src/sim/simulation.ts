@@ -20,6 +20,7 @@ import { registerWaterAirCommands } from './commands/waterair';
 import { registerCheatCommands } from './commands/cheats';
 import { registerTownCommands } from './commands/town';
 import { registerWaterCommands } from './commands/water';
+import { registerDragCommands } from './commands/drag';
 import { applyGrfToState } from './newgrf_apply';
 import { TgpGenerator, DEFAULT_TGP, TgpSettings } from './tgp';
 
@@ -48,6 +49,7 @@ export class Simulation {
       registerCheatCommands();
       registerTownCommands();
       registerWaterCommands();
+      registerDragCommands();
       commandsRegistered = true;
     }
     this.state = new GameState(seed, opts);

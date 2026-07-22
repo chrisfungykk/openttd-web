@@ -62,6 +62,21 @@ The remaining four construction toolbars on the pixel engine. The build bar is n
 
 ---
 
+## Track B — sim build depth
+
+### B1 — Faithful drag-build commands (2026-07-22, tag v0.31.4-b1)
+
+Single-command drag builds over the existing single-tile builders (rail_cmd.cpp/road_cmd.cpp line-walk + skip-and-succeed-if-any). Spec `docs/spec/31-build-tools.md §7`, PROVENANCE.
+
+- `src/sim/commands/drag.ts` — `build_rail_line` / `remove_rail_line` / `build_long_road` (`tram:1`) / `remove_long_road` / `build_signal_line`, plus exported pure `straightLineTiles`. Straight X/Y lines, per-tile piece by axis, single accumulated cost, skip already-built, succeed if any placed. New command types, inert unless dragged.
+- `app/tools/actions.ts` — rail/rail_remove/road/road_remove/tram/signal converted to `lineAuto` drag actions (`rectCommand` emits the line command; `rectEstimate` walks the line dry-running for the ghost). `lineEstimate` helper.
+- `main.ts` — `window.__dragTest` QA hook.
+- 5 sim oracle tests (`test/sim/drag.test.ts`): line build (single cost = N×), skip-already-built stays free, remove line, road line; `straightLineTiles` axis pick.
+
+**Gate**: typecheck clean · lint clean · **481 tests** (+5 drag oracles) · determinism byte-identical (new commands inert, zero snapshot churn) · build green · CDP smoke 0 JS errors — **`b1RailCount:4`** (a 4-tile rail drag built all 4 tiles in one command), single-tile rail/road still build.
+
+---
+
 ## Previous run
 
 Current phase: **Graphics re-port run COMPLETE (plan `i-have-a-graphical-encapsulated-meteor.md`, all 5

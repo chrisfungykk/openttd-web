@@ -6,18 +6,20 @@
 import { describe, it, expect } from 'vitest';
 import { TOOL_ACTIONS } from '../../../src/app/tools/actions';
 
+const toTile = (x: number, y: number): number => y * 100 + x;
+
 describe('TOOL_ACTIONS command payloads', () => {
-  it('rail piece → build_rail with track + railtype', () => {
-    expect(TOOL_ACTIONS.rail!.command!(42, { track: 3 })).toEqual({
-      type: 'build_rail',
-      payload: { tile: 42, railtype: 0, track: 3 },
+  it('rail drag → build_rail_line (start/end via toTile)', () => {
+    expect(TOOL_ACTIONS.rail!.rectCommand!(3, 5, 7, 5, { track: 2 }, toTile)).toEqual({
+      type: 'build_rail_line',
+      payload: { start: 503, end: 507, track: 2 },
     });
   });
 
-  it('rail_remove → remove_rail', () => {
-    expect(TOOL_ACTIONS.rail_remove!.command!(9, { track: 1 })).toEqual({
-      type: 'remove_rail',
-      payload: { tile: 9, track: 1 },
+  it('rail_remove drag → remove_rail_line', () => {
+    expect(TOOL_ACTIONS.rail_remove!.rectCommand!(3, 5, 7, 5, {}, toTile)).toEqual({
+      type: 'remove_rail_line',
+      payload: { start: 503, end: 507 },
     });
   });
 
@@ -28,10 +30,12 @@ describe('TOOL_ACTIONS command payloads', () => {
     });
   });
 
-  it('signal → build_signal with sigtype + oneway + track', () => {
-    expect(TOOL_ACTIONS.signal!.command!(11, { sigtype: 1, oneway: 1, track: 2 })).toEqual({
-      type: 'build_signal',
-      payload: { tile: 11, track: 2, sigtype: 1, oneway: 1 },
+  it('signal drag → build_signal_line with sigtype + oneway + spacing', () => {
+    expect(
+      TOOL_ACTIONS.signal!.rectCommand!(3, 5, 7, 5, { sigtype: 1, oneway: 1, spacing: 2 }, toTile),
+    ).toEqual({
+      type: 'build_signal_line',
+      payload: { start: 503, end: 507, sigtype: 1, oneway: 1, spacing: 2 },
     });
   });
 
@@ -66,17 +70,17 @@ describe('TOOL_ACTIONS command payloads', () => {
     });
   });
 
-  it('road → build_road with default full bits', () => {
-    expect(TOOL_ACTIONS.road!.command!(12, {})).toEqual({
-      type: 'build_road',
-      payload: { tile: 12, bits: 15 },
+  it('road drag → build_long_road', () => {
+    expect(TOOL_ACTIONS.road!.rectCommand!(2, 4, 6, 4, {}, toTile)).toEqual({
+      type: 'build_long_road',
+      payload: { start: 402, end: 406 },
     });
   });
 
-  it('tram → build_tram', () => {
-    expect(TOOL_ACTIONS.tram!.command!(4, { bits: 5 })).toEqual({
-      type: 'build_tram',
-      payload: { tile: 4, bits: 5 },
+  it('tram drag → build_long_road with tram flag', () => {
+    expect(TOOL_ACTIONS.tram!.rectCommand!(2, 4, 6, 4, {}, toTile)).toEqual({
+      type: 'build_long_road',
+      payload: { start: 402, end: 406, tram: 1 },
     });
   });
 

@@ -308,6 +308,22 @@ async function startGame(sim: Simulation, veil: HTMLElement): Promise<void> {
     return map.tileXY(x, y);
   };
 
+  // QA hook: drive a DRAG (start→end) through the tool FSM (B1 line commands).
+  (window as unknown as Record<string, unknown>)['__dragTest'] = (
+    kind: string,
+    x0: number,
+    y0: number,
+    x1: number,
+    y1: number,
+    opts?: Record<string, number>,
+  ): void => {
+    toolController.clearTool();
+    toolController.setTool(kind, opts ?? {});
+    toolController.onPointerDown({ x: x0, y: y0 });
+    toolController.onPointerMove({ x: x1, y: y1 });
+    toolController.onPointerUp({ x: x1, y: y1 });
+  };
+
   renderer.domElement.addEventListener('mousedown', (e) => {
     if (e.button === 0 && !e.ctrlKey && picked && toolController.activeKind) {
       toolController.onPointerDown(picked);

@@ -158,6 +158,25 @@ async function main() {
   })()` });
   await sleep(1800);
 
+  // B1: drag-build a 4-tile rail line in one command over a flat clear run.
+  send('Runtime.evaluate', { expression: `(() => {
+    const s = window.sim.state, m = s.map;
+    let found = null;
+    for (let yy = 8; yy < m.sizeY - 6 && !found; yy += 2) {
+      for (let xx = 8; xx < m.sizeX - 8 && !found; xx += 2) {
+        let ok = true;
+        for (let k = 0; k < 4; k++) {
+          const t = m.tileXY(xx + k, yy);
+          if (m.getTileType(t) !== 0 || m.tileSlope(t).slope !== 0) { ok = false; break; }
+        }
+        if (ok) found = { x: xx, y: yy };
+      }
+    }
+    window.__b1 = found ? { x0: found.x, y: found.y } : null;
+    if (found && window.__dragTest) window.__dragTest('rail', found.x, found.y, found.x + 3, found.y, {});
+  })()` });
+  await sleep(1800);
+
   // Probe the live sim + canvas.
   const probeId = ++id;
   ws.send(JSON.stringify({ id: probeId, method: 'Runtime.evaluate', params: {
@@ -173,6 +192,7 @@ async function main() {
         railTypeBefore: window.__u2c?.typeBefore ?? null,
         railTypeAfter: window.__u2c ? sim?.state?.map?.getTileType(window.__u2c.tile) : null,
         roadTypeAfter: window.__u2d ? sim?.state?.map?.getTileType(window.__u2d.tile) : null,
+        b1RailCount: window.__b1 ? [0,1,2,3].filter(k => sim?.state?.map?.getTileType(sim.state.map.tileXY(window.__b1.x0 + k, window.__b1.y)) === 1).length : null,
         tick: sim?.state?.tick ?? null,
         towns: sim?.state?.townManager?.towns?.size ?? null,
         ships: sim?.state?.waterAir?.ships?.size ?? null,

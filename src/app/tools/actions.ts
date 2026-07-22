@@ -7,6 +7,7 @@
 
 import type { Simulation } from '../../sim';
 import { Slope } from '../../sim/map';
+import { straightLineTiles } from '../../sim/commands/drag';
 import type { PlaceMethod } from './place';
 
 type SimState = Simulation['state'];
@@ -52,6 +53,36 @@ export interface ToolAction {
 
 const ALL_SLOPE = Slope.N | Slope.W | Slope.E | Slope.S;
 
+/**
+ * Estimate a straight drag line by dry-running a per-tile builder along it.
+ * `ok` = at least one tile is buildable (matches the command's succeed-if-any),
+ * cost = sum of buildable tiles. Used for the ghost colour + cost readout.
+ */
+function lineEstimate(
+  s: SimState,
+  x0: number,
+  y0: number,
+  x1: number,
+  y1: number,
+  perTile: (s: SimState, tile: number, horizontal: boolean, single: boolean) => Estimate,
+): Estimate {
+  const { tiles, horizontal } = straightLineTiles(s.map, s.map.tileXY(x0, y0), s.map.tileXY(x1, y1));
+  const single = tiles.length <= 1;
+  let cost = 0;
+  let ok = false;
+  let error: string | undefined;
+  for (const t of tiles) {
+    const e = perTile(s, t, horizontal, single);
+    if (e.ok) {
+      cost += e.cost;
+      ok = true;
+    } else {
+      error = error ?? e.error;
+    }
+  }
+  return ok ? { ok, cost } : { ok: false, cost, error };
+}
+
 export const TOOL_ACTIONS: Record<string, ToolAction> = {
   // Raise / lower a single tile corner-set (opts.up: 1 raise, 0 lower).
   terraform: {
@@ -80,19 +111,28 @@ export const TOOL_ACTIONS: Record<string, ToolAction> = {
     command: (tile) => ({ type: 'clear_land', payload: { tile } }),
   },
 
-  // --- Rail (U2c): drives existing single-tile rail commands. ---
+  // --- Rail. B1: single-command drag lines (single click = 1 tile). ---
   rail: {
-    method: 'point',
-    estimate: (s, tile, o) => s.rail.buildSingleRail(tile, 0, (o.track ?? 0) as never, false),
-    command: (tile, o) => ({
-      type: 'build_rail',
-      payload: { tile, railtype: 0, track: o.track ?? 0 },
+    method: 'lineAuto',
+    rectEstimate: (s, x0, y0, x1, y1, o) =>
+      lineEstimate(s, x0, y0, x1, y1, (st, t, horiz, single) =>
+        st.rail.buildSingleRail(t, 0, (single ? (o.track ?? 0) : horiz ? 0 : 1) as never, false),
+      ),
+    rectCommand: (x0, y0, x1, y1, o, toTile) => ({
+      type: 'build_rail_line',
+      payload: { start: toTile(x0, y0), end: toTile(x1, y1), track: o.track ?? 0 },
     }),
   },
   rail_remove: {
-    method: 'point',
-    estimate: (s, tile, o) => s.rail.removeSingleRail(tile, (o.track ?? 0) as never, false),
-    command: (tile, o) => ({ type: 'remove_rail', payload: { tile, track: o.track ?? 0 } }),
+    method: 'lineAuto',
+    rectEstimate: (s, x0, y0, x1, y1) =>
+      lineEstimate(s, x0, y0, x1, y1, (st, t, horiz) =>
+        st.rail.removeSingleRail(t, (horiz ? 0 : 1) as never, false),
+      ),
+    rectCommand: (x0, y0, x1, y1, _o, toTile) => ({
+      type: 'remove_rail_line',
+      payload: { start: toTile(x0, y0), end: toTile(x1, y1) },
+    }),
   },
   rail_depot: {
     method: 'point',
@@ -102,13 +142,22 @@ export const TOOL_ACTIONS: Record<string, ToolAction> = {
       payload: { tile, railtype: 0, dir: o.dir ?? 0 },
     }),
   },
+  // B1: drag signals along a track with auto-fill spacing.
   signal: {
-    method: 'point',
-    estimate: (s, tile, o) =>
-      s.signals.build(tile, o.track ?? 0, (o.sigtype ?? 0) as never, o.oneway === 1, false),
-    command: (tile, o) => ({
-      type: 'build_signal',
-      payload: { tile, track: o.track ?? 0, sigtype: o.sigtype ?? 0, oneway: o.oneway ?? 0 },
+    method: 'lineAuto',
+    rectEstimate: (s, x0, y0, x1, y1, o) =>
+      lineEstimate(s, x0, y0, x1, y1, (st, t, horiz) =>
+        st.signals.build(t, horiz ? 0 : 1, (o.sigtype ?? 0) as never, o.oneway === 1, false),
+      ),
+    rectCommand: (x0, y0, x1, y1, o, toTile) => ({
+      type: 'build_signal_line',
+      payload: {
+        start: toTile(x0, y0),
+        end: toTile(x1, y1),
+        sigtype: o.sigtype ?? 0,
+        oneway: o.oneway ?? 0,
+        spacing: o.spacing ?? 1,
+      },
     }),
   },
   signal_remove: {
@@ -170,21 +219,39 @@ export const TOOL_ACTIONS: Record<string, ToolAction> = {
     }),
   },
 
-  // --- Road / tram (U2d). bits default 15 = fully-connected tile. ---
+  // --- Road / tram. B1: drag lays a straight connected line (axis bits). ---
   road: {
-    method: 'point',
-    estimate: (s, tile, o) => s.roadBuilder.build(tile, (o.bits ?? 15) as never, false),
-    command: (tile, o) => ({ type: 'build_road', payload: { tile, bits: o.bits ?? 15 } }),
+    method: 'lineAuto',
+    rectEstimate: (s, x0, y0, x1, y1) =>
+      lineEstimate(s, x0, y0, x1, y1, (st, t, horiz) =>
+        st.roadBuilder.build(t, (horiz ? 10 : 5) as never, false),
+      ),
+    rectCommand: (x0, y0, x1, y1, _o, toTile) => ({
+      type: 'build_long_road',
+      payload: { start: toTile(x0, y0), end: toTile(x1, y1) },
+    }),
   },
   road_remove: {
-    method: 'point',
-    estimate: (s, tile, o) => s.roadBuilder.remove(tile, (o.bits ?? 15) as never, false),
-    command: (tile, o) => ({ type: 'remove_road', payload: { tile, bits: o.bits ?? 15 } }),
+    method: 'lineAuto',
+    rectEstimate: (s, x0, y0, x1, y1) =>
+      lineEstimate(s, x0, y0, x1, y1, (st, t, horiz) =>
+        st.roadBuilder.remove(t, (horiz ? 10 : 5) as never, false),
+      ),
+    rectCommand: (x0, y0, x1, y1, _o, toTile) => ({
+      type: 'remove_long_road',
+      payload: { start: toTile(x0, y0), end: toTile(x1, y1) },
+    }),
   },
   tram: {
-    method: 'point',
-    estimate: (s, tile, o) => s.roadBuilder.buildTram(tile, (o.bits ?? 15) as never, false),
-    command: (tile, o) => ({ type: 'build_tram', payload: { tile, bits: o.bits ?? 15 } }),
+    method: 'lineAuto',
+    rectEstimate: (s, x0, y0, x1, y1) =>
+      lineEstimate(s, x0, y0, x1, y1, (st, t, horiz) =>
+        st.roadBuilder.buildTram(t, (horiz ? 10 : 5) as never, false),
+      ),
+    rectCommand: (x0, y0, x1, y1, _o, toTile) => ({
+      type: 'build_long_road',
+      payload: { start: toTile(x0, y0), end: toTile(x1, y1), tram: 1 },
+    }),
   },
   road_depot: {
     method: 'point',
