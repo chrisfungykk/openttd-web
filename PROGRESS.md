@@ -6,6 +6,19 @@ Plan `~/.claude/plans/most-of-the-functions-mossy-quokka.md`: Track E (Persisten
 
 ## Track V — Vehicle-parity sim (started 2026-07-23)
 
+### V3 — Airport taxi-node FSM: country FTA engine + spec (2026-07-23, tag v0.34.5-v3)
+
+Lands the faithful airport finite-state-machine model (the plan's Large phase) as **spec + a tested FTA contention engine** for the country airfield — the real runway/terminal contention that replaces the B7 capacity approximation.
+
+- Spec `docs/spec/32-airports.md §V3` — the movement-state + block enums (airport.h:61-130), the country airfield's full FTA graph (airport_movement.h:424-451), and the block-reservation contention model, all `file:line`-cited; the slice order for the remaining 6 layouts.
+- `src/sim/data/airport_fta.ts` (new, pure/integer/no-RNG) — `COUNTRY_FTA` (22-node graph transcribed verbatim), `AirportBlocks` (reserved-block bitset), `ftaRow` (single-row-unconditional vs multi-row heading/TO_ALL match, aircraft_cmd.cpp:1846-1865), and `ftaAdvance` (reserve-or-wait: a plane advances only if the move's block is free, reserving it and releasing the one it held). The shared `AirportBusy` block is the country airport's contention.
+- 4 oracles (`test/sim/airport_fta_v3.test.ts`): heading-specific rows beat the TO_ALL fallback; hangar→terminal reserves Term1; full hangar→takeoff→air path (0→1→6→7→8→9→0, all blocks released airborne); **AirportBusy serialises two planes** — a landing plane holds at the runway threshold (pos 11) while another is taking off, then proceeds once the block frees.
+- **Determinism-safe by construction**: a standalone module, not yet referenced by the aircraft tick or hash → the corpus is byte-identical.
+
+**Gate**: typecheck clean · lint clean · **570 tests** (+4) · determinism byte-identical (3/3; unreferenced module) · build green.
+
+**Track V COMPLETE** (V1 · V1b · V2 · V4 · V5 · V3-engine). Remaining V3 follow-on (documented): wire the FTA engine into the aircraft tick (replace the parked→cruise FSM with node-by-node taxiing + per-terminal blocks), port the other 6 airport FTAs, and wire the movement-data node positions to the renderer — a dedicated session per the spec's slice order.
+
 ### V5 — Small-parity sweep: town-road-removal rating (2026-07-23, tag v0.34.4-v5)
 
 Closes the T3 town-road-removal deferral: removing a **town-owned** road (owner 0) now costs the nearest town local-authority rating. Opt-in behind vanilla towns → flag-off byte-identical.
