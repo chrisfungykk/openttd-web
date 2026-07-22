@@ -4,6 +4,8 @@ Construction is the weakest subsystem (single-tile commands, keyboard-only, no t
 
 Run mode: multi-phase single run, non-stop; full gate at MAJOR release boundaries; scope = push U → B → W → T as far as gates allow.
 
+**Status (2026-07-22): essentially COMPLETE — 514 tests, all pushed CI-green, determinism byte-identical throughout.** Track U (v0.31.0…3-u2), Track B B1–B7 (v0.31.4-b1 … v0.32.0-b7), Track W W1–W4+W6 (v0.32.1-w), Track T T5–T6 (v0.32.2-t) all shipped. **Two deferrals remain:** W5 (minimap view-modes + click-to-scroll + extra viewports — render-layer work) and T7 (towns building bridges during growth — needs `TunnelBridgeBuilder` wired into `TownManager`). Both are small, self-contained follow-ups.
+
 | Track | Phase | Content | Size |
 |---|---|---|---|
 | **U** | U2a | Pixel widget engine (NWidget layout/draw/scroll/click, window base). Spec `30-widgets.md`. Demo window proves parity. | L |
