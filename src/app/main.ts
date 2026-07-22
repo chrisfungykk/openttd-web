@@ -40,6 +40,10 @@ import { PerfHud } from '../ui/perf_hud';
 import { PixCanvas } from '../ui/pix/canvas';
 import { PixWindowManager } from '../ui/pix/window';
 import { openDemoWindow } from '../ui/pix/demo';
+import { openErrorWindow } from '../ui/pix/dialog';
+import { openBuildToolbar } from '../ui/pix/toolbar_build';
+import { BuildGhost } from './tools/ghost';
+import { ToolController } from './tools/tool';
 
 registerServiceWorker();
 installTheme();
@@ -174,12 +178,17 @@ async function startGame(sim: Simulation, veil: HTMLElement): Promise<void> {
 
   const picker = new TilePicker(map);
   scene.add(picker.highlight);
+  const ghost = new BuildGhost(map);
+  scene.add(ghost.mesh);
   let picked: { x: number; y: number } | null = null;
   // R1.5: record the cursor and raycast at most once per frame in loop(), not on
   // every mousemove event (the CPU raycast was the mousemove hot path).
   let pendingPick: { x: number; y: number } | null = null;
+  const lastMouse = { x: 0, y: 0 };
   renderer.domElement.addEventListener('mousemove', (e) => {
     pendingPick = { x: e.clientX, y: e.clientY };
+    lastMouse.x = e.clientX;
+    lastMouse.y = e.clientY;
   });
 
   const pendingRebuilds: Array<{ x: number; y: number }> = [];
@@ -215,6 +224,82 @@ async function startGame(sim: Simulation, veil: HTMLElement): Promise<void> {
     mgr: pixMgr,
     __openDemo: () => openDemoWindow(pixMgr),
   };
+
+  // ---- build tool-state machine (U2b): point/line/rect placement with a
+  // green/red ghost, dry-run cost estimate, and error window on failure. ----
+  const costLabel = document.createElement('div');
+  costLabel.id = 'tool-cost';
+  Object.assign(costLabel.style, {
+    position: 'absolute',
+    pointerEvents: 'none',
+    zIndex: '23',
+    font: "12px 'IBM Plex Mono', ui-monospace, monospace",
+    color: '#e8eef5',
+    background: 'rgba(11,15,20,.82)',
+    border: '1px solid #2a3644',
+    padding: '2px 6px',
+    borderRadius: '4px',
+    display: 'none',
+  } as CSSStyleDeclaration);
+  container!.appendChild(costLabel);
+
+  const toolController = new ToolController({
+    sim,
+    map,
+    ghost,
+    onCost: (text) => {
+      if (text === null) {
+        costLabel.style.display = 'none';
+        return;
+      }
+      costLabel.textContent = text;
+      costLabel.style.left = `${lastMouse.x + 14}px`;
+      costLabel.style.top = `${lastMouse.y + 14}px`;
+      costLabel.style.display = 'block';
+    },
+    onError: (msg) => void openErrorWindow(pixMgr, msg),
+    afterCommit: (tiles) => {
+      for (const t of tiles) pendingRebuilds.push({ x: t.x, y: t.y });
+    },
+    onToolChanged: (kind) => {
+      cam.panEnabled = kind === null; // a tool owns left-drag while active
+    },
+  });
+  (window as unknown as Record<string, unknown>)['tools'] = toolController;
+
+  // Build toolbar on the pixel engine (rail/road/water/air openers wired in U2c/U2d).
+  openBuildToolbar(pixMgr, {
+    setTool: (k, o) => toolController.setTool(k, o ?? {}),
+  });
+
+  // QA hook: drive a tool programmatically over a tile (bypasses raycast).
+  (window as unknown as Record<string, unknown>)['__toolTest'] = (
+    kind: string,
+    x: number,
+    y: number,
+    opts?: Record<string, number>,
+  ): number => {
+    toolController.clearTool();
+    toolController.setTool(kind, opts ?? {});
+    toolController.onPointerDown({ x, y });
+    toolController.onPointerUp({ x, y });
+    return map.tileXY(x, y);
+  };
+
+  renderer.domElement.addEventListener('mousedown', (e) => {
+    if (e.button === 0 && !e.ctrlKey && picked && toolController.activeKind) {
+      toolController.onPointerDown(picked);
+    }
+  });
+  window.addEventListener('mouseup', (e) => {
+    if (e.button === 0 && picked && toolController.activeKind) {
+      toolController.onPointerUp(picked);
+    }
+  });
+  renderer.domElement.addEventListener('contextmenu', () => toolController.cancel());
+  window.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') toolController.cancel();
+  });
 
   // ---- input: hotkeys ----
   window.addEventListener('keydown', (e) => {
@@ -484,6 +569,7 @@ async function startGame(sim: Simulation, veil: HTMLElement): Promise<void> {
     if (pendingPick) {
       picked = picker.pick(pendingPick.x, pendingPick.y, renderer.domElement, cam.camera, terrain.group);
       pendingPick = null;
+      if (picked) toolController.onPointerMove(picked);
     }
 
     cam.tick(dt / 1000);

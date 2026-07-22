@@ -109,6 +109,21 @@ async function main() {
   send('Runtime.evaluate', { expression: `window.pix && window.pix.__openDemo && window.pix.__openDemo()` });
   await sleep(1500);
 
+  // U2b: drive a terraform through the tool-state machine over a land tile near a
+  // town, capturing the tile height before so we can assert it changed.
+  send('Runtime.evaluate', { expression: `(() => {
+    const s = window.sim.state, m = s.map;
+    // pick a town's tile (guaranteed land) else map centre
+    let cx = m.sizeX>>1, cy = m.sizeY>>1;
+    const t0 = [...(s.townManager?.towns?.values?.() ?? [])][0];
+    if (t0 && t0.tile != null) { cx = t0.tile % m.sizeX; cy = (t0.tile / m.sizeX)|0; }
+    cx += 3; // step off the town centre onto open ground
+    const t = m.tileXY(cx, cy);
+    window.__u2b = { tile: t, before: m.height[t] };
+    window.__toolTest('terraform', cx, cy, { up: 1 });
+  })()` });
+  await sleep(1800); // let the queued terraform command tick through
+
   // Probe the live sim + canvas.
   const probeId = ++id;
   ws.send(JSON.stringify({ id: probeId, method: 'Runtime.evaluate', params: {
@@ -119,6 +134,8 @@ async function main() {
         canvas: !!c, w: c?.width||0, h: c?.height||0,
         pixCanvas: !!document.getElementById('ui-pix'),
         pixWindows: window.pix?.mgr?.windows?.length ?? null,
+        toolActive: window.tools?.activeKind ?? null,
+        terraformDelta: window.__u2b ? (sim?.state?.map?.height[window.__u2b.tile] - window.__u2b.before) : null,
         tick: sim?.state?.tick ?? null,
         towns: sim?.state?.townManager?.towns?.size ?? null,
         ships: sim?.state?.waterAir?.ships?.size ?? null,

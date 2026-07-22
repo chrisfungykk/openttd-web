@@ -1,0 +1,171 @@
+/**
+ * Build tool-state machine. Toolbar buttons pick an active tool; pointer input
+ * over the viewport drives a point/line/rect placement with a green/red ghost,
+ * a running cost estimate (execute=false dry-run), and a commit on pointer-up
+ * (one command per tile, or a single whole-rect command). Esc / right-click
+ * cancels. Spec docs/spec/31-build-tools.md §3-4.
+ */
+
+import type { Simulation } from '../../sim';
+import type { GameMap } from '../../sim/map';
+import { tilesForDrag, type PlaceMethod, type Tile } from './place';
+import { TOOL_ACTIONS, type Estimate, type ToolAction, type ToolOpts } from './actions';
+import type { BuildGhost } from './ghost';
+
+export interface ToolHost {
+  sim: Simulation;
+  map: GameMap;
+  ghost: BuildGhost;
+  /** Update the floating cost readout (null = clear). */
+  onCost: (text: string | null) => void;
+  /** Surface a build error to the user. */
+  onError: (message: string) => void;
+  /** Notify the renderer which tiles changed so they can be rebuilt. */
+  afterCommit: (tiles: Tile[]) => void;
+  /** Reflect the active-tool change (e.g. toolbar button state). */
+  onToolChanged?: (kind: string | null) => void;
+}
+
+interface ActiveTool {
+  kind: string;
+  action: ToolAction;
+  opts: ToolOpts;
+  method: PlaceMethod;
+}
+
+export class ToolController {
+  private active: ActiveTool | null = null;
+  private dragStart: Tile | null = null;
+
+  constructor(private host: ToolHost) {}
+
+  get activeKind(): string | null {
+    return this.active?.kind ?? null;
+  }
+
+  setTool(kind: string, opts: ToolOpts = {}): void {
+    const action = TOOL_ACTIONS[kind];
+    if (!action) {
+      console.warn(`[tools] no action registered for "${kind}"`);
+      return;
+    }
+    // Toggle off if the same tool is picked again.
+    if (this.active?.kind === kind && sameOpts(this.active.opts, opts)) {
+      this.clearTool();
+      return;
+    }
+    this.active = { kind, action, opts, method: action.method };
+    this.dragStart = null;
+    this.host.ghost.hide();
+    this.host.onCost(null);
+    this.host.onToolChanged?.(kind);
+  }
+
+  clearTool(): void {
+    this.active = null;
+    this.dragStart = null;
+    this.host.ghost.hide();
+    this.host.onCost(null);
+    this.host.onToolChanged?.(null);
+  }
+
+  onPointerDown(tile: Tile): void {
+    if (!this.active) return;
+    this.dragStart = tile;
+    this.preview(tile);
+  }
+
+  onPointerMove(tile: Tile): void {
+    if (!this.active || !this.dragStart) return;
+    this.preview(tile);
+  }
+
+  onPointerUp(tile: Tile): void {
+    if (!this.active || !this.dragStart) return;
+    const start = this.dragStart;
+    this.dragStart = null;
+    this.commit(start, tile);
+  }
+
+  /** Esc / right-click: abort a drag or deselect the tool. */
+  cancel(): void {
+    if (this.dragStart) {
+      this.dragStart = null;
+      this.host.ghost.hide();
+      this.host.onCost(null);
+    } else {
+      this.clearTool();
+    }
+  }
+
+  private coveredTiles(start: Tile, cur: Tile): Tile[] {
+    return tilesForDrag(this.active!.method, start.x, start.y, cur.x, cur.y);
+  }
+
+  private estimate(start: Tile, cur: Tile): Estimate {
+    const a = this.active!;
+    const s = this.host.sim.state;
+    if (a.action.rectEstimate) {
+      return a.action.rectEstimate(s, start.x, start.y, cur.x, cur.y, a.opts);
+    }
+    if (a.action.estimate) {
+      let cost = 0;
+      let ok = true;
+      let error: string | undefined;
+      for (const t of this.coveredTiles(start, cur)) {
+        const e = a.action.estimate(s, this.host.map.tileXY(t.x, t.y), a.opts);
+        cost += e.cost;
+        if (!e.ok) {
+          ok = false;
+          error = error ?? e.error;
+        }
+      }
+      return error === undefined ? { ok, cost } : { ok, cost, error };
+    }
+    return { ok: true, cost: 0 };
+  }
+
+  private preview(cur: Tile): void {
+    const start = this.dragStart!;
+    const tiles = this.coveredTiles(start, cur);
+    const est = this.estimate(start, cur);
+    this.host.ghost.show(tiles, est.ok);
+    this.host.onCost(est.ok ? formatCost(est.cost) : (est.error ?? 'Invalid location'));
+  }
+
+  private commit(start: Tile, cur: Tile): void {
+    const a = this.active!;
+    const est = this.estimate(start, cur);
+    this.host.ghost.hide();
+    this.host.onCost(null);
+    if (!est.ok) {
+      this.host.onError(est.error ?? 'Cannot build here');
+      return;
+    }
+    const sim = this.host.sim;
+    const tiles = this.coveredTiles(start, cur);
+    if (a.action.rectCommand) {
+      const c = a.action.rectCommand(start.x, start.y, cur.x, cur.y, a.opts);
+      sim.commands.submit({ tick: sim.state.tick, type: c.type, payload: c.payload });
+    } else if (a.action.command) {
+      for (const t of tiles) {
+        const c = a.action.command(this.host.map.tileXY(t.x, t.y), a.opts);
+        sim.commands.submit({ tick: sim.state.tick, type: c.type, payload: c.payload });
+      }
+    }
+    this.host.afterCommit(tiles);
+  }
+}
+
+function sameOpts(a: ToolOpts, b: ToolOpts): boolean {
+  const ka = Object.keys(a);
+  const kb = Object.keys(b);
+  if (ka.length !== kb.length) return false;
+  return ka.every((k) => a[k] === b[k]);
+}
+
+function formatCost(cost: number): string {
+  if (cost === 0) return '—';
+  const sign = cost < 0 ? '+' : ''; // negative cost = income (refund)
+  return `${sign}$${Math.abs(cost).toLocaleString('en-US')}`;
+}

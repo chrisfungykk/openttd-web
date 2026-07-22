@@ -21,6 +21,20 @@ Faithful NWidget pixel engine as a canvas overlay `src/ui/pix/` (above three.js,
 
 **Gate**: typecheck clean · lint clean · **453 tests** (+12 pix oracles) · determinism byte-identical (zero churn — pure UI) · build green · CDP smoke 0 JS errors (`pixCanvas:true`, `pixWindows:1`, tick 554, drawCalls 78).
 
+### U2b — Tool-state machine + build toolbar (2026-07-22, tag v0.31.1-u2b)
+
+Viewport build tools: point/line/rect placement with a green/red ghost, dry-run cost estimate, and an error window on failure — ported from `viewport.cpp` place methods (spec `docs/spec/31-build-tools.md`, PROVENANCE). Wires the existing single-tile commands live (terraform/level/clear now; rail/road/water/air openers in U2c/U2d).
+
+- `app/tools/place.ts` — pure `tilesForDrag` (point/lineX/lineY/lineAuto/rect, row-major). 8 oracle tests.
+- `app/tools/actions.ts` — tool→(dry-run estimate, commit command) registry over `execute=false` builders; per-tile + whole-rect shapes.
+- `app/tools/tool.ts` — `ToolController` FSM (setTool/pointer down·move·up/cancel), Esc + right-click cancel, running cost, error surfacing.
+- `app/tools/ghost.ts` — translucent multi-tile ghost mesh (green `--go` / red `--red`) at terrain height.
+- `ui/pix/toolbar_build.ts` — build toolbar on the pixel engine (Rse/Lwr/Lvl/Clr + Rail/Road/Watr/Air openers); `ui/pix/dialog.ts` error window.
+- `main.ts` wiring: ghost in scene, floating cost label, pointer→FSM (mousedown/up/contextmenu/Escape), `window.tools` + `window.__toolTest` QA hooks.
+- `camera.ts`: `panEnabled` flag so an active tool owns left-drag (no pan-vs-build conflict).
+
+**Gate**: typecheck clean · lint clean · **461 tests** (+8 place oracles) · determinism byte-identical (app/UI only) · build green · CDP smoke 0 JS errors — `toolActive:"terraform"`, **`terraformDelta:1`** (terraform driven through the FSM raised the tile), `pixWindows:2`.
+
 ---
 
 ## Previous run

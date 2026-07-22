@@ -58,6 +58,8 @@ export class OrbitIsoCamera {
   private ndc = new THREE.Vector2();
   private keys = new Set<string>();
   private dragging: 'rotate' | 'pan' | null = null;
+  /** When false, plain left-drag does not pan (a build tool owns left-drag). */
+  panEnabled = true;
   private lastX = 0;
   private lastY = 0;
 
@@ -120,7 +122,7 @@ export class OrbitIsoCamera {
       if (rotate) {
         this.dragging = 'rotate';
         this.isoLocked = false; // any manual orbit leaves iso lock
-      } else {
+      } else if (this.panEnabled) {
         this.dragging = 'pan';
       }
       this.lastX = e.clientX;
