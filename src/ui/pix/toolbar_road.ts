@@ -20,6 +20,7 @@ export function openRoadToolbar(
 ): PixWindow {
   let stopDir = 0;
   let stopAxis = 0;
+  let bridgeType = 0;
   const root = vbox(
     [
       label('Road / tram', { minWidth: 190, minHeight: 14 }),
@@ -32,6 +33,8 @@ export function openRoadToolbar(
       row([tb(30, 'Bus'), tb(31, 'Truck'), tb(32, 'Axis ↻')]),
       label('One-way', { minHeight: 14 }),
       row([tb(40, '1-way ↻', 90)]),
+      label('Bridge / Tunnel', { minHeight: 14 }),
+      row([tb(50, 'Bridge', 60), tb(51, 'Tunnel', 60), tb(52, 'Type ↻', 60)]),
     ],
     { space: 2, pad: [3, 3, 3, 3] },
   );
@@ -54,6 +57,11 @@ export function openRoadToolbar(
     stopAxis = stopAxis ? 0 : 1;
   });
   win.onClick(40, () => hooks.setTool('road_oneway'));
+  win.onClick(50, () => hooks.setTool('road_bridge', { bridgeType }));
+  win.onClick(51, () => hooks.setTool('road_tunnel'));
+  win.onClick(52, () => {
+    bridgeType = (bridgeType + 1) % 12; // BRIDGE_SPECS tiers
+  });
   mgr.add(win);
   return win;
 }

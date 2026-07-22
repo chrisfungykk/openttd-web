@@ -22,6 +22,15 @@ Goal: make the game **mouse-buildable** (pixel widget engine + tool-FSM + build 
 
 **Gate**: typecheck clean · lint clean · **499 tests** (+7) · determinism byte-identical (new encodings/commands inert; existing station tests unaffected by join) · build green. Sim phase → vitest-gated. (Routing *via* waypoints/buoys = later order-integration refinement.)
 
+### B5 — Road/tram bridges + tunnels (2026-07-22, tag v0.31.8-b5)
+
+- `src/sim/tunnelbridge.ts` — refactored rail `buildTunnel`/`buildBridge` into shared `tunnelCore`/`bridgeCore` (carriageway-cost fn + head-maker); rail wrappers unchanged (20/20 rail tests pass). New `buildRoadTunnel`/`buildRoadBridge`, `makeRoadTunnel`/`makeRoadBridgeRamp` (TransportType.Road, tram flag m3[0]), `getTransportType`/`isRoadTunnelBridge`/`getOtherTunnelBridgeEnd`. Cost = buildRoad carriageway + BRIDGE_SPECS tier price.
+- `src/sim/road.ts` — RV route BFS: road tunnel/bridge heads passable + head-to-head jump across the span.
+- `commands/road.ts` — `build_road_tunnel`/`build_road_bridge`; `actions.ts` + road toolbar — Bridge/Tunnel + Type-cycle (12 tiers).
+- 4 sim oracles (`test/sim/road_b5.test.ts`): road bridge heads (transport=Road), other-end link, tunnel-refused-on-flat, **RV routes across a road bridge**.
+
+**Gate**: typecheck clean · lint clean · **503 tests** (+4) · determinism byte-identical (refactor behaviour-preserving; new road paths inert) · build green. Sim phase → vitest-gated.
+
 ---
 
 ### U2a — Pixel widget engine core (2026-07-22, tag v0.31.0-u2a)

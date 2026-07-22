@@ -192,6 +192,36 @@ export const TOOL_ACTIONS: Record<string, ToolAction> = {
       },
     }),
   },
+  // B5: road/tram tunnel (single-tile) + bridge (line drag).
+  road_tunnel: {
+    method: 'point',
+    estimate: (s, tile, o) => s.tunnelBridge.buildRoadTunnel(tile, o.tram === 1, false),
+    command: (tile, o) => ({
+      type: 'build_road_tunnel',
+      payload: { tile, tram: o.tram ?? 0 },
+    }),
+  },
+  road_bridge: {
+    method: 'lineAuto',
+    rectEstimate: (s, x0, y0, x1, y1, o) =>
+      s.tunnelBridge.buildRoadBridge(
+        s.map.tileXY(x0, y0),
+        s.map.tileXY(x1, y1),
+        o.bridgeType ?? 0,
+        o.tram === 1,
+        false,
+      ),
+    rectCommand: (x0, y0, x1, y1, o, toTile) => ({
+      type: 'build_road_bridge',
+      payload: {
+        start: toTile(x0, y0),
+        end: toTile(x1, y1),
+        bridgeType: o.bridgeType ?? 0,
+        tram: o.tram ?? 0,
+      },
+    }),
+  },
+
   // B4: orderable rail waypoint (on plain rail) + water buoy (on water).
   rail_waypoint: {
     method: 'point',

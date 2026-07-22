@@ -80,6 +80,27 @@ export function registerRoadCommands(): void {
     setDisallowedRoadDirections(state.map, tile, (drd + 1) & 0x3);
   });
 
+  // B5: road/tram tunnel + bridge.
+  registerCommand('build_road_tunnel', (state, cmd) => {
+    const res = state.tunnelBridge.buildRoadTunnel(
+      Number(cmd.payload['tile']),
+      cmd.payload['tram'] === 1,
+      true,
+    );
+    if (res.ok) state.money -= res.cost;
+  });
+
+  registerCommand('build_road_bridge', (state, cmd) => {
+    const res = state.tunnelBridge.buildRoadBridge(
+      Number(cmd.payload['start']),
+      Number(cmd.payload['end']),
+      Number(cmd.payload['bridgeType'] ?? 0),
+      cmd.payload['tram'] === 1,
+      true,
+    );
+    if (res.ok) state.money -= res.cost;
+  });
+
   registerCommand('buy_rv', (state, cmd) => {
     const res = state.roadVehicles.buy(Number(cmd.payload['depot']), Number(cmd.payload['engine']));
     if (res.ok) state.money -= res.cost;

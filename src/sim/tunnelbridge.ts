@@ -118,6 +118,65 @@ export function makeRailBridgeRamp(
   map.m8[t] = rt;
 }
 
+/** Transport type of a tunnel/bridge head (m5 bits 2-3). */
+export function getTransportType(map: GameMap, t: number): TransportType {
+  return ((map.m5[t]! >> 2) & 0x3) as TransportType;
+}
+
+export function isRoadTunnelBridge(map: GameMap, t: number): boolean {
+  return isTunnelBridgeTile(map, t) && getTransportType(map, t) === TransportType.Road;
+}
+
+/** B5: road/tram tunnel head (m3[0] = tram flag). */
+export function makeRoadTunnel(map: GameMap, t: number, dir: number, isTram: boolean, owner = 1): void {
+  map.setTileType(t, TileType.TunnelBridge);
+  map.m1[t] = owner;
+  map.m2[t] = 0;
+  map.m3[t] = isTram ? 1 : 0;
+  map.m4[t] = 0;
+  map.m5[t] = (TransportType.Road << 2) | dir;
+  map.m6[t] = 0;
+  map.m7[t] = 0;
+  map.m8[t] = 0;
+}
+
+/** B5: road/tram bridge ramp (m3[0] = tram flag). */
+export function makeRoadBridgeRamp(
+  map: GameMap, t: number, bridgeType: number, dir: number, isTram: boolean, owner = 1,
+): void {
+  map.setTileType(t, TileType.TunnelBridge);
+  map.m1[t] = owner;
+  map.m2[t] = 0;
+  map.m3[t] = isTram ? 1 : 0;
+  map.m4[t] = 0;
+  map.m5[t] = 0x80 | (TransportType.Road << 2) | dir;
+  map.m6[t] = (bridgeType & 0xf) << 2;
+  map.m7[t] = 0;
+  map.m8[t] = 0;
+}
+
+/**
+ * The far head of a tunnel/bridge, walking from `head` in its facing direction
+ * until the paired head. Returns null if none found (malformed). Used by the RV
+ * pathfinder to "jump" across a road tunnel/bridge span (B5).
+ */
+export function getOtherTunnelBridgeEnd(map: GameMap, head: number): number | null {
+  const dir = getTunnelBridgeDirection(map, head);
+  const delta = DIAGDIR_DELTA[dir];
+  if (!delta) return null;
+  const [dx, dy] = delta;
+  let x = map.tileX(head) + dx;
+  let y = map.tileY(head) + dy;
+  for (let steps = 0; steps < 64; steps++) {
+    if (!map.isValidXY(x, y)) return null;
+    const t = map.tileXY(x, y);
+    if (isTunnelBridgeTile(map, t)) return t;
+    x += dx;
+    y += dy;
+  }
+  return null;
+}
+
 /** Bridge-above marker uses type bits 2..3 (docs/landscape.html). */
 export function setBridgeAbove(map: GameMap, t: number, axis: number): void {
   map.type[t] = map.type[t]! | (1 << (2 + axis));
@@ -161,8 +220,32 @@ export class TunnelBridgeBuilder {
     private buildOnSlopes = true,
   ) {}
 
-  /** CmdBuildTunnel — tunnelbridge_cmd.cpp:647-800 (rail). */
+  /** CmdBuildTunnel — tunnelbridge_cmd.cpp:647-800. Rail wrapper. */
   buildTunnel(startTile: number, rt: RailType, execute: boolean): TBResult {
+    return this.tunnelCore(
+      startTile,
+      execute,
+      (tiles) => (tiles + 2) * railBuildCost(this.prices, rt),
+      (t, dir) => makeRailTunnel(this.map, t, dir, rt),
+    );
+  }
+
+  /** B5: road/tram tunnel. Carriageway cost per tile = buildRoad. */
+  buildRoadTunnel(startTile: number, isTram: boolean, execute: boolean): TBResult {
+    return this.tunnelCore(
+      startTile,
+      execute,
+      (tiles) => (tiles + 2) * this.prices.get('buildRoad'),
+      (t, dir) => makeRoadTunnel(this.map, t, dir, isTram),
+    );
+  }
+
+  private tunnelCore(
+    startTile: number,
+    execute: boolean,
+    carriagewayCost: (tiles: number) => number,
+    makeHead: (t: number, dir: number) => void,
+  ): TBResult {
     const { slope: startTileh, minH: startZ } = this.map.tileSlope(startTile);
     const dir = inclinedSlopeDirection(startTileh);
     if (dir < 0) return { ok: false, cost: 0, error: 'site unsuitable for tunnel' };
@@ -221,11 +304,11 @@ export class TunnelBridgeBuilder {
     }
     cost += this.prices.get('buildTunnel');
 
-    cost += (tiles + 2) * railBuildCost(this.prices, rt);
+    cost += carriagewayCost(tiles);
 
     if (execute) {
-      makeRailTunnel(this.map, startTile, digDir, rt);
-      makeRailTunnel(this.map, endTile, (digDir + 2) % 4, rt);
+      makeHead(startTile, digDir);
+      makeHead(endTile, (digDir + 2) % 4);
     }
 
     return { ok: true, cost };
@@ -250,13 +333,39 @@ export class TunnelBridgeBuilder {
     return { ok: true, cost: this.prices.get('buildFoundation') };
   }
 
-  /** CmdBuildBridge — tunnelbridge_cmd.cpp:310-637 (new rail bridge path). */
+  /** CmdBuildBridge — tunnelbridge_cmd.cpp:310-637. Rail wrapper. */
   buildBridge(
     tileStart: number,
     tileEnd: number,
     bridgeType: number,
     rt: RailType,
     execute: boolean,
+  ): TBResult {
+    return this.bridgeCore(
+      tileStart, tileEnd, bridgeType, execute,
+      (len) => len * railBuildCost(this.prices, rt),
+      (t, bt, dir) => makeRailBridgeRamp(this.map, t, bt, dir, rt),
+    );
+  }
+
+  /** B5: road/tram bridge. Carriageway cost per tile = buildRoad. */
+  buildRoadBridge(
+    tileStart: number, tileEnd: number, bridgeType: number, isTram: boolean, execute: boolean,
+  ): TBResult {
+    return this.bridgeCore(
+      tileStart, tileEnd, bridgeType, execute,
+      (len) => len * this.prices.get('buildRoad'),
+      (t, bt, dir) => makeRoadBridgeRamp(this.map, t, bt, dir, isTram),
+    );
+  }
+
+  private bridgeCore(
+    tileStart: number,
+    tileEnd: number,
+    bridgeType: number,
+    execute: boolean,
+    carriagewayCost: (bridgeLen: number) => number,
+    makeRamp: (t: number, bridgeType: number, dir: number) => void,
   ): TBResult {
     const x0 = this.map.tileX(tileStart);
     const y0 = this.map.tileY(tileStart);
@@ -336,15 +445,15 @@ export class TunnelBridgeBuilder {
       my += dy;
     }
 
-    // Rail cost + length-factored bridge cost (tunnelbridge_cmd.cpp:620-628)
-    cost += bridgeLen * railBuildCost(this.prices, rt);
+    // Carriageway cost + length-factored bridge cost (tunnelbridge_cmd.cpp:620-628)
+    cost += carriagewayCost(bridgeLen);
     const factor = calcBridgeLenCostFactor(bridgeLen);
     cost += Math.floor((factor * this.prices.get('buildBridge') * spec.price) / 256);
 
     if (execute) {
       const dir = axis === 0 ? 2 : 1; // AxisToDiagDir: X→SW(2), Y→SE(1)
-      makeRailBridgeRamp(this.map, start, bridgeType, dir, rt);
-      makeRailBridgeRamp(this.map, end, bridgeType, (dir + 2) % 4, rt);
+      makeRamp(start, bridgeType, dir);
+      makeRamp(end, bridgeType, (dir + 2) % 4);
     }
 
     return { ok: true, cost };

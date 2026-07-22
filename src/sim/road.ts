@@ -23,6 +23,7 @@ import {
   checkVehicleBreakdown, engineReliability, handleBreakdown, newBreakdownState,
   serviceVehicle, startupEngineReliability, type EngineReliability, type VehicleBreakdown,
 } from './breakdown';
+import { isRoadTunnelBridge, getOtherTunnelBridgeEnd } from './tunnelbridge';
 
 export enum RoadBits {
   None = 0,
@@ -484,9 +485,10 @@ export class RoadVehicleManager {
     const queue: number[] = [from];
     prev.set(from, -1);
 
-    // Road, depot, level crossing (P9d) + bay/drive-through road stops (B3).
+    // Road, depot, level crossing (P9d) + bay/drive-through road stops (B3) +
+    // road tunnel/bridge heads (B5).
     const passable = (t: number): boolean =>
-      isRoadTile(map, t) || isRoadStop(map, t);
+      isRoadTile(map, t) || isRoadStop(map, t) || isRoadTunnelBridge(map, t);
     // A drive-through stop only connects along its axis (X=1 → dx moves).
     const axisAllows = (t: number, dx: number, dy: number): boolean =>
       !isDriveThroughStop(map, t) ||
@@ -519,6 +521,14 @@ export class RoadVehicleManager {
         if (!axisAllows(cur, dx, dy) || !axisAllows(nt, dx, dy)) continue;
         prev.set(nt, cur);
         queue.push(nt);
+      }
+      // Road tunnel/bridge: jump from this head to the far head (B5).
+      if (isRoadTunnelBridge(map, cur)) {
+        const other = getOtherTunnelBridgeEnd(map, cur);
+        if (other !== null && !prev.has(other)) {
+          prev.set(other, cur);
+          queue.push(other);
+        }
       }
     }
     return null;

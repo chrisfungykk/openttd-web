@@ -41,3 +41,13 @@ Bay stop: StationType Truck(3)/Bus(4)... verify enum — station part of MP_STAT
 **One-way roads** (`road_map.h:285` DisallowedRoadDirections). Stored in normal-road `m5` bits 4-5 (free — road bits are m5[0:3], type m5[6:7]): DRD_NONE=0, SOUTHBOUND=1 (blocks the +axis / increasing-coordinate direction), NORTHBOUND=2 (blocks −axis), BOTH=3. `toggle_road_oneway {tile}` cycles 0→1→2→3→0 (upstream uses XOR; our cycle is the UI-button equivalent). Default is 0 on every road (`makeRoadNormal`), so existing roads are unaffected → determinism snapshot byte-identical.
 
 **RV pathfinding respect** — the RV route BFS skips an edge that leaves a tile against its one-way restriction (`oneWayBlocks`), and only traverses a drive-through stop along its axis. Trams ignore one-way (upstream; not yet modelled here as trams don't share the RV BFS). Effect-faithful to `drd_to_multiplier` trackdir masking (`road_cmd.cpp:2151`).
+
+## B5 — Road/tram bridges + tunnels (2026-07-22)
+
+The rail `TunnelBridgeBuilder.buildTunnel`/`buildBridge` were refactored into shared `tunnelCore`/`bridgeCore` taking a carriageway-cost fn + a head-maker; rail keeps its wrappers (behaviour byte-identical, rail tests unchanged). New road wrappers:
+
+- `buildRoadTunnel(start, isTram, execute)` / `buildRoadBridge(start, end, bridgeType, isTram, execute)` — carriageway cost per tile = `buildRoad` (95); heads encoded via `makeRoadTunnel`/`makeRoadBridgeRamp` (TransportType.Road in m5[2:3], tram flag in m3[0]) + the length-factored `BRIDGE_SPECS[bridgeType]` price.
+- `getTransportType`, `isRoadTunnelBridge`, `getOtherTunnelBridgeEnd` (walks the head's facing dir to the paired head).
+- **RV traversal**: the route BFS treats road tunnel/bridge heads as passable and jumps head-to-head across the span (`getOtherTunnelBridgeEnd`). Bridge-type selection is a road-toolbar cycle over the 12 `BRIDGE_SPECS` tiers.
+
+Commands `build_road_tunnel` / `build_road_bridge`. New encodings + commands inert in the replay corpus → determinism byte-identical.
