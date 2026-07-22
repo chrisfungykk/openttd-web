@@ -239,7 +239,10 @@ export class BlockSignalUpdater {
    */
   updateAll(): void {
     const map = this.map;
-    // For every signal tile+trackdir: green iff the segment beyond is free
+    // Pass 1: block + exit signals — green iff the segment beyond is free. Entry
+    // and combo (pre-signals, V4) are skipped here and resolved in pass 2; PBS
+    // states come from reservations. Pre-signals collected for the second pass.
+    const presig: Array<{ t: number; td: Trackdir; track: number }> = [];
     for (let t = 0; t < map.size; t++) {
       if (!hasSignals(map, t)) continue;
       const bits = getTrackBits(map, t);
@@ -247,16 +250,79 @@ export class BlockSignalUpdater {
         if (!(bits & (1 << track))) continue;
         if (!hasSignalOnTrack(map, t, track)) continue;
         const type = getSignalType(map, t, track);
-        if (isPbsSignal(type)) continue; // PBS states come from reservations
+        if (isPbsSignal(type)) continue;
 
-        // Two trackdirs per track
         for (const td of [track, track + 8] as Trackdir[]) {
           if (!(getPresentSignals(map, t) & SIGNAL_ALONG_TRACKDIR[td]!)) continue;
+          if (type === SignalType.Entry || type === SignalType.Combo) {
+            presig.push({ t, td, track }); // V4: pass 2
+            continue;
+          }
           const free = this.segmentFree(t, td);
           setSignalStateByTrackdir(map, t, td, free);
         }
       }
     }
+
+    // Pass 2 (V4 pre-signals, signal.cpp follow-sets): an entry/combo signal is
+    // green iff at least one exit/combo signal in the block it faces is green.
+    // Iterate to a fixpoint so combo chains propagate. No-op (byte-identical)
+    // when the map has no entry/combo signals.
+    for (let iter = 0; iter <= presig.length; iter++) {
+      let changed = false;
+      for (const { t, td } of presig) {
+        const green = this.exitGreenAhead(t, td);
+        if (getSignalStateByTrackdir(map, t, td) !== green) {
+          setSignalStateByTrackdir(map, t, td, green);
+          changed = true;
+        }
+      }
+      if (!changed) break;
+    }
+  }
+
+  /**
+   * V4: true iff any exit- or combo-type signal at the far boundary of the block
+   * ahead (along `td`) is green — the pre-signal follow-set (signal.cpp).
+   */
+  private exitGreenAhead(signalTile: number, td: Trackdir): boolean {
+    const map = this.map;
+    const visited = new Set<number>();
+    const stack: Array<{ tile: number; td: Trackdir }> = [{ tile: signalTile, td }];
+    let anyGreen = false;
+    let guard = 0;
+    while (stack.length > 0 && guard++ < 4000) {
+      const { tile, td: cur } = stack.pop()!;
+      const exitDir = TRACKDIR_TO_EXITDIR[cur]!;
+      const [dx, dy] = DIAGDIR_DELTAS[exitDir]!;
+      const nx = map.tileX(tile) + dx;
+      const ny = map.tileY(tile) + dy;
+      if (!map.isValidXY(nx, ny)) continue;
+      const nt = map.tileXY(nx, ny);
+      if (map.getTileType(nt) !== TileType.Railway) continue;
+      if (getRailTileType(map, nt) === RailTileType.Depot) continue;
+      const bits = getTrackBits(map, nt);
+      for (const ntd of EXITDIR_REACHES_TRACKDIRS[exitDir]!) {
+        const track = trackdirToTrack(ntd);
+        if (!(bits & (1 << track))) continue;
+        const key = (nt << 4) | ntd;
+        if (visited.has(key)) continue;
+        visited.add(key);
+        // A signal facing along ntd is an exit-side boundary of the block.
+        if (hasSignals(map, nt) && (getPresentSignals(map, nt) & SIGNAL_ALONG_TRACKDIR[ntd]!)) {
+          const type = getSignalType(map, nt, track);
+          if ((type === SignalType.Exit || type === SignalType.Combo) &&
+              getSignalStateByTrackdir(map, nt, ntd)) {
+            anyGreen = true;
+          }
+          continue; // boundary — do not flood past it
+        }
+        // A signal facing against us is also a block boundary.
+        if (hasSignals(map, nt) && (getPresentSignals(map, nt) & SIGNAL_ON_TRACK[track]!)) continue;
+        stack.push({ tile: nt, td: ntd });
+      }
+    }
+    return anyGreen;
   }
 
   /** Walk the segment entered when passing the signal along td; true if no train. */

@@ -6,6 +6,18 @@ Plan `~/.claude/plans/most-of-the-functions-mossy-quokka.md`: Track E (Persisten
 
 ## Track V — Vehicle-parity sim (started 2026-07-23)
 
+### V4 — Pre-signals (entry / exit / combo) (2026-07-23, tag v0.34.3-v4)
+
+Gives entry/combo signals their faithful follow-set semantics (signal.cpp) instead of the block-signal stand-in: an entry (or combo) signal is green **iff at least one exit/combo signal in the block it faces is green** — not its own segment occupancy. Signal GUI already exposes the type buttons.
+
+- `src/sim/signals.ts` — `BlockSignalUpdater.updateAll` split into two passes: pass 1 evaluates block + exit signals by segment-free (unchanged); entry/combo are collected and resolved in **pass 2**, a bounded fixpoint that reads the exit/combo states at the far boundary of the block ahead (new `exitGreenAhead` flood, stopping at signal boundaries). Combo chains propagate through the fixpoint. PBS untouched (reservation-driven).
+- **Byte-identical guarantee**: only entry/combo-typed signal trackdirs get the new treatment; a map with none makes pass 2 a no-op → determinism corpus unchanged (empirically confirmed 3/3).
+- 4 oracles (`test/sim/presignals_v4.test.ts`): entry follows a green exit (block free); entry goes red when the exit ahead is red (train beyond it, **not** the entry's own segment); **combo chain** entry→combo→exit propagates green and red; a plain block signal is unaffected (regression guard).
+
+**Gate**: typecheck clean · lint clean · **562 tests** (+4) · determinism byte-identical (3/3; entry/combo-only change, no fixture uses them) · build green.
+
+**Deferred (documented)**: the incremental UpdateSignalsInBuffer buffer (we do a global sweep — behaviour-equal); pre-signal-aware pathfinding penalties; two-way-entry / one-way exit edge encodings beyond the type field.
+
 ### V2 — Road-vehicle crashes (2026-07-23, tag v0.34.2-v2)
 
 An RV caught on a level crossing that a train bars is destroyed, then removed after a wreck timer — the iconic level-crossing crash. Opt-in behind a dedicated crash RNG → default off, fixtures byte-identical.

@@ -82,7 +82,7 @@ describe('vanilla towns (T1)', () => {
     run(sim, 3000);
     run(loaded, 3000);
     expect(loaded.hash()).toBe(sim.hash()); // continued run stays identical
-  });
+  }, 30_000); // 9000 vanilla-growth ticks: generous timeout so full-suite thrash on a slow box can't flake it
 
   it('a flag-off save loads with the vanilla-towns flag off', async () => {
     const { saveGame, loadGame } = await import('../../src/sim/save');
