@@ -117,6 +117,8 @@ async function main() {
   send('Runtime.evaluate', { expression: `window.__openLandInfo && window.__openLandInfo()` });
   await sleep(500);
   send('Runtime.evaluate', { expression: `window.__openTownView && window.__openTownView()` });
+  await sleep(500);
+  send('Runtime.evaluate', { expression: `window.__openStationView && window.__openStationView()` });
   await sleep(800);
 
   // U2b: drive a terraform through the tool-state machine over a land tile near a

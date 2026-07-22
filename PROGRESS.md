@@ -6,6 +6,16 @@ Plan `~/.claude/plans/most-of-the-functions-mossy-quokka.md`: Track E (Persisten
 
 ## Track UI — Full window parity (started 2026-07-23)
 
+### UI3 (slice 2) — Station view window (2026-07-23, tag v0.36.2-ui3b)
+
+Station view (station_gui.cpp): waiting cargo + acceptance rating per cargo type. Same sim-free pix pattern.
+
+- `src/ui/pix/window_stationview.ts` (new) — pure pix window over pre-computed rows.
+- `src/app/main.ts` — `__openStationView(sid?)` computes per-cargo rows (waiting amount + rating %) in the app layer; defaults to the first station.
+- `tools/smoke.mjs` — opens the station view in the smoke pass.
+
+**Gate**: typecheck clean · lint clean · **570 tests** · determinism byte-identical (no `src/sim` touch) · build green · CDP smoke 0 JS errors.
+
 ### UI3 (slice 1) — Town Directory window (2026-07-23, tag v0.36.1-ui3)
 
 The Town Directory (town_gui.cpp): every town by population — city star, house count, growth state. Presentation-only, same sim-free pix pattern as UI5.
