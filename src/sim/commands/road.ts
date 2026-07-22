@@ -3,7 +3,10 @@
  */
 
 import { registerCommand } from '../command';
-import { RoadBits, makeBayStop, makeRoadCrossing } from '../road';
+import {
+  RoadBits, makeBayStop, makeRoadCrossing, makeDriveThroughStop,
+  getDisallowedRoadDirections, setDisallowedRoadDirections,
+} from '../road';
 
 export function registerRoadCommands(): void {
   registerCommand('build_road', (state, cmd) => {
@@ -58,6 +61,23 @@ export function registerRoadCommands(): void {
     const st = state.stationManager.register([tile]);
     makeBayStop(state.map, tile, st.id, isTruck, dir);
     state.money -= state.prices.computeBase(200);
+  });
+
+  // B3: drive-through road stop — RVs drive straight through along `axis`.
+  registerCommand('build_drive_through_stop', (state, cmd) => {
+    const tile = Number(cmd.payload['tile']);
+    const isTruck = cmd.payload['truck'] === 1;
+    const axis = Number(cmd.payload['axis'] ?? 0) & 1;
+    const st = state.stationManager.register([tile]);
+    makeDriveThroughStop(state.map, tile, st.id, isTruck, axis);
+    state.money -= state.prices.computeBase(200);
+  });
+
+  // B3: one-way road — cycle DisallowedRoadDirections none→SB→NB→both→none.
+  registerCommand('toggle_road_oneway', (state, cmd) => {
+    const tile = Number(cmd.payload['tile']);
+    const drd = getDisallowedRoadDirections(state.map, tile);
+    setDisallowedRoadDirections(state.map, tile, (drd + 1) & 0x3);
   });
 
   registerCommand('buy_rv', (state, cmd) => {

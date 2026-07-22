@@ -270,6 +270,19 @@ export const TOOL_ACTIONS: Record<string, ToolAction> = {
       payload: { tile, truck: o.truck ?? 0, dir: o.dir ?? 0 },
     }),
   },
+  // B3: drive-through stop (bus/truck) along an axis; RVs pass through.
+  drive_through_stop: {
+    method: 'point',
+    command: (tile, o) => ({
+      type: 'build_drive_through_stop',
+      payload: { tile, truck: o.truck ?? 0, axis: o.axis ?? 0 },
+    }),
+  },
+  // B3: one-way road — cycles the tile's DisallowedRoadDirections.
+  road_oneway: {
+    method: 'point',
+    command: (tile) => ({ type: 'toggle_road_oneway', payload: { tile } }),
+  },
 
   // --- Landscape (U2d). Trees have no clean dry-run → commit only. ---
   tree: {

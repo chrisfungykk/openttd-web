@@ -144,7 +144,67 @@ export function makeBayStop(
 export function isBayStop(map: GameMap, t: number): boolean {
   if (map.getTileType(t) !== TileType.Station) return false;
   const st = (map.m6[t]! >> 3) & 0xf;
-  return st === STATION_TYPE_TRUCK || st === STATION_TYPE_BUS;
+  if (st !== STATION_TYPE_TRUCK && st !== STATION_TYPE_BUS) return false;
+  return (map.m5[t]! & 0xff) < 4; // gfx < 4 = bay (directional entrance)
+}
+
+/**
+ * Drive-through road stop (B3, MakeDriveThroughRoadStop station_map.h:796):
+ * gfx = 4 + axis (4/5). RVs drive straight through along the stop's axis.
+ */
+export function makeDriveThroughStop(
+  map: GameMap, t: number, sid: number, isTruck: boolean, axis: number, owner = 1,
+): void {
+  map.setTileType(t, TileType.Station);
+  map.m1[t] = owner;
+  map.m2[t] = sid;
+  map.m3[t] = 0;
+  map.m4[t] = 0;
+  map.m5[t] = 4 + (axis & 1); // gfx >= 4 = drive-through, low bit = axis
+  map.m6[t] = (isTruck ? STATION_TYPE_TRUCK : STATION_TYPE_BUS) << 3;
+  map.m7[t] = 0;
+  map.m8[t] = 0;
+}
+
+export function isDriveThroughStop(map: GameMap, t: number): boolean {
+  if (map.getTileType(t) !== TileType.Station) return false;
+  const st = (map.m6[t]! >> 3) & 0xf;
+  if (st !== STATION_TYPE_TRUCK && st !== STATION_TYPE_BUS) return false;
+  return (map.m5[t]! & 0xff) >= 4; // gfx >= 4 = drive-through
+}
+
+/** Drive-through axis: 0 = Y (N-S), 1 = X (E-W). */
+export function getDriveThroughAxis(map: GameMap, t: number): number {
+  return map.m5[t]! & 1;
+}
+
+/** Any road stop (bay or drive-through). */
+export function isRoadStop(map: GameMap, t: number): boolean {
+  return isBayStop(map, t) || isDriveThroughStop(map, t);
+}
+
+/**
+ * One-way road restriction (DisallowedRoadDirections, road_map.h:285) on a
+ * normal road tile — m5 bits 4-5. DRD_NONE=0, SOUTHBOUND=1 (blocks +axis),
+ * NORTHBOUND=2 (blocks -axis), BOTH=3. Non-road / non-normal tiles = NONE.
+ */
+export function getDisallowedRoadDirections(map: GameMap, t: number): number {
+  if (!isRoadTile(map, t) || getRoadTileType(map, t) !== RoadTileType.Normal) return 0;
+  return (map.m5[t]! >> 4) & 0x3;
+}
+
+export function setDisallowedRoadDirections(map: GameMap, t: number, drd: number): void {
+  if (!isRoadTile(map, t) || getRoadTileType(map, t) !== RoadTileType.Normal) return;
+  map.m5[t] = (map.m5[t]! & ~0x30) | ((drd & 0x3) << 4);
+}
+
+/** True if leaving tile `from` in direction (dx,dy) is blocked by its one-way
+ *  restriction (+coord = SOUTHBOUND-blocked, -coord = NORTHBOUND-blocked). */
+export function oneWayBlocks(map: GameMap, from: number, dx: number, dy: number): boolean {
+  const drd = getDisallowedRoadDirections(map, from);
+  if (drd === 0) return false;
+  const increasing = dx > 0 || dy > 0;
+  return increasing ? (drd & 1) !== 0 : (drd & 2) !== 0;
 }
 
 export interface RoadResult {
@@ -424,13 +484,17 @@ export class RoadVehicleManager {
     const queue: number[] = [from];
     prev.set(from, -1);
 
-    // Road, depot, or a level crossing (P9d — RVs cross when not barred) + bay stops.
+    // Road, depot, level crossing (P9d) + bay/drive-through road stops (B3).
     const passable = (t: number): boolean =>
-      isRoadTile(map, t) || isBayStop(map, t);
+      isRoadTile(map, t) || isRoadStop(map, t);
+    // A drive-through stop only connects along its axis (X=1 → dx moves).
+    const axisAllows = (t: number, dx: number, dy: number): boolean =>
+      !isDriveThroughStop(map, t) ||
+      (getDriveThroughAxis(map, t) === 1 ? dx !== 0 : dy !== 0);
 
     while (queue.length > 0) {
       const cur = queue.shift()!;
-      if (this.hooks.stationIdAt?.(cur) === toStation && isBayStop(map, cur)) {
+      if (this.hooks.stationIdAt?.(cur) === toStation && isRoadStop(map, cur)) {
         const path: number[] = [];
         let c = cur;
         while (c !== -1) {
@@ -449,6 +513,10 @@ export class RoadVehicleManager {
         const nt = map.tileXY(nx, ny);
         if (prev.has(nt)) continue;
         if (!passable(nt)) continue;
+        // One-way: can't leave `cur` against its restriction (B3).
+        if (oneWayBlocks(map, cur, dx, dy)) continue;
+        // Drive-through stops connect only along their axis.
+        if (!axisAllows(cur, dx, dy) || !axisAllows(nt, dx, dy)) continue;
         prev.set(nt, cur);
         queue.push(nt);
       }

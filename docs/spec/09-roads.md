@@ -33,3 +33,11 @@ Overtaking/articulated/trams deferred within P7 to "documented deferrals" if ses
 ## Stops (station_map)
 
 Bay stop: StationType Truck(3)/Bus(4)... verify enum — station part of MP_STATION with gfx = direction; drive-through gfx ≥ 4. Catchment: CA_BUS 3, CA_TRUCK 3.
+
+## B3 — Drive-through stops + one-way roads (2026-07-22)
+
+**Drive-through road stops** (`station_map.h:796` MakeDriveThroughRoadStop). Station tile encoding: `m5 = 4 + axis` (gfx 4=Y, 5=X); `isDriveThroughStop` = station-type bus/truck AND gfx ≥ 4 (bay = gfx < 4). RVs drive straight through along the stop's axis; the pathfinder treats it as passable and only connects neighbours along that axis. `build_drive_through_stop {tile, truck, axis}`.
+
+**One-way roads** (`road_map.h:285` DisallowedRoadDirections). Stored in normal-road `m5` bits 4-5 (free — road bits are m5[0:3], type m5[6:7]): DRD_NONE=0, SOUTHBOUND=1 (blocks the +axis / increasing-coordinate direction), NORTHBOUND=2 (blocks −axis), BOTH=3. `toggle_road_oneway {tile}` cycles 0→1→2→3→0 (upstream uses XOR; our cycle is the UI-button equivalent). Default is 0 on every road (`makeRoadNormal`), so existing roads are unaffected → determinism snapshot byte-identical.
+
+**RV pathfinding respect** — the RV route BFS skips an edge that leaves a tile against its one-way restriction (`oneWayBlocks`), and only traverses a drive-through stop along its axis. Trams ignore one-way (upstream; not yet modelled here as trams don't share the RV BFS). Effect-faithful to `drd_to_multiplier` trackdir masking (`road_cmd.cpp:2151`).

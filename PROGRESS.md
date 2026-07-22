@@ -4,6 +4,17 @@
 
 Goal: make the game **mouse-buildable** (pixel widget engine + tool-FSM + build toolbars), then deepen build sim (Track B), windows (Track W), town builds (Track T). Design `docs/superpowers/specs/2026-07-22-builds-parity-design.md`; plan `docs/superpowers/plans/2026-07-22-builds-parity-track-u.md`; roadmap `docs/ROADMAP.md` §Roadmap v3. Non-stop multi-phase; full gate at MAJOR release boundaries. Phases appended below as they land.
 
+### B3 — Drive-through stops + one-way roads (2026-07-22, tag v0.31.6-b3)
+
+- `src/sim/road.ts` — `makeDriveThroughStop`/`isDriveThroughStop`/`getDriveThroughAxis` (gfx 4+axis), `isRoadStop` (bay ∪ drive-through), `getDisallowedRoadDirections`/`setDisallowedRoadDirections` (m5[4:5]), `oneWayBlocks`. RV route BFS now: passes through drive-through stops (along their axis), skips edges leaving a tile against its one-way restriction.
+- `src/sim/commands/road.ts` — `build_drive_through_stop {tile,truck,axis}`, `toggle_road_oneway {tile}` (cycle none→SB→NB→both→none).
+- `app/tools/actions.ts` + `ui/pix/toolbar_road.ts` — drive-through (bus/truck + axis) + one-way tools/buttons.
+- 7 sim oracles (`test/sim/road_b3.test.ts`): DRD store/toggle/mask, drive-through encoding, **functional RV route respects one-way (blocks/allows) + routes through a drive-through stop**.
+
+**Gate**: typecheck clean · lint clean · **492 tests** (+7) · determinism byte-identical (DRD defaults 0 on every road; new commands + drive-through encoding inert) · build green. Sim phase → vitest-gated.
+
+---
+
 ### U2a — Pixel widget engine core (2026-07-22, tag v0.31.0-u2a)
 
 Faithful NWidget pixel engine as a canvas overlay `src/ui/pix/` (above three.js, below HTML windows), ported from `ref/openttd` widget.cpp/widget_type.h/window_gui.h (spec `docs/spec/30-widgets.md`, PROVENANCE entry). **Testability split**: pure integer layout is vitest-tested, browser-tier drawing is smoke-tested.

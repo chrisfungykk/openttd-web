@@ -19,14 +19,19 @@ export function openRoadToolbar(
   hooks: RoadToolbarHooks,
 ): PixWindow {
   let stopDir = 0;
+  let stopAxis = 0;
   const root = vbox(
     [
       label('Road / tram', { minWidth: 190, minHeight: 14 }),
       row([tb(1, 'Road'), tb(2, 'Tram'), tb(3, 'Remove')]),
       label('Depot orientation', { minHeight: 14 }),
       row([tb(10, 'NE', 40), tb(11, 'SE', 40), tb(12, 'SW', 40), tb(13, 'NW', 40)]),
-      label('Stops', { minHeight: 14 }),
+      label('Bay stops', { minHeight: 14 }),
       row([tb(20, 'Bus'), tb(21, 'Truck'), tb(22, 'Dir ↻')]),
+      label('Drive-through', { minHeight: 14 }),
+      row([tb(30, 'Bus'), tb(31, 'Truck'), tb(32, 'Axis ↻')]),
+      label('One-way', { minHeight: 14 }),
+      row([tb(40, '1-way ↻', 90)]),
     ],
     { space: 2, pad: [3, 3, 3, 3] },
   );
@@ -43,6 +48,12 @@ export function openRoadToolbar(
   win.onClick(22, () => {
     stopDir = (stopDir + 1) & 3;
   });
+  win.onClick(30, () => hooks.setTool('drive_through_stop', { truck: 0, axis: stopAxis }));
+  win.onClick(31, () => hooks.setTool('drive_through_stop', { truck: 1, axis: stopAxis }));
+  win.onClick(32, () => {
+    stopAxis = stopAxis ? 0 : 1;
+  });
+  win.onClick(40, () => hooks.setTool('road_oneway'));
   mgr.add(win);
   return win;
 }
