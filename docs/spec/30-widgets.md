@@ -36,7 +36,7 @@ Ports `NWidgetHorizontal::SetupSmallestSize` (`widget.cpp:1563-1630`) + vertical
 - Each child's outer size includes its padding: `cw_i = child_i.w + pad.left + pad.right`, `ch_i = child_i.h + pad.top + pad.bottom`.
 - **hcontainer:** `w = Σ cw_i + gaps·hsep`, `h = max(ch_i)`.
 - **vcontainer:** `h = Σ ch_i + gaps·vsep`, `w = max(cw_i)`.
-- Inter-child spacing `hsep`/`vsep` default to `WidgetDimensions.hsep_normal`/`vsep_normal` (§5); a container may override via a `space` field (our analog of PIP `inter`). U2a: no PIP `pre`/`post` (treat 0).
+- Inter-child spacing `sep` defaults to **0** (upstream `NWidgetContainer` PIP-inter default is 0 — spacing is added explicitly per window). A container sets it via a `space` field (our PIP-`inter` analog); `WD.hsep_normal`/`vsep_normal` (§5) are the conventional values to pass. U2a: no PIP `pre`/`post` (treat 0).
 
 Fill/resize propagate upward (upstream aggregates `fill_x = min(nonzero) / lcm` etc.). U2a simplification: a container `fill.x = 1` iff any child has `fill.x = 1` along the fill axis; this is sufficient because our fills are 0/1. Documented divergence from the exact min/lcm rule (only matters for multi-step resize, which U2a doesn't do).
 
