@@ -79,9 +79,16 @@ async function boot(cfg: StartConfig): Promise<void> {
 
   let sim: Simulation;
   if (cfg.mode === 'load') {
-    const { loadGame } = await import('../sim/save');
     const bytes = new Uint8Array(await cfg.file.arrayBuffer());
-    sim = loadGame(bytes);
+    // Sniff an upstream OpenTTD savegame (magic OTTN/OTTZ/OTTX) vs our own format.
+    const magic = String.fromCharCode(bytes[0] ?? 0, bytes[1] ?? 0, bytes[2] ?? 0);
+    if (magic === 'OTT') {
+      const { importSav } = await import('../sim/sav_import');
+      sim = importSav(bytes).sim; // E4 slice 1: map + towns
+    } else {
+      const { loadGame } = await import('../sim/save');
+      sim = loadGame(bytes);
+    }
   } else {
     sim = new Simulation(cfg.seed, { mapSizeX: cfg.size, mapSizeY: cfg.size, landscape: cfg.landscape });
     if (cfg.heightmap) {

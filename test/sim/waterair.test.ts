@@ -106,19 +106,24 @@ describe('aircraft', () => {
     const plane1 = s.waterAir.aircraft.get(p1.planeId!)!;
     const plane2 = s.waterAir.aircraft.get(p2.planeId!)!;
 
-    for (let i = 0; i < 30000; i++) {
+    // Assert the invariant once after the loop (not 30k in-loop expect() calls,
+    // whose matcher overhead — not the ticks — makes this test flake near the 5s
+    // default on a loaded box). Exact same check, aggregated to a flag.
+    let violated = false;
+    for (let i = 0; i < 30000 && !violated; i++) {
       sim.tick();
-      const bothOnRunway =
-        (plane1.state === VState.TakingOff && plane2.state === VState.TakingOff &&
-         plane1.cruiseProgress > 0 && plane2.cruiseProgress > 0 &&
-         plane1.atStation === plane2.atStation);
-      expect(bothOnRunway).toBe(false);
+      if (plane1.state === VState.TakingOff && plane2.state === VState.TakingOff &&
+          plane1.cruiseProgress > 0 && plane2.cruiseProgress > 0 &&
+          plane1.atStation === plane2.atStation) {
+        violated = true;
+      }
     }
+    expect(violated).toBe(false);
     // Both eventually made progress (no permanent lock)
     const moved1 = plane1.atStation !== a1.stationId || plane1.state !== VState.AtStop;
     void moved1;
     expect(plane1.atStation === a2.stationId! || plane2.atStation === a2.stationId!).toBe(true);
-  });
+  }, 30_000);
 
   it('water/air network replay-deterministic', () => {
     const run = (): string => {

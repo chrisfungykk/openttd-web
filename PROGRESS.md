@@ -15,6 +15,20 @@ Audited `src/sim/save.ts` v5 for every post-v5 field a save silently dropped; fo
 
 **Gate**: typecheck clean · lint clean · **524 tests** (+6) · **determinism byte-identical** (3/3; all new fields command-created/opt-in — replay corpus untouched) · build green. Sim/persistence phase → vitest-gated.
 
+### E4 — Upstream `.sav` importer, slice 1 (2026-07-22, tag v0.33.3-e4) — **Track E COMPLETE**
+
+Reads a modern OpenTTD savegame far enough to reconstruct a **viewable, runnable map** + towns; counts industries/companies. Spec `docs/spec/34-sav-import.md`.
+
+- `src/sim/sav_import.ts` (new, pure/DOM-free) — `parseSav`: OTTN/OTTZ container (fflate `inflateSync` for zlib; OTTX/lzma → slice 2), chunk stream (RIFF length + gamma-framed CH_TABLE/CH_ARRAY), the `SlReadSimpleGamma` variable-length int, and the **self-describing table header** (type+key fields + nested struct sub-headers) so records decode with no compiled descriptor. `importSav`: MAPS dims → `Simulation`; the ten map RIFF arrays (MAPT/MAPH/MAPO/MAP2/M3LO/M3HI/MAP5/MAPE/MAP7/MAP8) → `GameMap` 1:1 (tile type is the high nibble — matches our layout, tile_map.h:99); CITY → towns (xy/population/name).
+- `src/app/main.ts` — the load flow sniffs the `OTT` magic → routes upstream saves to `importSav`, ours to `loadGame`.
+- 6 oracles (`test/sim/sav_import.test.ts`): a **hand-encoded OTTN fixture** (built byte-for-byte to the wire spec, independent of the decoder) → container/version parse, MAPS dims via the self-describing header, OTTX rejected, map size+tile-type+height import, town import, and the imported sim **runs deterministically**.
+
+**Gate**: typecheck clean · lint clean · **540 tests** (+6) · determinism byte-identical (importer is a new load path; nothing in the replay corpus touched) · build green. Drive-by: refactored `waterair.test.ts` "runway mutual exclusion" from 30k in-loop `expect()` calls to a single aggregated post-loop assertion (same invariant; the matcher overhead — not the ticks — was flaking it near the 5s default on a loaded box).
+
+**Deferred (slice 2, documented)**: OTTX/lzma; station/vehicle/order/depot chunks; industry + company placement (type→spec map + company model); pre-table (<SLV 295) old formats; NewGRF label remap + afterload fix-ups.
+
+**Track E COMPLETE** (E1 save-completeness · E2 world-gen+heightmap · E3 scenario editor · E4 .sav import). MAJOR STOP gate for review before Track V.
+
 ### E3 — Scenario editor (2026-07-22, tag v0.33.2-e3)
 
 Editor mode runs as **no company** (OWNER_NONE): construction is free and towns/industries are placed by hand. Off by default → normal play + the determinism corpus untouched.
