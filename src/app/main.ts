@@ -46,6 +46,7 @@ import { openRailToolbar } from '../ui/pix/toolbar_rail';
 import { openRoadToolbar } from '../ui/pix/toolbar_road';
 import { openLandToolbar } from '../ui/pix/toolbar_land';
 import { openEditorToolbar } from '../ui/pix/toolbar_editor';
+import { openLandInfo } from '../ui/pix/window_landinfo';
 import { openWaterToolbar } from '../ui/pix/toolbar_water';
 import { openAirToolbar } from '../ui/pix/toolbar_air';
 import { openSignList } from '../ui/pix/window_signs';
@@ -348,6 +349,21 @@ async function startGame(sim: Simulation, veil: HTMLElement): Promise<void> {
     __openWater: openWater,
     __openAir: openAir,
     __openEditor: openEditor,
+    // UI5: Land Info window for a tile (defaults to the map centre).
+    __openLandInfo: (tile?: number): void => {
+      const t = typeof tile === 'number' ? tile : map.tileXY(map.sizeX >> 1, map.sizeY >> 1);
+      const TYPE_NAME = ['Open land', 'Railway', 'Road', 'House', 'Trees', 'Station', 'Water', 'Void'];
+      const type = map.getTileType(t);
+      const owner = map.m1[t]! & 0x1f;
+      const rows = [
+        `Tile: ${t}  (${map.tileX(t)}, ${map.tileY(t)})`,
+        `Type: ${TYPE_NAME[type] ?? '#' + type}`,
+        `Height: ${map.tileHeight(t)}`,
+        `Owner: ${owner === 0 ? 'town/none' : 'company ' + owner}` +
+          (sim.state.land.isOwned(t) ? ` · land owned by co ${sim.state.land.ownerOf(t)}` : ''),
+      ];
+      openOnce('landinfo', () => openLandInfo(pixMgr, rows));
+    },
   });
 
   // QA hook: drive a tool programmatically over a tile (bypasses raycast).

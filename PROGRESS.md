@@ -4,6 +4,20 @@
 
 Plan `~/.claude/plans/most-of-the-functions-mossy-quokka.md`: Track E (Persistence/editor) → V (Vehicle-parity sim) → G (SOTA graphics) → UI (window parity). Non-stop within a track; git-tracked at each phase. Determinism byte-identical throughout (all new state opt-in/command-created/guarded-hash).
 
+## Track UI — Full window parity (started 2026-07-23)
+
+### UI5 (slice 1) — Land Info window (2026-07-23, tag v0.36.0-ui5)
+
+Opens Track UI with the Land Area Information window (misc_gui.cpp `ShowLandInfo`): a snapshot of a tile's type/height/owner + land-purchase claim. Presentation-only.
+
+- `src/ui/pix/window_landinfo.ts` (new) — a pure pix window over pre-computed fact strings (sim-free, respecting the `src/ui/pix` no-sim-internals lint boundary).
+- `src/app/main.ts` — `__openLandInfo(tile?)` QA hook computes the tile facts (type name, height, owner, land claim) in the app layer and opens the window (defaults to the map centre).
+- `tools/smoke.mjs` — opens the Land Info window in the standard smoke pass (must not throw).
+
+**Gate**: typecheck clean · lint clean (pix boundary honoured — window takes strings, app computes them) · **570 tests** (UI presentation, unchanged) · determinism byte-identical (no `src/sim` touch) · build green · CDP smoke 0 JS errors (Land Info window opened).
+
+**Deferred (Track UI backlog, documented)**: UI1 minimap 7 view-modes + click-to-scroll; UI2 fleet windows (vehicle list / details / **orders window** — the biggest playability gap); UI3 object-view windows (depot/station/town/industry); UI4 graphs + league; UI5 remainder (transparency options, message/news settings, window snap, localisation skeleton).
+
 ## Track G — SOTA graphics (started 2026-07-23)
 
 ### G3 (slice 1) — Rail catenary for electrified track (2026-07-23, tag v0.35.1-g3)
