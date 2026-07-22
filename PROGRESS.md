@@ -6,6 +6,16 @@ Plan `~/.claude/plans/most-of-the-functions-mossy-quokka.md`: Track E (Persisten
 
 ## Track G — SOTA graphics (started 2026-07-23)
 
+### G3 (slice 1) — Rail catenary for electrified track (2026-07-23, tag v0.35.1-g3)
+
+Electrified plain rail (`RailType.Electric`) now carries overhead catenary — masts + contact wires — the first of Track G's landscape-richness set. Presentation-only → zero `src/sim` touch.
+
+- `src/render/rail.ts` — a merged catenary structure (two 0.42-high masts + two contact wires, vertex-coloured via `models.box`/`merge`), instanced **once per Electric plain-rail tile** through the existing `add()` instanced-mesh path; non-electric track is untouched (no matrices emitted → the mesh is skipped). Rebuilt with the rest of the rail layer on `buildVersion` change.
+
+**Gate**: typecheck clean · lint clean · **570 tests** (render-only, unchanged) · determinism byte-identical (no `src/sim` touch) · build green · CDP smoke 0 JS errors.
+
+**Deferred (G3 continuation, documented)**: rivers/rocks/farm-field tile visuals; snow-line + desert transitions per climate; catenary droop curve + pull-off wires (straight contact wire now); per-tile mast dedup at junctions.
+
 ### G2 (slice 1) — Night window-lights + streetlights (2026-07-23, tag v0.35.0-g2)
 
 Houses and roads now glow warmly as night falls, keyed to the G-P5 `DayNightCycle` — the first of Track G's water+night work. Presentation-only → zero `src/sim` touch, tests + determinism byte-identical.

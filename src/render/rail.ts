@@ -16,6 +16,7 @@ import { hasSignals, hasSignalOnTrack, getSignalStateByTrackdir } from '../sim/s
 import { isBridgeHead, isTunnelHead, getTunnelBridgeDirection, hasBridgeAbove } from '../sim/tunnelbridge';
 import { stationTypeAt } from '../sim/watervehicles';
 import { HEIGHT_STEP } from './terrain';
+import { box, merge } from './models';
 
 /** StationType RAIL = 0 (station_map.h). Dock/airport/buoy/bay draw elsewhere. */
 const STATION_TYPE_RAIL = 0;
@@ -60,6 +61,13 @@ export class RailRenderer {
   private signalGeo = (() => { const g = new THREE.BoxGeometry(0.06, 0.24, 0.06); g.translate(0, 0.12, 0); return g; })();
   private signalGreenMat = new THREE.MeshStandardNodeMaterial({ color: 0x22cc44, emissive: 0x22cc44, emissiveIntensity: 0.5 });
   private signalRedMat = new THREE.MeshStandardNodeMaterial({ color: 0xdd2222, emissive: 0xdd2222, emissiveIntensity: 0.5 });
+  // G3: overhead catenary for electrified track — two masts + contact wires,
+  // one merged structure instanced once per Electric plain-rail tile.
+  private catenaryGeo = merge([
+    box(0.05, 0.42, 0.05, 0x6b7684, 0, 0, 0.34), box(0.05, 0.42, 0.05, 0x6b7684, 0, 0, -0.34),
+    box(0.92, 0.02, 0.02, 0x2a2a2a, 0, 0.4, 0.28), box(0.92, 0.02, 0.02, 0x2a2a2a, 0, 0.4, -0.28),
+  ]);
+  private catenaryMat = new THREE.MeshStandardNodeMaterial({ vertexColors: true, roughness: 0.6, metalness: 0.35 });
 
   constructor(private map: GameMap) {
     this.rebuild();
@@ -89,6 +97,7 @@ export class RailRenderer {
     const deckMatrices: THREE.Matrix4[] = [];
     const signalGreen: THREE.Matrix4[] = [];
     const signalRed: THREE.Matrix4[] = [];
+    const catenaryMatrices: THREE.Matrix4[] = [];
 
     const dummy = new THREE.Object3D();
 
@@ -102,6 +111,14 @@ export class RailRenderer {
           const bits = getTrackBits(map, t);
           const rt = getRailType(map, t);
           const h = this.tileBaseHeight(t) + 0.03;
+          // G3: catenary over electrified plain rail (one mast structure per tile).
+          if (rt === RailType.Electric) {
+            dummy.position.set(x + 0.5, h, y + 0.5);
+            dummy.rotation.set(0, 0, 0);
+            dummy.scale.setScalar(1);
+            dummy.updateMatrix();
+            catenaryMatrices.push(dummy.matrix.clone());
+          }
           for (const piece of PIECES) {
             if (!(bits & piece.bit)) continue;
             const [fx, fz] = piece.from;
@@ -211,5 +228,6 @@ export class RailRenderer {
     add(deckMatrices, this.deckGeo, this.deckMat);
     add(signalGreen, this.signalGeo, this.signalGreenMat);
     add(signalRed, this.signalGeo, this.signalRedMat);
+    add(catenaryMatrices, this.catenaryGeo, this.catenaryMat);
   }
 }
