@@ -107,10 +107,10 @@ describe('TOOL_ACTIONS command payloads', () => {
     expect(TOOL_ACTIONS.dock!.command!(9, {})).toEqual({ type: 'build_dock', payload: { tile: 9 } });
   });
 
-  it('airport rectCommand → build_airport at origin grid coords', () => {
-    expect(TOOL_ACTIONS.airport!.rectCommand!(8, 5, 8, 5, {}, () => 0)).toEqual({
+  it('airport rectCommand → build_airport at origin grid coords with type', () => {
+    expect(TOOL_ACTIONS.airport!.rectCommand!(8, 5, 8, 5, { type: 3 }, () => 0)).toEqual({
       type: 'build_airport',
-      payload: { x: 8, y: 5 },
+      payload: { x: 8, y: 5, type: 3 },
     });
   });
 

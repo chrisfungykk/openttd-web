@@ -40,6 +40,21 @@ Goal: make the game **mouse-buildable** (pixel widget engine + tool-FSM + build 
 
 **Gate**: typecheck clean · lint clean · **508 tests** (+5) · determinism byte-identical (new state command-created, inert) · build green. Sim phase → vitest-gated. Save/load of signs+land = persistence follow-up.
 
+### B7 — Airport layouts + FSM depth (2026-07-22, tag v0.32.0-b7) — **Track B COMPLETE**
+
+- `src/sim/data/airports.ts` — 7 airport layout specs (Small/City/Metropolitan/International/Commuter/Heliport/Helidepot: footprint + terminals + helipads) + `airportCapacity`.
+- `src/sim/watervehicles.ts` — `buildAirport(x,y,type)` builds the type's W×H footprint + records type (`airportType`); type 0 = original Small (existing `build_airport {x,y}` unchanged). **Opt-in `airportFsmDepthEnabled`**: a landing plane parks only if a terminal is free, else circles → airport congestion. `aircraftAt(sid)` for the hangar view.
+- `commands/waterair.ts` build_airport gains `type`; `ui/pix/toolbar_air.ts` type picker; `ui/pix/window_hangar.ts` hangar list.
+- 3 sim oracles (`test/sim/airports_b7.test.ts`): each type's footprint + recorded type, capacity values, **terminal gate caps concurrent parking** (3 planes → capacity-1 heliport → ≤1 parked).
+
+**Gate**: typecheck clean · lint clean · **511 tests** (+3) · determinism byte-identical (FSM depth opt-in off by default; buildAirport type defaults to Small) · build green. Sim phase → vitest-gated. Full airport_movement.h taxi-node tables remain deferred (capacity effect modelled).
+
+---
+
+## Track B COMPLETE (2026-07-22, v0.31.4-b1 … v0.32.0-b7)
+
+All 7 sim-build-depth phases shipped, each gated + tagged + pushed, determinism byte-identical throughout: B1 drag-build lines · B2 generic demolish · B3 drive-through stops + one-way roads · B4 station join + spread + waypoints + buoys · B5 road/tram bridges + tunnels · B6 land purchase + signs · B7 airport layouts + FSM depth. **511 tests.** Next: Track W (windows W1–W6), Track T (town builds T5–T7).
+
 ---
 
 ### U2a — Pixel widget engine core (2026-07-22, tag v0.31.0-u2a)

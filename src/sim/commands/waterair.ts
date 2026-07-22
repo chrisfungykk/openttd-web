@@ -11,7 +11,11 @@ export function registerWaterAirCommands(): void {
   });
 
   registerCommand('build_airport', (state, cmd) => {
-    const res = state.waterAir.buildAirport(Number(cmd.payload['x']), Number(cmd.payload['y']));
+    const res = state.waterAir.buildAirport(
+      Number(cmd.payload['x']),
+      Number(cmd.payload['y']),
+      Number(cmd.payload['type'] ?? 0),
+    );
     if (res.ok) state.money -= res.cost;
   });
 

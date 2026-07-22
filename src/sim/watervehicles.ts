@@ -26,6 +26,7 @@ import {
   SHIP_ENGINES, AIRCRAFT_ENGINES, ShipSpec, AircraftSpec,
   shipBuyCost, aircraftBuyCost, PR_BUILD_STATION_DOCK, PR_BUILD_STATION_AIRPORT,
 } from './data/water_air_engines';
+import { AIRPORT_SPECS, airportCapacity } from './data/airports';
 
 /** StationType values on MP_STATION (station_map.h enum order). */
 export const STATION_TYPE_AIRPORT = 1;
@@ -174,6 +175,14 @@ export class WaterAirManager {
   aircraft = new Map<number, Aircraft>();
   /** Runway occupancy per airport station id (single-runway exclusion). */
   private runwayBusy = new Map<number, number>();
+  /** B7: airport layout type per station (for capacity + hangar view). */
+  airportType = new Map<number, number>();
+  /**
+   * B7: opt-in terminal-capacity gate. Off by default so the aircraft FSM stays
+   * byte-identical; when on, a landing plane parks only if a terminal is free,
+   * else it keeps circling — enabling airport congestion (intl w/o lock).
+   */
+  airportFsmDepthEnabled = false;
   hooks: WAHooks = {};
 
   // Breakdowns (P4f). Opt-in — off by default so fixtures are byte-identical.
@@ -336,12 +345,21 @@ export class WaterAirManager {
     return { ok: true, cost: this.prices.computeBase(PR_BUILD_STATION_DOCK), stationId: st.id };
   }
 
-  /** Small airport: 4x3 flat clear area. Cost per tile PR_BUILD_STATION_AIRPORT. */
-  buildAirport(x: number, y: number): { ok: boolean; cost: number; stationId?: number } {
+  /**
+   * Build an airport of the given layout type (B7) on a flat clear W×H area.
+   * type defaults to 0 (Small 4×3 — the original behaviour). Cost per tile
+   * PR_BUILD_STATION_AIRPORT.
+   */
+  buildAirport(
+    x: number,
+    y: number,
+    type = 0,
+  ): { ok: boolean; cost: number; stationId?: number } {
     const map = this.map;
+    const spec = AIRPORT_SPECS[type] ?? AIRPORT_SPECS[0]!;
     const tiles: number[] = [];
-    for (let dy = 0; dy < 3; dy++) {
-      for (let dx = 0; dx < 4; dx++) {
+    for (let dy = 0; dy < spec.h; dy++) {
+      for (let dx = 0; dx < spec.w; dx++) {
         if (!map.isValidXY(x + dx, y + dy)) return { ok: false, cost: 0 };
         const t = map.tileXY(x + dx, y + dy);
         if (map.getTileType(t) !== TileType.Clear || map.tileSlope(t).slope !== Slope.Flat) {
@@ -352,7 +370,13 @@ export class WaterAirManager {
     }
     const st = this.stations.register(tiles);
     tiles.forEach((t, i) => makeAirportTile(map, t, st.id, i));
+    this.airportType.set(st.id, spec.id);
     return { ok: true, cost: tiles.length * this.prices.computeBase(PR_BUILD_STATION_AIRPORT), stationId: st.id };
+  }
+
+  /** Aircraft currently parked (AtStop) at an airport station (B7 hangar view). */
+  aircraftAt(stationId: number): Aircraft[] {
+    return [...this.aircraft.values()].filter((p) => p.atStation === stationId);
   }
 
   // --- Vehicles ------------------------------------------------------------
@@ -565,6 +589,19 @@ export class WaterAirManager {
         this.runwayBusy.set(plane.destStation, plane.id);
         plane.cruiseProgress++;
         if (plane.cruiseProgress >= 60) {
+          // B7: terminal-capacity gate (opt-in). If every terminal is taken, keep
+          // circling — free the runway so departures/other arrivals can proceed.
+          if (this.airportFsmDepthEnabled) {
+            const cap = airportCapacity(this.airportType.get(plane.destStation) ?? 0);
+            const parked = [...this.aircraft.values()].filter(
+              (p) => p.id !== plane.id && p.atStation === plane.destStation && p.state === VState.AtStop,
+            ).length;
+            if (parked >= cap) {
+              this.runwayBusy.delete(plane.destStation);
+              plane.cruiseProgress = 40; // partial circle, retry shortly
+              return;
+            }
+          }
           this.runwayBusy.delete(plane.destStation);
           plane.atStation = plane.destStation;
           // P4g: MaybeCrashAirplane is rolled on the landing (aircraft_cmd.cpp:1017).

@@ -1,0 +1,30 @@
+/**
+ * Airport layout specs (B7) — footprint + parking capacity per type.
+ * Footprints from airport.h / table/airport_defaults.h (representative). Parking
+ * capacity (terminals + helipads) feeds the opt-in terminal-gate FSM depth.
+ */
+
+export interface AirportSpec {
+  id: number;
+  name: string;
+  w: number;
+  h: number;
+  numTerminals: number;
+  numHelipads: number;
+}
+
+export const AIRPORT_SPECS: readonly AirportSpec[] = [
+  { id: 0, name: 'Small', w: 4, h: 3, numTerminals: 2, numHelipads: 1 },
+  { id: 1, name: 'City', w: 6, h: 6, numTerminals: 3, numHelipads: 0 },
+  { id: 2, name: 'Metropolitan', w: 6, h: 6, numTerminals: 3, numHelipads: 0 },
+  { id: 3, name: 'International', w: 7, h: 7, numTerminals: 6, numHelipads: 2 },
+  { id: 4, name: 'Commuter', w: 5, h: 4, numTerminals: 3, numHelipads: 2 },
+  { id: 5, name: 'Heliport', w: 1, h: 1, numTerminals: 0, numHelipads: 1 },
+  { id: 6, name: 'Helidepot', w: 2, h: 2, numTerminals: 0, numHelipads: 1 },
+];
+
+/** Aircraft parking capacity of an airport type (terminals + helipads). */
+export function airportCapacity(typeId: number): number {
+  const s = AIRPORT_SPECS[typeId] ?? AIRPORT_SPECS[0]!;
+  return Math.max(1, s.numTerminals + s.numHelipads);
+}

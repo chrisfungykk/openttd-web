@@ -364,6 +364,9 @@ export const TOOL_ACTIONS: Record<string, ToolAction> = {
   },
   airport: {
     method: 'point',
-    rectCommand: (x0, y0) => ({ type: 'build_airport', payload: { x: x0, y: y0 } }),
+    rectCommand: (x0, y0, _x1, _y1, o) => ({
+      type: 'build_airport',
+      payload: { x: x0, y: y0, type: o.type ?? 0 },
+    }),
   },
 };

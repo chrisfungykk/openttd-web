@@ -48,6 +48,7 @@ import { openLandToolbar } from '../ui/pix/toolbar_land';
 import { openWaterToolbar } from '../ui/pix/toolbar_water';
 import { openAirToolbar } from '../ui/pix/toolbar_air';
 import { openSignList } from '../ui/pix/window_signs';
+import { openHangarList } from '../ui/pix/window_hangar';
 import { BuildGhost } from './tools/ghost';
 import { ToolController } from './tools/tool';
 
@@ -287,7 +288,9 @@ async function startGame(sim: Simulation, veil: HTMLElement): Promise<void> {
   const openRail = (): void => openOnce('rail', () => openRailToolbar(pixMgr, { setTool }));
   const openRoad = (): void => openOnce('road', () => openRoadToolbar(pixMgr, { setTool }));
   const openWater = (): void => openOnce('water', () => openWaterToolbar(pixMgr, { setTool }));
-  const openAir = (): void => openOnce('air', () => openAirToolbar(pixMgr, { setTool }));
+  const openHangar = (): void => openOnce('hangar', () => openHangarList(pixMgr, sim));
+  const openAir = (): void =>
+    openOnce('air', () => openAirToolbar(pixMgr, { setTool, openHangar }));
   openBuildToolbar(pixMgr, { openLand, openRail, openRoad, openWater, openAir });
   Object.assign(window as unknown as Record<string, unknown>, {
     __openLand: openLand,
