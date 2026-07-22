@@ -47,6 +47,7 @@ import { openRoadToolbar } from '../ui/pix/toolbar_road';
 import { openLandToolbar } from '../ui/pix/toolbar_land';
 import { openEditorToolbar } from '../ui/pix/toolbar_editor';
 import { openLandInfo } from '../ui/pix/window_landinfo';
+import { openTownView } from '../ui/pix/window_townview';
 import { openWaterToolbar } from '../ui/pix/toolbar_water';
 import { openAirToolbar } from '../ui/pix/toolbar_air';
 import { openSignList } from '../ui/pix/window_signs';
@@ -363,6 +364,13 @@ async function startGame(sim: Simulation, veil: HTMLElement): Promise<void> {
           (sim.state.land.isOwned(t) ? ` · land owned by co ${sim.state.land.ownerOf(t)}` : ''),
       ];
       openOnce('landinfo', () => openLandInfo(pixMgr, rows));
+    },
+    // UI3: Town Directory window (population / houses / growth / city).
+    __openTownView: (): void => {
+      const rows = [...sim.state.townManager.towns.values()]
+        .sort((a, b) => b.population - a.population)
+        .map((t) => `${t.isCity ? '★ ' : ''}${t.name}: pop ${t.population} · ${t.numHouses} houses · ${t.growing ? 'growing' : 'stable'}`);
+      openOnce('townview', () => openTownView(pixMgr, rows));
     },
   });
 

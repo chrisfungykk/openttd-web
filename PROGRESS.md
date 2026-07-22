@@ -6,6 +6,18 @@ Plan `~/.claude/plans/most-of-the-functions-mossy-quokka.md`: Track E (Persisten
 
 ## Track UI — Full window parity (started 2026-07-23)
 
+### UI3 (slice 1) — Town Directory window (2026-07-23, tag v0.36.1-ui3)
+
+The Town Directory (town_gui.cpp): every town by population — city star, house count, growth state. Presentation-only, same sim-free pix pattern as UI5.
+
+- `src/ui/pix/window_townview.ts` (new) — pure pix window over pre-computed rows.
+- `src/app/main.ts` — `__openTownView` QA hook computes the per-town rows (sorted by population, city ★, houses, growing/stable) in the app layer.
+- `tools/smoke.mjs` — opens the Town Directory in the smoke pass.
+
+**Gate**: typecheck clean · lint clean · **570 tests** (UI presentation) · determinism byte-identical (no `src/sim` touch) · build green · CDP smoke 0 JS errors.
+
+**Deferred (UI3 continuation)**: per-town view with authority actions (fund/advertise/bribe) + rating bars; station view (waiting cargo + ratings); industry view (production/accepted); click-through from the directory.
+
 ### UI5 (slice 1) — Land Info window (2026-07-23, tag v0.36.0-ui5)
 
 Opens Track UI with the Land Area Information window (misc_gui.cpp `ShowLandInfo`): a snapshot of a tile's type/height/owner + land-purchase claim. Presentation-only.

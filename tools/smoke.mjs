@@ -113,8 +113,10 @@ async function main() {
   send('Runtime.evaluate', { expression: `window.__openAllW && window.__openAllW()` });
   await sleep(1200);
 
-  // UI5: open the Land Info window (must not throw).
+  // UI5/UI3: open the Land Info + Town Directory windows (must not throw).
   send('Runtime.evaluate', { expression: `window.__openLandInfo && window.__openLandInfo()` });
+  await sleep(500);
+  send('Runtime.evaluate', { expression: `window.__openTownView && window.__openTownView()` });
   await sleep(800);
 
   // U2b: drive a terraform through the tool-state machine over a land tile near a
