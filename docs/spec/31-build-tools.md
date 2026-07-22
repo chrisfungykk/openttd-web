@@ -1,0 +1,55 @@
+# Spec 31 — Build tools (tool-state machine + viewport placement)
+
+Upstream `ref/openttd` @ `14ec60f2`. The build-tool layer lives in `src/app/tools/` (app-side, not sim). It turns pointer input over the 3D viewport into build commands, with drag selection, a green/red ghost, and cost/error feedback. Pure tile-geometry (`place.ts`) is unit-tested; the FSM + ghost + toolbar wiring is browser-tier.
+
+## 1. Place methods — `tilesForDrag`
+
+Ports `ViewportPlaceMethod` (`viewport_type.h:96-108`) + `VpSelectTilesWithMethod` (`viewport.cpp:3291-3450`) + `OrthogonalTileIterator` (`tilearea_type.h:168-215`). Our version works in **tile coordinates** (the app's `TilePicker` yields whole tiles), not pixel coordinates — sub-tile autorail sectoring (`GetAutorailHT`, `viewport.cpp:2636` + `table/autorail.h:62-79`) needs pixel-accurate picking and is deferred to B1 (drag-rail).
+
+`PlaceMethod`:
+
+| Ours | Upstream | Behaviour |
+|---|---|---|
+| `point` | HT_POINT | single tile at the start |
+| `lineX` | VPM_FIX_Y (line along X) | vary x over [x0..x1], y fixed = y0 |
+| `lineY` | VPM_FIX_X (line along Y) | vary y over [y0..y1], x fixed = x0 |
+| `lineAuto` | VPM_X_OR_Y | pick axis by drag length: `|dy| < |dx|` → `lineX`, else `lineY` (tie → lineY, matching upstream's `<`) |
+| `rect` | VPM_X_AND_Y | inclusive W×H box, row-major (y outer, x inner) |
+
+`tilesForDrag(method, x0, y0, x1, y1): {x,y}[]`:
+- **point** → `[{x0,y0}]`.
+- **lineX** → for x from x0 to x1 (inclusive, step ±1): `{x, y0}`.
+- **lineY** → for y from y0 to y1 (inclusive, step ±1): `{x0, y}`.
+- **lineAuto** → compute `dx=|x1-x0|`, `dy=|y1-y0|`; if `dy < dx` behave as lineX else lineY (upstream `VpSelectTilesWithMethod` VPM_X_OR_Y: `if abs(sy-y) < abs(sx-x) { y = sy }`).
+- **rect** → `minX=min(x0,x1)…maxX`, `minY…maxY`; emit row-major: outer `y` in [minY..maxY], inner `x` in [minX..maxX] (OrthogonalTileIterator order: `(minX,minY)→(maxX,minY)→(minX,minY+1)…`).
+
+Optional `limit` (upstream VPM_*_LIMITED, `viewport.cpp:3332`: `limit = (sizelimit-1)` tiles) clamps the drag extent per axis; used later for the station spread / signal-drag caps.
+
+## 2. Highlight styles
+
+`HighLightStyle` (`tilehighlight_type.h:19-81`): HT_POINT (single), HT_RECT (area), HT_LINE|dir, HT_RAIL|dir. Our ghost renders the covered tile set from `tilesForDrag`; colour encodes validity (§4), not the upstream direction bits (U2b keeps it simple — a per-tile ghost, not a stretched selector sprite).
+
+## 3. Tool-state machine — `Tool`
+
+Active-tool enum + FSM in `tools/tool.ts`:
+
+- State: `idle` (no tool) or an active tool `{ kind, method, opts }` where `kind` names the command family (`rail`/`rail_depot`/`signal`/`station`/`road`/`tram`/`road_depot`/`bay_stop`/`terraform`/`level`/`tree`/`clear`/`canal`/`lock`/`dock`/`airport`/`bridge`/`tunnel`), `method` ∈ PlaceMethod.
+- `setTool(kind, opts)` — toolbar buttons call this; sets the active tool + method + cursor.
+- Pointer flow over the viewport: `onPointerDown(tile)` records `dragStart`; `onPointerMove(tile)` recomputes `tilesForDrag(method, start, cur)` → ghost + running cost estimate; `onPointerUp(tile)` commits (§4).
+- Cancel: Esc or right-click → clear active tool / abort drag (`idle`), hide ghost. Mirrors upstream `ResetObjectToPlace`.
+
+## 4. Cost estimate + error feedback (dry-run)
+
+Reuses the sim builders' `execute=false` path (returns `{ ok, cost, error? }` without mutating state — the DC_EXEC-less analog). No new command-layer flag.
+
+- **Estimate (per move):** for each tile in the drag set, call the matching builder with `execute=false` on `sim.state`; sum `cost`, AND the `ok` flags. Ghost tile is green (`--go #3fd17a`) if `ok`, red (`--red #ff5c5c`) if not. Total cost shown near the cursor / in a cost label.
+- **Commit (pointer-up):** submit one command per tile via `sim.commands.submit` (single-tile commands until the B-phases add faithful drag commands). If the whole set is invalid, show a red error window (pixel engine) with the first `error` string and submit nothing.
+- **Determinism:** preview calls MUST pass `execute=false` (never mutate outside the command queue); only `commands.submit` mutates. The tool layer adds no hashed sim state.
+
+## 5. Toolbars (U2b→U2d)
+
+Main toolbar (`pix/toolbar_main.ts`) opens the build sub-toolbars and the existing HTML windows. Each build toolbar button calls `tool.setTool(kind, opts)`. Sub-toolbar specs (rail/road/land/water/air widget sets) are appended in later sections as those phases land, citing `rail_gui.cpp` / `road_gui.cpp` / `terraform_gui.cpp` / `dock_gui.cpp` / `airport_gui.cpp`.
+
+## 6. Tests
+
+`test/app/tools/place.test.ts` (pure): point=1 tile; lineX (2,5)→(6,5)=5 tiles in order; lineY vertical; lineAuto picks the longer axis (and tie→lineY); rect 2×3=6 tiles row-major; reversed drags normalise. Values from §1.
