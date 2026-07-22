@@ -192,6 +192,13 @@ export function saveGame(sim: Simulation): Uint8Array {
       loadCycle: rv.loadCycle,
       breakdown: rv.breakdown,
       breakdownFlag: rv.breakdownFlag,
+      // Timetable (V1) — inert unless timetables are enabled.
+      travelTimes: rv.travelTimes,
+      waitTimes: rv.waitTimes,
+      currentOrderTime: rv.currentOrderTime,
+      latenessCounter: rv.latenessCounter,
+      timetableStart: rv.timetableStart,
+      timetableStarted: rv.timetableStarted,
     })),
     ships: [...s.waterAir.ships.values()].map((sh) => ({
       id: sh.id,
@@ -405,6 +412,12 @@ export function loadGame(bytes: Uint8Array): Simulation {
     rv.loadCycle = rd['loadCycle'] as number;
     rv.breakdown = (rd['breakdown'] as VehicleBreakdown | null) ?? null;
     rv.breakdownFlag = (rd['breakdownFlag'] as boolean) ?? false;
+    rv.travelTimes = (rd['travelTimes'] as number[]) ?? [];
+    rv.waitTimes = (rd['waitTimes'] as number[]) ?? [];
+    rv.currentOrderTime = (rd['currentOrderTime'] as number) ?? 0;
+    rv.latenessCounter = (rd['latenessCounter'] as number) ?? 0;
+    rv.timetableStart = (rd['timetableStart'] as number) ?? 0;
+    rv.timetableStarted = (rd['timetableStarted'] as boolean) ?? false;
     s.roadVehicles.vehicles.set(rv.id, rv);
   }
 

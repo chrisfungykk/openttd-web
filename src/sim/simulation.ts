@@ -198,6 +198,13 @@ export class Simulation {
         h.u32(rv.breakdown.breakdownChance);
         h.u32(rv.breakdown.breakdownsSinceService);
       }
+      // RV timetable state (V1) — only hashed when enabled (guarded).
+      if (s.roadVehicles.timetablesEnabled) {
+        h.u32(rv.currentOrderTime >>> 0);
+        h.u32(rv.latenessCounter | 0);
+        h.u32(rv.timetableStart >>> 0);
+        h.u32(rv.timetableStarted ? 1 : 0);
+      }
     }
     h.u32(s.economy.inflationPrices >>> 0);
     h.u32(s.economy.year);

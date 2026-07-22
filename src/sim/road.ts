@@ -24,6 +24,7 @@ import {
   serviceVehicle, startupEngineReliability, type EngineReliability, type VehicleBreakdown,
 } from './breakdown';
 import { isRoadTunnelBridge, getOtherTunnelBridgeEnd } from './tunnelbridge';
+import { ttUpdate, ttWaitRemaining, ttSetStart } from './timetable';
 
 export enum RoadBits {
   None = 0,
@@ -384,6 +385,15 @@ export class RoadVehicle {
   currentStop = 0;
   loadCycle = 0;
 
+  /** Timetable (V1) — per-stop travel/wait ticks + running counters. Aligned to
+   *  stops; meaningful only when the manager's timetables are enabled. */
+  travelTimes: number[] = [];
+  waitTimes: number[] = [];
+  currentOrderTime = 0;
+  latenessCounter = 0;
+  timetableStart = 0;
+  timetableStarted = false;
+
   /** Breakdown state (P4e). Null unless breakdowns are enabled. */
   breakdown: VehicleBreakdown | null = null;
   breakdownFlag = false;
@@ -402,6 +412,7 @@ export interface RoadVehManagerState {
   bdTick: number;
   gameMonths: number;
   bdRngState: [number, number] | null;
+  timetablesEnabled?: boolean;
 }
 
 export interface RvHooks {
@@ -431,6 +442,25 @@ export class RoadVehicleManager {
   bdTick = 0;
   private engineParams = new Map<number, EngineReliability>();
   private _bdRng: Randomizer | null = null;
+
+  /** Timetables (V1). Opt-in — off by default so fixtures are byte-identical.
+   *  Integer-only, no RNG; state hashed/saved only when enabled. */
+  timetablesEnabled = false;
+  enableTimetables(): void { this.timetablesEnabled = true; }
+
+  /** Set an RV's per-stop timetable (travel/wait ticks aligned to its stops). */
+  setTimetable(rvId: number, travelTimes: number[], waitTimes: number[]): boolean {
+    const rv = this.vehicles.get(rvId);
+    if (!rv) return false;
+    rv.travelTimes = travelTimes.slice();
+    rv.waitTimes = waitTimes.slice();
+    return true;
+  }
+  /** Auto-separation across a shared route group (CmdSetTimetableStart). */
+  setTimetableStart(rvIds: number[], startTick: number): boolean {
+    const vehs = rvIds.map((id) => this.vehicles.get(id)).filter((v): v is RoadVehicle => !!v);
+    return ttSetStart(vehs, startTick);
+  }
 
   constructor(
     private map: GameMap,
@@ -555,9 +585,13 @@ export class RoadVehicleManager {
     const tick = this.hooks.currentTick?.() ?? 0;
     const newDay = this.breakdownsEnabled && this.bdTick % DAY_TICKS === 0;
     for (const rv of this.vehicles.values()) {
+      if (this.timetablesEnabled) rv.currentOrderTime++; // per-tick order timer
       if (rv.state === RvState.Moving) {
         if (this.breakdownsEnabled && rv.breakdown && this.stepBreakdown(rv, newDay)) continue;
         this.move(rv);
+        // Arrival: a travel leg just finished (Moving → AtStop this tick).
+        // (move() mutates rv.state; TS can't narrow through it → read via cast.)
+        if (this.timetablesEnabled && (rv.state as RvState) === RvState.AtStop) ttUpdate(rv, true, tick);
       } else if (rv.state === RvState.AtStop) {
         rv.loadCycle++;
         if (rv.loadCycle < RoadVehicleManager.LOAD_CYCLE) continue;
@@ -597,6 +631,7 @@ export class RoadVehicleManager {
       bdTick: this.bdTick,
       gameMonths: this.gameMonths,
       bdRngState: this._bdRng ? [this._bdRng.state[0], this._bdRng.state[1]] : null,
+      timetablesEnabled: this.timetablesEnabled,
     };
   }
   restoreState(st: RoadVehManagerState): void {
@@ -604,6 +639,7 @@ export class RoadVehicleManager {
     this.breakdownSeed = st.breakdownSeed ?? 0;
     this.bdTick = st.bdTick ?? 0;
     this.gameMonths = st.gameMonths ?? 0;
+    this.timetablesEnabled = st.timetablesEnabled ?? false;
     if (st.bdRngState) {
       this._bdRng = new Randomizer();
       this._bdRng.state = [st.bdRngState[0] >>> 0, st.bdRngState[1] >>> 0];
@@ -668,7 +704,11 @@ export class RoadVehicleManager {
       }
     }
 
-    // Depart to next stop
+    // Depart to next stop — hold at the stop until the timetabled wait elapses.
+    if (this.timetablesEnabled) {
+      if (rv.currentOrderTime < ttWaitRemaining(rv)) return;
+      ttUpdate(rv, false, tick); // wait leg finished (departure)
+    }
     rv.currentStop = (rv.currentStop + 1) % rv.stops.length;
     const from = rv.path[rv.path.length - 1]!;
     const path = this.route(from, rv.stops[rv.currentStop]!);

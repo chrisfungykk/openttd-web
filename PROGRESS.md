@@ -4,6 +4,19 @@
 
 Plan `~/.claude/plans/most-of-the-functions-mossy-quokka.md`: Track E (Persistence/editor) → V (Vehicle-parity sim) → G (SOTA graphics) → UI (window parity). Non-stop within a track; git-tracked at each phase. Determinism byte-identical throughout (all new state opt-in/command-created/guarded-hash).
 
+## Track V — Vehicle-parity sim (started 2026-07-23)
+
+### V1 — Shared timetable engine + road-vehicle timetables (2026-07-23, tag v0.34.0-v1)
+
+Extends the P11e train timetable model (spec 22) to stops-based vehicles via a **shared engine**, wired into road vehicles first (ships/aircraft are the mechanical follow-on — same engine).
+
+- `src/sim/timetable.ts` (new, pure/integer/no-RNG) — `ttTotalDuration`, `ttUpdate` (UpdateVehicleTimetable, timetable_cmd.cpp:469-575), `ttWaitRemaining` (departure gate), `ttSetStart` (auto-separation, timetable_cmd.cpp:377-405) over a generic `TtVehicle` (per-stop `travelTimes`/`waitTimes` aligned to `stops`, + the four running counters).
+- `src/sim/road.ts` — `RoadVehicle` gains the timetable fields; `RoadVehicleManager.enableTimetables()` / `setTimetable(id, travel, wait)` / `setTimetableStart(ids, tick)`. Tick loop: per-tick `currentOrderTime++`, `ttUpdate(true)` on arrival (Moving→AtStop), and a **departure hold** at each stop until the timetabled wait (minus banked lateness) elapses, then `ttUpdate(false)`. Opt-in — off by default.
+- Hash: RV timetable state hashed only when `timetablesEnabled` (guarded) → default runs byte-identical. Save: per-RV timetable fields + manager flag folded into the existing records (inert when off).
+- 9 oracles (`test/sim/timetable_v1.test.ts`): engine purity (duration/null, start-seeded lateness, slow/fast leg lateness banking, wait-remaining vs lateness, 3-vehicle auto-separation stagger); RV functional (timetable starts + legs complete without hanging); **replay-deterministic with timetables on**; **flag-off byte-identical**; timetable round-trips through save (hash-identical).
+
+**Gate**: typecheck clean · lint clean · **549 tests** (+9) · determinism byte-identical (3/3; timetables opt-in, guarded hash) · build green. Sim phase → vitest-gated. Ship + aircraft timetables (same engine) = the next V-track item.
+
 ### E1 — Save-completeness sweep (2026-07-22, tag v0.33.0-e1)
 
 Audited `src/sim/save.ts` v5 for every post-v5 field a save silently dropped; folded them into a new **v6** with `?? default` back-compat (MIN_SAVE_VERSION stays 4 → old saves still load).
