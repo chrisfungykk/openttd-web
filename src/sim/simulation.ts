@@ -227,6 +227,13 @@ export class Simulation {
         h.u32(ship.breakdown.breakdownChance);
         h.u32(ship.breakdown.breakdownsSinceService);
       }
+      // Ship timetable state (V1) — guarded on the flag.
+      if (s.waterAir.timetablesEnabled) {
+        h.u32(ship.currentOrderTime >>> 0);
+        h.u32(ship.latenessCounter | 0);
+        h.u32(ship.timetableStart >>> 0);
+        h.u32(ship.timetableStarted ? 1 : 0);
+      }
     }
     for (const plane of s.waterAir.aircraft.values()) {
       h.u32(plane.id);
@@ -247,6 +254,13 @@ export class Simulation {
         h.u32(plane.crashed ? 1 : 0);
         h.u32(plane.crashCtr);
         h.u32(plane.victims);
+      }
+      // Aircraft timetable state (V1) — guarded on the flag.
+      if (s.waterAir.timetablesEnabled) {
+        h.u32(plane.currentOrderTime >>> 0);
+        h.u32(plane.latenessCounter | 0);
+        h.u32(plane.timetableStart >>> 0);
+        h.u32(plane.timetableStarted ? 1 : 0);
       }
     }
     for (const t of s.townManager.towns.values()) {

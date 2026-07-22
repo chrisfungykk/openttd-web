@@ -6,6 +6,16 @@ Plan `~/.claude/plans/most-of-the-functions-mossy-quokka.md`: Track E (Persisten
 
 ## Track V — Vehicle-parity sim (started 2026-07-23)
 
+### V1b — Ship + aircraft timetables (2026-07-23, tag v0.34.1-v1b) — **V1 three-manager goal complete**
+
+Extends the V1 shared engine to the remaining two vehicle types, so all four managers (train/RV/ship/aircraft) now run the P11e timetable model.
+
+- `src/sim/watervehicles.ts` — `Ship` + `Aircraft` gain the timetable fields; `WaterAirManager.enableTimetables()` + `setShipTimetable`/`setAircraftTimetable` + `setShipTimetableStart`/`setAircraftTimetableStart` (auto-separation). Ship tick: per-tick timer, `ttUpdate(true)` on arrival (Moving→AtStop), departure hold in `shipLoadUnload`. Aircraft tick: per-tick timer, `ttUpdate(true)` on the Landing→AtStop transition, departure hold in `planeLoadUnload` before advancing the stop. Opt-in — off by default.
+- Hash: ship + aircraft timetable state guarded on `timetablesEnabled` → default byte-identical. Save: per-vehicle timetable fields + `timetablesEnabled` in `WaterAirManagerState`.
+- 4 oracles added (`test/sim/timetable_v1.test.ts`, 13 total): ship timetable replay-deterministic + save round-trip (hash-identical); aircraft timetable replay-deterministic; **aircraft auto-separation staggers two planes** (offsets 0/120 for a 240-tick cycle).
+
+**Gate**: typecheck clean · lint clean · **553 tests** (+4) · determinism byte-identical (3/3; opt-in guarded hash) · build green.
+
 ### V1 — Shared timetable engine + road-vehicle timetables (2026-07-23, tag v0.34.0-v1)
 
 Extends the P11e train timetable model (spec 22) to stops-based vehicles via a **shared engine**, wired into road vehicles first (ships/aircraft are the mechanical follow-on — same engine).

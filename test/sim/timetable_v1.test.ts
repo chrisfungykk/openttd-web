@@ -11,9 +11,11 @@ import { saveGame, loadGame } from '../../src/sim/save';
 import { ClearGround, makeClear } from '../../src/sim/clear';
 import { RoadBits, RvState, resetRvIds } from '../../src/sim/road';
 import { resetTrainIds } from '../../src/sim/train';
+import { resetWaterAirIds } from '../../src/sim/watervehicles';
+import { TileType } from '../../src/sim/map';
 import { ttTotalDuration, ttUpdate, ttWaitRemaining, ttSetStart, type TtVehicle } from '../../src/sim/timetable';
 
-beforeEach(() => { resetRvIds(); resetTrainIds(); });
+beforeEach(() => { resetRvIds(); resetTrainIds(); resetWaterAirIds(); });
 
 function tt(over: Partial<TtVehicle> = {}): TtVehicle {
   return {
@@ -134,5 +136,93 @@ describe('V1 road-vehicle timetables (functional)', () => {
     expect(loaded.state.roadVehicles.timetablesEnabled).toBe(true);
     expect(loaded.state.roadVehicles.vehicles.get(1)!.waitTimes).toEqual([30, 30]);
     expect(loaded.hash()).toBe(sim.hash());
+  });
+});
+
+// --- Ships + aircraft share the same engine (V1 three-manager goal) ---------
+function waterSim(seed = 0x5b1b): Simulation {
+  const sim = new Simulation(seed, { mapSizeX: 128, mapSizeY: 128 });
+  const m = sim.state.map;
+  m.height.fill(2);
+  for (let t = 0; t < m.size; t++) makeClear(m, t, ClearGround.Grass, 0);
+  for (let y = 40; y <= 60; y++) for (let x = 20; x <= 60; x++) {
+    const t = m.tileXY(x, y);
+    m.setTileHeight(t, 0); m.setTileType(t, TileType.Water); m.m5[t] = 0;
+  }
+  return sim;
+}
+
+describe('V1 ship timetables', () => {
+  function shipRoute(sim: Simulation): number {
+    const s = sim.state;
+    const d1 = s.waterAir.buildDock(s.map.tileXY(25, 50));
+    const d2 = s.waterAir.buildDock(s.map.tileXY(55, 50));
+    s.cargoGenerators.push({ stationId: d1.stationId!, cargo: 'oil', amountPerDay: 60 });
+    const buy = s.waterAir.buyShip(d1.stationId!, 0);
+    s.waterAir.setShipStops(buy.shipId!, [d1.stationId!, d2.stationId!]);
+    return buy.shipId!;
+  }
+
+  it('an enabled ship timetable starts + runs deterministically', () => {
+    const run = (): string => {
+      resetWaterAirIds();
+      const sim = waterSim();
+      sim.state.waterAir.enableTimetables();
+      const id = shipRoute(sim);
+      sim.state.waterAir.setShipTimetable(id, [30, 30], [20, 20]);
+      sim.run(6000);
+      return sim.hash();
+    };
+    expect(run()).toBe(run());
+  });
+
+  it('ship timetable round-trips through save', () => {
+    const sim = waterSim();
+    sim.state.waterAir.enableTimetables();
+    const id = shipRoute(sim);
+    sim.state.waterAir.setShipTimetable(id, [30, 30], [20, 20]);
+    sim.run(2000);
+    const loaded = loadGame(saveGame(sim));
+    expect(loaded.state.waterAir.timetablesEnabled).toBe(true);
+    expect(loaded.state.waterAir.ships.get(id)!.waitTimes).toEqual([20, 20]);
+    expect(loaded.hash()).toBe(sim.hash());
+  });
+});
+
+describe('V1 aircraft timetables', () => {
+  it('an enabled aircraft timetable starts + runs deterministically', () => {
+    const run = (): string => {
+      resetWaterAirIds();
+      const sim = waterSim();
+      const s = sim.state;
+      s.waterAir.enableTimetables();
+      const a1 = s.waterAir.buildAirport(20, 20);
+      const a2 = s.waterAir.buildAirport(90, 90);
+      s.cargoGenerators.push({ stationId: a1.stationId!, cargo: 'passengers', amountPerDay: 80 });
+      const buy = s.waterAir.buyAircraft(a1.stationId!, 0);
+      s.waterAir.setAircraftStops(buy.planeId!, [a1.stationId!, a2.stationId!]);
+      s.waterAir.setAircraftTimetable(buy.planeId!, [80, 80], [40, 40]);
+      sim.run(8000);
+      return sim.hash();
+    };
+    expect(run()).toBe(run());
+  });
+
+  it('aircraft auto-separation staggers two planes on the same route', () => {
+    const sim = waterSim();
+    const s = sim.state;
+    s.waterAir.enableTimetables();
+    const a1 = s.waterAir.buildAirport(20, 20);
+    const a2 = s.waterAir.buildAirport(90, 90);
+    const p1 = s.waterAir.buyAircraft(a1.stationId!, 0);
+    const p2 = s.waterAir.buyAircraft(a1.stationId!, 0);
+    s.waterAir.setAircraftStops(p1.planeId!, [a1.stationId!, a2.stationId!]);
+    s.waterAir.setAircraftStops(p2.planeId!, [a1.stationId!, a2.stationId!]);
+    s.waterAir.setAircraftTimetable(p1.planeId!, [80, 80], [40, 40]);
+    s.waterAir.setAircraftTimetable(p2.planeId!, [80, 80], [40, 40]);
+    expect(s.waterAir.setAircraftTimetableStart([p1.planeId!, p2.planeId!], 1000)).toBe(true);
+    // total = (80+40)*2 = 240, 2 planes → offsets 0 / 120.
+    expect(s.waterAir.aircraft.get(p1.planeId!)!.timetableStart).toBe(1000);
+    expect(s.waterAir.aircraft.get(p2.planeId!)!.timetableStart).toBe(1120);
   });
 });

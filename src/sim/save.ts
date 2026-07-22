@@ -217,6 +217,12 @@ export function saveGame(sim: Simulation): Uint8Array {
       loadCycle: sh.loadCycle,
       breakdown: sh.breakdown,
       breakdownFlag: sh.breakdownFlag,
+      travelTimes: sh.travelTimes,
+      waitTimes: sh.waitTimes,
+      currentOrderTime: sh.currentOrderTime,
+      latenessCounter: sh.latenessCounter,
+      timetableStart: sh.timetableStart,
+      timetableStarted: sh.timetableStarted,
     })),
     aircraft: [...s.waterAir.aircraft.values()].map((ac) => ({
       id: ac.id,
@@ -238,6 +244,12 @@ export function saveGame(sim: Simulation): Uint8Array {
       crashed: ac.crashed,
       crashCtr: ac.crashCtr,
       victims: ac.victims,
+      travelTimes: ac.travelTimes,
+      waitTimes: ac.waitTimes,
+      currentOrderTime: ac.currentOrderTime,
+      latenessCounter: ac.latenessCounter,
+      timetableStart: ac.timetableStart,
+      timetableStarted: ac.timetableStarted,
     })),
     stations: [...s.stationManager.stations.values()].map((st) => ({
       id: st.id,
@@ -442,6 +454,12 @@ export function loadGame(bytes: Uint8Array): Simulation {
     sh.loadCycle = shd['loadCycle'] as number;
     sh.breakdown = (shd['breakdown'] as VehicleBreakdown | null) ?? null;
     sh.breakdownFlag = (shd['breakdownFlag'] as boolean) ?? false;
+    sh.travelTimes = (shd['travelTimes'] as number[]) ?? [];
+    sh.waitTimes = (shd['waitTimes'] as number[]) ?? [];
+    sh.currentOrderTime = (shd['currentOrderTime'] as number) ?? 0;
+    sh.latenessCounter = (shd['latenessCounter'] as number) ?? 0;
+    sh.timetableStart = (shd['timetableStart'] as number) ?? 0;
+    sh.timetableStarted = (shd['timetableStarted'] as boolean) ?? false;
     s.waterAir.ships.set(sh.id, sh);
   }
 
@@ -467,6 +485,12 @@ export function loadGame(bytes: Uint8Array): Simulation {
     ac.crashed = (acd['crashed'] as boolean) ?? false;
     ac.crashCtr = (acd['crashCtr'] as number) ?? 0;
     ac.victims = (acd['victims'] as number) ?? 0;
+    ac.travelTimes = (acd['travelTimes'] as number[]) ?? [];
+    ac.waitTimes = (acd['waitTimes'] as number[]) ?? [];
+    ac.currentOrderTime = (acd['currentOrderTime'] as number) ?? 0;
+    ac.latenessCounter = (acd['latenessCounter'] as number) ?? 0;
+    ac.timetableStart = (acd['timetableStart'] as number) ?? 0;
+    ac.timetableStarted = (acd['timetableStarted'] as boolean) ?? false;
     s.waterAir.aircraft.set(ac.id, ac);
   }
 

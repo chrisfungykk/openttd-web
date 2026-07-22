@@ -17,6 +17,7 @@ import { Prices } from './prices';
 import { StationManager } from './station';
 import { Randomizer } from './random';
 import { DAY_TICKS } from './tick';
+import { ttUpdate, ttWaitRemaining, ttSetStart } from './timetable';
 import {
   checkVehicleBreakdown, engineReliability, handleBreakdown, newBreakdownState,
   serviceVehicle as serviceBreakdown, startupEngineReliability,
@@ -90,6 +91,13 @@ export class Ship {
   stops: number[] = [];
   currentStop = 0;
   loadCycle = 0;
+  /** Timetable (V1) — per-stop travel/wait ticks + running counters. */
+  travelTimes: number[] = [];
+  waitTimes: number[] = [];
+  currentOrderTime = 0;
+  latenessCounter = 0;
+  timetableStart = 0;
+  timetableStarted = false;
   /** Breakdown state (P4f). Null unless breakdowns are enabled. */
   breakdown: VehicleBreakdown | null = null;
   breakdownFlag = false;
@@ -118,6 +126,13 @@ export class Aircraft {
   mailAboard = 0;
   cargoSource = 0;
   cargoLoadTick = 0;
+  /** Timetable (V1) — per-stop travel/wait ticks + running counters. */
+  travelTimes: number[] = [];
+  waitTimes: number[] = [];
+  currentOrderTime = 0;
+  latenessCounter = 0;
+  timetableStart = 0;
+  timetableStarted = false;
   /** Breakdown state (P4f). Null unless breakdowns are enabled. */
   breakdown: VehicleBreakdown | null = null;
   breakdownFlag = false;
@@ -146,6 +161,8 @@ export interface WaterAirManagerState {
   /** E1: airport layout type per station + FSM-depth opt-in flag (B7). */
   airportType?: [number, number][];
   airportFsmDepthEnabled?: boolean;
+  /** V1: ship/aircraft timetables opt-in flag. */
+  timetablesEnabled?: boolean;
 }
 
 const DEFAULT_WA_BASE_LIFE = 8; // years — ShipSpec/AircraftSpec carry no lifelength
@@ -186,6 +203,29 @@ export class WaterAirManager {
    * else it keeps circling — enabling airport congestion (intl w/o lock).
    */
   airportFsmDepthEnabled = false;
+
+  /** Timetables (V1). Opt-in — off by default (fixtures byte-identical). Ships +
+   *  aircraft share the P11e engine via the stops-based `TtVehicle` interface. */
+  timetablesEnabled = false;
+  enableTimetables(): void { this.timetablesEnabled = true; }
+  setShipTimetable(id: number, travel: number[], wait: number[]): boolean {
+    const s = this.ships.get(id);
+    if (!s) return false;
+    s.travelTimes = travel.slice(); s.waitTimes = wait.slice();
+    return true;
+  }
+  setAircraftTimetable(id: number, travel: number[], wait: number[]): boolean {
+    const a = this.aircraft.get(id);
+    if (!a) return false;
+    a.travelTimes = travel.slice(); a.waitTimes = wait.slice();
+    return true;
+  }
+  setShipTimetableStart(ids: number[], startTick: number): boolean {
+    return ttSetStart(ids.map((i) => this.ships.get(i)).filter((v): v is Ship => !!v), startTick);
+  }
+  setAircraftTimetableStart(ids: number[], startTick: number): boolean {
+    return ttSetStart(ids.map((i) => this.aircraft.get(i)).filter((v): v is Aircraft => !!v), startTick);
+  }
   hooks: WAHooks = {};
 
   // Breakdowns (P4f). Opt-in — off by default so fixtures are byte-identical.
@@ -316,6 +356,7 @@ export class WaterAirManager {
       crashRngState: this._crashRng ? [this._crashRng.state[0], this._crashRng.state[1]] : null,
       airportType: [...this.airportType.entries()],
       airportFsmDepthEnabled: this.airportFsmDepthEnabled,
+      timetablesEnabled: this.timetablesEnabled,
     };
   }
   restoreState(st: WaterAirManagerState): void {
@@ -340,6 +381,7 @@ export class WaterAirManager {
     // E1: airport layout types + FSM-depth flag (?? defaults for pre-v6 saves).
     this.airportType = new Map(st.airportType ?? []);
     this.airportFsmDepthEnabled = st.airportFsmDepthEnabled ?? false;
+    this.timetablesEnabled = st.timetablesEnabled ?? false;
   }
 
   // --- Build ---------------------------------------------------------------
@@ -475,6 +517,7 @@ export class WaterAirManager {
     const newDay = this.breakdownsEnabled && this.bdTick % DAY_TICKS === 0;
 
     for (const ship of this.ships.values()) {
+      if (this.timetablesEnabled) ship.currentOrderTime++;
       if (ship.state === VState.Moving) {
         // P4f: a broken ship holds until its breakdown delay expires.
         if (this.breakdownsEnabled && ship.breakdown && this.stepBreakdown(ship.breakdown, ship.curSpeed, newDay)) {
@@ -485,6 +528,8 @@ export class WaterAirManager {
         }
         ship.breakdownFlag = false;
         this.moveShip(ship);
+        // Arrival: a travel leg just finished (Moving → AtStop this tick).
+        if (this.timetablesEnabled && (ship.state as VState) === VState.AtStop) ttUpdate(ship, true, tick);
       } else if (ship.state === VState.AtStop && ship.stops.length > 0) {
         ship.loadCycle++;
         if (ship.loadCycle >= WaterAirManager.LOAD_CYCLE) {
@@ -537,6 +582,11 @@ export class WaterAirManager {
         return;
       }
     }
+    // Depart — hold at the stop until the timetabled wait elapses.
+    if (this.timetablesEnabled) {
+      if (ship.currentOrderTime < ttWaitRemaining(ship)) return;
+      ttUpdate(ship, false, tick);
+    }
     ship.currentStop = (ship.currentStop + 1) % ship.stops.length;
     this.routeShip(ship);
   }
@@ -547,6 +597,7 @@ export class WaterAirManager {
       if (this.handleCrashedAircraft(plane)) this.aircraft.delete(plane.id);
       return;
     }
+    if (this.timetablesEnabled) plane.currentOrderTime++;
     switch (plane.state) {
       case VState.AtStop: {
         if (plane.stops.length === 0) return;
@@ -620,6 +671,8 @@ export class WaterAirManager {
           plane.state = VState.AtStop;
           plane.loadCycle = 0;
           plane.cruiseProgress = 0;
+          // Arrival: the travel (flight) leg just finished.
+          if (this.timetablesEnabled) ttUpdate(plane, true, tick);
         }
         return;
       }
@@ -663,7 +716,11 @@ export class WaterAirManager {
       }
     }
 
-    // Next stop
+    // Next stop — hold at the gate until the timetabled wait elapses.
+    if (this.timetablesEnabled) {
+      if (plane.currentOrderTime < ttWaitRemaining(plane)) return;
+      ttUpdate(plane, false, tick);
+    }
     plane.currentStop = (plane.currentStop + 1) % plane.stops.length;
     const next = plane.stops[plane.currentStop]!;
     if (next !== plane.atStation) {
