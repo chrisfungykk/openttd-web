@@ -1,0 +1,61 @@
+/**
+ * Order-editing commands (UI-I4) — the command-stream front for the pure edits
+ * in `orders_edit.ts`, mirroring order_cmd.cpp (CmdInsertOrder / CmdDeleteOrder /
+ * CmdMoveOrder / CmdModifyOrder / CmdSkipToOrder). Command-created ⇒ determinism
+ * corpus untouched (these only run when a player edits orders).
+ */
+
+import { registerCommand } from '../command';
+import type { TrainOrder } from '../train';
+import {
+  insertOrder,
+  deleteOrder,
+  moveOrder,
+  setOrderFlag,
+  skipToOrder,
+  type OrderFlag,
+} from '../orders_edit';
+
+export function registerOrderCommands(): void {
+  // order_insert {train, at, otype: 's'|'d', tile}
+  registerCommand('order_insert', (state, cmd) => {
+    const t = state.trainManager.trains.get(Number(cmd.payload['train']));
+    if (!t) return;
+    const otype = String(cmd.payload['otype'] ?? 's');
+    const tile = Number(cmd.payload['tile']);
+    const order: TrainOrder =
+      otype === 'd' ? { type: 'goto_depot', tile } : { type: 'goto_station', tile };
+    insertOrder(t, Number(cmd.payload['at'] ?? t.orders.length), order);
+  });
+
+  // order_delete {train, at}
+  registerCommand('order_delete', (state, cmd) => {
+    const t = state.trainManager.trains.get(Number(cmd.payload['train']));
+    if (t) deleteOrder(t, Number(cmd.payload['at']));
+  });
+
+  // order_move {train, from, to}
+  registerCommand('order_move', (state, cmd) => {
+    const t = state.trainManager.trains.get(Number(cmd.payload['train']));
+    if (t) moveOrder(t, Number(cmd.payload['from']), Number(cmd.payload['to']));
+  });
+
+  // order_set_flags {train, at, flag: fullLoad|noLoad|noUnload|transfer, value: 0|1}
+  registerCommand('order_set_flags', (state, cmd) => {
+    const t = state.trainManager.trains.get(Number(cmd.payload['train']));
+    if (t) {
+      setOrderFlag(
+        t,
+        Number(cmd.payload['at']),
+        String(cmd.payload['flag']) as OrderFlag,
+        Number(cmd.payload['value']) === 1,
+      );
+    }
+  });
+
+  // order_skip_to {train, at}
+  registerCommand('order_skip_to', (state, cmd) => {
+    const t = state.trainManager.trains.get(Number(cmd.payload['train']));
+    if (t) skipToOrder(t, Number(cmd.payload['at']));
+  });
+}

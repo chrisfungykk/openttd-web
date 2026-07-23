@@ -42,6 +42,19 @@ The `scrollbar` widget was decorative — long lists grew the window unbounded, 
 
 **Deferred (UI-I3 continuation)**: converting the town / station / industry list windows to `openListWindow` (fleet is the exemplar); directory-row → camera-centre; keyboard paging (Home/End/PgUp/PgDn); horizontal scroll. `window_fleetlist.ts` is now superseded by `window_list.ts` (kept, unreferenced).
 
+### UI-I4 — Order editing (2026-07-23, tag v0.37.3-uii4)
+
+The biggest playability item: OTTD's core loop is editing orders. Adds the order-edit command layer (over the existing `TrainOrder` model) and makes the orders window interactive. Spec `docs/spec/22 §Order editing`.
+
+- `src/sim/orders_edit.ts` (new, pure/integer/no-RNG) — the index-preserving edits of order_cmd.cpp: `insertOrder`/`deleteOrder`/`moveOrder`/`setOrderFlag`/`skipToOrder`, each fixing up the two dangling references — the vehicle's `currentOrder` cursor **and** every conditional order's `skipTo` target — exactly as upstream fixes `cur_real_order_index` + the OrderList targets across shared vehicles (insert shifts ≥ point up; delete shifts down + resets a target == deleted; move remaps via `remapIndex`; flags full↔noLoad / noUnload↔transfer mutually exclusive).
+- `src/sim/commands/orders.ts` (new) — `order_insert` / `order_delete` / `order_move` / `order_set_flags` / `order_skip_to` command fronts, registered in `simulation.ts`. **Command-created ⇒ determinism corpus byte-identical** (they only run when a player edits).
+- `src/ui/pix/window_orders.ts` — now interactive: a scrollable, selectable order list (row-click select + highlight, wheel scroll) with **Delete · Up · Down · Skip** and the **Full / NoLoad / NoUnld / Xfer** flag toggles. Sim-free (flags pass as strings); `src/app/main.ts` wires each button to a `submitCmd('order_*')` for the train, edits appearing on the next day-boundary live refresh (UI-I1).
+- 8 oracles (`test/sim/orders_edit_v.test.ts`): insert/delete/move cursor + conditional-target fix-ups; delete-wrap; flag mutual exclusion + non-station reject; skip clamp; **replay-deterministic command stream** (identical edits → identical order state); out-of-range edit is a safe no-op.
+
+**Gate**: typecheck clean · lint clean · **642 tests** (+8) · determinism byte-identical (3/3; order commands opt-in, corpus untouched) · build green.
+
+**Deferred (UI-I4 continuation)**: insert-stop via a viewport station pick (window offers select/delete/move/skip/flag; `order_insert` already carries a tile programmatically); conditional-order variable/comparator editing in-window; the same editor for road/ship/aircraft stop lists; timetable-edit pane.
+
 ## RUN: Full-Parity Mega-Run (active, started 2026-07-22)
 
 Plan `~/.claude/plans/most-of-the-functions-mossy-quokka.md`: Track E (Persistence/editor) → V (Vehicle-parity sim) → G (SOTA graphics) → UI (window parity). Non-stop within a track; git-tracked at each phase. Determinism byte-identical throughout (all new state opt-in/command-created/guarded-hash).

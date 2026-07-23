@@ -451,7 +451,24 @@ async function startGame(sim: Simulation, veil: HTMLElement): Promise<void> {
       const actions = t0
         ? [{ text: 'Details', onClick: (): void => gwin['__openVehicleDetails']!(t0.id) }]
         : [];
-      openOnce(`orders:${t0?.id ?? '-'}`, () => openOrders(pixMgr, title, provider, actions));
+      // UI-I4 order editing: the buttons enqueue order_* commands for this train
+      // (command-stream only → determinism-safe). Edits appear on the next
+      // day-boundary live refresh.
+      const edit = t0
+        ? {
+            onDelete: (sel: number): void => submitCmd('order_delete', { train: t0.id, at: sel }),
+            onMoveUp: (sel: number): void => { if (sel > 0) submitCmd('order_move', { train: t0.id, from: sel, to: sel - 1 }); },
+            onMoveDown: (sel: number): void => submitCmd('order_move', { train: t0.id, from: sel, to: sel + 1 }),
+            onSkip: (sel: number): void => submitCmd('order_skip_to', { train: t0.id, at: sel }),
+            onToggle: (sel: number, flag: string): void => {
+              const t = sim.state.trainManager.trains.get(t0.id);
+              const o = t?.orders[sel] as Record<string, unknown> | undefined;
+              const cur = o?.[flag] === true ? 1 : 0;
+              submitCmd('order_set_flags', { train: t0.id, at: sel, flag, value: cur ? 0 : 1 });
+            },
+          }
+        : undefined;
+      openOnce(`orders:${t0?.id ?? '-'}`, () => openOrders(pixMgr, title, provider, actions, edit));
     },
     // UI2: Vehicle details pane (age/cost/speed/reliability/capacity). First train.
     // UI-I1: provider re-reads the consist each refresh (profit/reliability tick).
