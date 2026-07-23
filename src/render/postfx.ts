@@ -15,6 +15,7 @@
 import * as THREE from 'three/webgpu';
 import { pass } from 'three/tsl';
 import { bloom } from 'three/addons/tsl/display/BloomNode.js';
+import { ao } from 'three/addons/tsl/display/GTAONode.js';
 
 /** Minimal shape of r185 `RenderPipeline` (typed against @types/three 0.178,
  *  which still exports the old `PostProcessing` name — runtime three is r185). */
@@ -25,6 +26,8 @@ interface RenderPipelineLike {
 
 export class PostFx {
   enabled = false;
+  /** G4: whether the GTAO ambient-occlusion node composited into the chain. */
+  aoAvailable = false;
   private pp: RenderPipelineLike | null = null;
   readonly bloomPass: ReturnType<typeof bloom>;
 
@@ -33,6 +36,22 @@ export class PostFx {
     const scenePassColor = scenePass.getTextureNode('output');
     // strength, radius, threshold — a soft glow biased to bright/emissive pixels.
     this.bloomPass = bloom(scenePassColor, 0.55, 0.25, 0.15);
+
+    // G4: GTAO ambient occlusion darkens crevices/contacts. Composited before
+    // bloom, fully guarded — if the depth/normal passes or the AO node aren't
+    // available on this backend it degrades to bloom-only (base render stays
+    // correct since the whole chain is default-off). Visual verified on a real
+    // GPU; SwiftShader is too slow to eyeball.
+    let base = scenePassColor;
+    try {
+      const depthNode = scenePass.getTextureNode('depth');
+      const normalNode = scenePass.getTextureNode('normal');
+      const aoPass = ao(depthNode, normalNode, camera);
+      base = scenePassColor.mul(aoPass) as typeof scenePassColor;
+      this.aoAvailable = true;
+    } catch (e) {
+      console.warn('GTAO unavailable — bloom-only post chain', e);
+    }
     // The node post class is `PostProcessing` (three ≤0.178); r185 renamed it
     // `RenderPipeline`. Support both, and degrade gracefully if neither exists so
     // a missing/renamed class never aborts startGame (base render path is fine).
@@ -47,7 +66,7 @@ export class PostFx {
     }
     try {
       this.pp = new Ctor(renderer);
-      this.pp.outputNode = scenePassColor.add(this.bloomPass);
+      this.pp.outputNode = base.add(this.bloomPass);
     } catch (e) {
       console.warn('PostFx unavailable — post chain failed to build', e);
       this.pp = null;

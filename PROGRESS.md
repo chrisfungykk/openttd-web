@@ -74,6 +74,15 @@ Opens Track UI with the Land Area Information window (misc_gui.cpp `ShowLandInfo
 
 ## Track G — SOTA graphics (started 2026-07-23)
 
+### G4 (slice 1) — GTAO ambient occlusion (2026-07-23, tag v0.35.3-g4)
+
+Adds the GTAO ambient-occlusion node to the post-fx chain — crevices/contacts darken — the AO item deferred from G-P5. Presentation-only.
+
+- `src/render/postfx.ts` — imports `ao` (three GTAONode), composites `sceneColor.mul(ao(depth, normal, camera))` **before** bloom, **fully guarded**: if the backend's scene pass lacks depth/normal or the AO node fails to construct, it degrades to bloom-only (and the whole chain stays default-off, so the base `render(scene,camera)` path is always correct). `aoAvailable` flag reports the outcome.
+- Gate: typecheck clean · lint clean · **585 tests** (render-only, unchanged) · determinism byte-identical (no `src/sim` touch) · build green (GTAO node imports + bundles). **Visual is owner-GPU-verified** — SwiftShader (~2 fps headless) can't eyeball AO, same as G-P1 bloom.
+
+**Deferred (owner-GPU)**: on-device GTAO strength/radius tuning + fps impact; SSAO fallback for the WebGL2 path; the `DISABLED_SIZES` 512²/4096² flip + CSM cascades (G1, real-GPU only).
+
 ### G3b — Climate terrain bands: snow-line + desert (2026-07-23, tag v0.35.2-g3b)
 
 Terrain colour now varies by climate — arctic drops the snow line, tropic paints sandy desert lowlands — the landscape-richness item from G3. Presentation-only.
