@@ -53,7 +53,7 @@ import { openListWindow } from '../ui/pix/window_list';
 import { openOrders } from '../ui/pix/window_orders';
 import { orderLines } from '../ui/order_format';
 import { openVehicleDetails } from '../ui/pix/window_vehicledetails';
-import { vehicleDetailLines } from '../ui/vehicle_details';
+import { vehicleDetailLines, simpleVehicleDetailLines } from '../ui/vehicle_details';
 import { engineRunningCost } from '../sim/data/rail_engines';
 import { openIndustryView } from '../ui/pix/window_industryview';
 import { openCompanyStats } from '../ui/pix/window_companystats';
@@ -346,6 +346,116 @@ async function startGame(sim: Simulation, veil: HTMLElement): Promise<void> {
   // after the `__open*` globals below are assigned, so referencing them lazily
   // is safe. The pause/speed direct controls delegate to the Toolbar instance.
   const gwin = window as unknown as Record<string, (a?: number) => void>;
+
+  // pD2: per-kind vehicle-details opener. Trains keep their rich pane (consist
+  // weight/power/profit/reliability + Orders/Depot/Clone); road/ship/aircraft
+  // get the lighter per-type pane + Start/Stop (+ Clone for road). All actions
+  // enqueue commands (command-stream → determinism-safe).
+  const openVehDetails = (kind: 'train' | 'road' | 'ship' | 'aircraft', id?: number): void => {
+    const s = sim.state;
+    if (kind === 'train') {
+      const trainOf = () => typeof id === 'number'
+        ? s.trainManager.trains.get(id) : [...s.trainManager.trains.values()][0];
+      const t0 = trainOf();
+      const title = t0 ? `Train #${t0.id}` : 'Vehicle';
+      const provider = (): string[] => {
+        const t = trainOf();
+        if (!t) return [];
+        const capMap = new Map<string, number>();
+        for (const p of t.parts) {
+          if (p.spec.cargo && p.spec.capacity > 0) {
+            capMap.set(p.spec.cargo, (capMap.get(p.spec.cargo) ?? 0) + p.spec.capacity);
+          }
+        }
+        const priceOf = (base: number): number => s.prices.computeBase(base);
+        const runningCost = t.parts.reduce((sum, p) => sum + engineRunningCost(p.spec, priceOf), 0);
+        return vehicleDetailLines({
+          ageYears: Math.floor((s.tick - t.buildTick) / (DAY_TICKS * 365)),
+          maxAgeYears: t.parts[0]?.spec.baseLife ?? 0,
+          runningCost,
+          maxSpeed: t.cache.maxSpeed === 0xffff ? 0 : t.cache.maxSpeed,
+          weight: t.cache.weight,
+          power: t.cache.power,
+          profitThisYear: t.profitThisYear,
+          profitLastYear: t.profitLastYear,
+          reliability: t.breakdown ? Math.trunc((t.breakdown.reliability * 100) / 0xffff) : 100,
+          breakdownsSince: t.breakdown?.breakdownsSinceService ?? 0,
+          capacities: [...capMap.entries()].map(([cargo, amount]) => ({ cargo, amount })),
+        });
+      };
+      const actions = t0
+        ? [
+            { text: 'Orders', onClick: (): void => gwin['__openOrders']!(t0.id) },
+            { text: 'Start/Stop', onClick: (): void => submitCmd('vehicle_start_stop', { train: t0.id }) },
+            { text: 'Depot', onClick: (): void => submitCmd('vehicle_send_to_depot', { train: t0.id }) },
+            { text: 'Clone', onClick: (): void => submitCmd('vehicle_clone', { train: t0.id }) },
+          ]
+        : [];
+      openOnce(`vehdetails:train:${t0?.id ?? '-'}`, () => openVehicleDetails(pixMgr, title, provider, actions));
+      return;
+    }
+    if (typeof id !== 'number') return;
+    if (kind === 'road') {
+      const get = () => s.roadVehicles.vehicles.get(id);
+      if (!get()) return;
+      const provider = (): string[] => {
+        const v = get();
+        if (!v) return [];
+        return simpleVehicleDetailLines({
+          kind: 'Road', name: v.spec.name ?? String(v.spec.id), state: v.state,
+          maxSpeed: v.spec.maxSpeed, speedUnit: 'km/h (½-units)', loaded: v.cargoAmount,
+          stops: v.stops.length, crashed: v.crashed,
+          capacities: v.spec.capacity > 0 ? [{ cargo: v.spec.cargo, amount: v.spec.capacity }] : [],
+        });
+      };
+      const actions = [
+        { text: 'Start/Stop', onClick: (): void => submitCmd('vehicle_start_stop', { id, kind: 'road' }) },
+        { text: 'Clone', onClick: (): void => submitCmd('vehicle_clone', { id, kind: 'road' }) },
+      ];
+      openOnce(`vehdetails:road:${id}`, () => openVehicleDetails(pixMgr, `Road #${id}`, provider, actions));
+      return;
+    }
+    if (kind === 'ship') {
+      const get = () => s.waterAir.ships.get(id);
+      if (!get()) return;
+      const provider = (): string[] => {
+        const v = get();
+        if (!v) return [];
+        return simpleVehicleDetailLines({
+          kind: 'Ship', name: v.spec.name ?? String(v.spec.id), state: v.state,
+          maxSpeed: v.spec.maxSpeed, speedUnit: 'km/h', loaded: v.cargoAmount,
+          stops: v.stops.length,
+          capacities: v.spec.capacity > 0 ? [{ cargo: v.spec.cargo, amount: v.spec.capacity }] : [],
+        });
+      };
+      const actions = [
+        { text: 'Start/Stop', onClick: (): void => submitCmd('vehicle_start_stop', { id, kind: 'ship' }) },
+      ];
+      openOnce(`vehdetails:ship:${id}`, () => openVehicleDetails(pixMgr, `Ship #${id}`, provider, actions));
+      return;
+    }
+    // aircraft
+    const get = () => s.waterAir.aircraft.get(id);
+    if (!get()) return;
+    const provider = (): string[] => {
+      const v = get();
+      if (!v) return [];
+      return simpleVehicleDetailLines({
+        kind: 'Aircraft', name: v.spec.name ?? String(v.spec.id), state: v.state,
+        maxSpeed: v.spec.maxSpeedUnits, speedUnit: 'units', loaded: v.paxAboard + v.mailAboard,
+        stops: v.stops.length, crashed: v.crashed,
+        capacities: [
+          { cargo: 'passengers', amount: v.spec.passengerCapacity },
+          { cargo: 'mail', amount: v.spec.mailCapacity },
+        ],
+      });
+    };
+    const actions = [
+      { text: 'Start/Stop', onClick: (): void => submitCmd('vehicle_start_stop', { id, kind: 'air' }) },
+    ];
+    openOnce(`vehdetails:air:${id}`, () => openVehicleDetails(pixMgr, `Aircraft #${id}`, provider, actions));
+  };
+
   const menubarHooks: MenubarHooks = {
     'build.land': openLand,
     'build.rail': openRail,
@@ -528,7 +638,8 @@ async function startGame(sim: Simulation, veil: HTMLElement): Promise<void> {
         visibleRows: 12,
         onRowClick: (i): void => {
           const e = entries[i];
-          if (e?.kind === 'train') gwin['__openVehicleDetails']!(e.id);
+          // pD2: open the detail pane for the row's kind (train/road/ship/aircraft).
+          if (e) openVehDetails(e.kind as 'train' | 'road' | 'ship' | 'aircraft', e.id);
         },
       }));
     },
@@ -569,53 +680,9 @@ async function startGame(sim: Simulation, veil: HTMLElement): Promise<void> {
         : undefined;
       openOnce(`orders:${t0?.id ?? '-'}`, () => openOrders(pixMgr, title, provider, actions, edit));
     },
-    // UI2: Vehicle details pane (age/cost/speed/reliability/capacity). First train.
-    // UI-I1: provider re-reads the consist each refresh (profit/reliability tick).
-    __openVehicleDetails: (id?: number): void => {
-      const trainOf = () => typeof id === 'number'
-        ? sim.state.trainManager.trains.get(id)
-        : [...sim.state.trainManager.trains.values()][0];
-      const t0 = trainOf();
-      const title = t0 ? `Train #${t0.id}` : 'Vehicle';
-      const provider = (): string[] => {
-        const s = sim.state;
-        const t = trainOf();
-        if (!t) return [];
-        // Total capacity per cargo across the consist (train_gui.cpp:446-458).
-        const capMap = new Map<string, number>();
-        for (const p of t.parts) {
-          if (p.spec.cargo && p.spec.capacity > 0) {
-            capMap.set(p.spec.cargo, (capMap.get(p.spec.cargo) ?? 0) + p.spec.capacity);
-          }
-        }
-        const priceOf = (base: number): number => s.prices.computeBase(base);
-        const runningCost = t.parts.reduce((sum, p) => sum + engineRunningCost(p.spec, priceOf), 0);
-        return vehicleDetailLines({
-          ageYears: Math.floor((s.tick - t.buildTick) / (DAY_TICKS * 365)),
-          maxAgeYears: t.parts[0]?.spec.baseLife ?? 0,
-          runningCost,
-          maxSpeed: t.cache.maxSpeed === 0xffff ? 0 : t.cache.maxSpeed,
-          weight: t.cache.weight,
-          power: t.cache.power,
-          profitThisYear: t.profitThisYear,
-          profitLastYear: t.profitLastYear,
-          reliability: t.breakdown ? Math.trunc((t.breakdown.reliability * 100) / 0xffff) : 100,
-          breakdownsSince: t.breakdown?.breakdownsSinceService ?? 0,
-          capacities: [...capMap.entries()].map(([cargo, amount]) => ({ cargo, amount })),
-        });
-      };
-      // UI-I2 cross-nav + UI-I5 vehicle actions (start/stop · depot · clone),
-      // each enqueuing a command for this train (command-stream → determinism-safe).
-      const actions = t0
-        ? [
-            { text: 'Orders', onClick: (): void => gwin['__openOrders']!(t0.id) },
-            { text: 'Start/Stop', onClick: (): void => submitCmd('vehicle_start_stop', { train: t0.id }) },
-            { text: 'Depot', onClick: (): void => submitCmd('vehicle_send_to_depot', { train: t0.id }) },
-            { text: 'Clone', onClick: (): void => submitCmd('vehicle_clone', { train: t0.id }) },
-          ]
-        : [];
-      openOnce(`vehdetails:${t0?.id ?? '-'}`, () => openVehicleDetails(pixMgr, title, provider, actions));
-    },
+    // UI2/pD2: Vehicle details pane. Defaults to the first train; the fleet list
+    // dispatches per-kind via openVehDetails (train/road/ship/aircraft).
+    __openVehicleDetails: (id?: number): void => openVehDetails('train', id),
     // UI3: Industry view (production + accepted cargo). Defaults to first industry.
     __openIndustryView: (id?: number): void => {
       const indOf = () => typeof id === 'number'
