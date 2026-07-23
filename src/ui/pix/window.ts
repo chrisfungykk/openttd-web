@@ -36,7 +36,13 @@ export class PixWindow {
   colour: string;
   closed = false;
   /** Optional custom draw pass, run after the widget leaves (e.g. a chart). */
-  postDraw?: (ctx: CanvasRenderingContext2D, win: PixWindow) => void;
+  postDraw?: ((ctx: CanvasRenderingContext2D, win: PixWindow) => void) | undefined;
+  /**
+   * UI-I1 live-window hook: recompute the content tree from fresh sim state.
+   * Set by the opener; called by PixWindowManager.refresh() on the day boundary
+   * (OTTD OnPaint/OnInvalidateData re-read state each draw tick).
+   */
+  refresh?: () => void;
   private leaves: ResolvedWidget[] = [];
   private clickHandlers = new Map<number, () => void>();
 
@@ -55,6 +61,21 @@ export class PixWindow {
     this.w = s.w;
     this.h = s.h + TITLE_H;
     this.leaves = assignLayout(this.root, this.x, this.y + TITLE_H, s.w, s.h);
+  }
+
+  /**
+   * UI-I1: replace the content tree (and optional custom draw pass) with a
+   * freshly-built one, then re-layout in place (position preserved, size
+   * recomputed). `postDraw` is always reassigned — pass undefined to clear a
+   * chart pass when a series empties out.
+   */
+  applyContent(
+    root: NWidgetPart,
+    postDraw?: (ctx: CanvasRenderingContext2D, win: PixWindow) => void,
+  ): void {
+    this.root = root;
+    this.postDraw = postDraw;
+    this.relayout();
   }
 
   widgetRect(id: number): ResolvedWidget | undefined {
@@ -165,6 +186,14 @@ export class PixWindowManager {
     } else if (e.type === 'up') {
       this.dragging = null;
     }
+  }
+
+  /**
+   * UI-I1: re-run each open window's live-refresh provider (rebuild leaves from
+   * current sim state). Throttled by the caller to the game-day boundary.
+   */
+  refresh(): void {
+    for (const w of this.windows) if (!w.closed) w.refresh?.();
   }
 
   /** Redraw all open windows. Call once per frame. */

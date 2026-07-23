@@ -7,20 +7,25 @@
 
 import { PixWindow, type PixWindowManager } from './window';
 import { vbox, label } from './widget';
+import type { NWidgetPart } from './types';
 
 export function openOrders(
   mgr: PixWindowManager,
   title: string,
-  lines: string[],
+  provider: () => string[],
 ): PixWindow {
-  const body = (lines.length > 0 ? lines : ['(no orders)']).map((s) =>
-    label(s, { minWidth: 280, minHeight: 14 }),
-  );
-  const root = vbox([label('Orders', { minWidth: 280, minHeight: 16 }), ...body], {
-    space: 2,
-    pad: [3, 3, 3, 3],
-  });
-  const win = new PixWindow(root, { title, x: 180, y: 70 });
+  const build = (): NWidgetPart => {
+    const lines = provider();
+    const body = (lines.length > 0 ? lines : ['(no orders)']).map((s) =>
+      label(s, { minWidth: 280, minHeight: 14 }),
+    );
+    return vbox([label('Orders', { minWidth: 280, minHeight: 16 }), ...body], {
+      space: 2,
+      pad: [3, 3, 3, 3],
+    });
+  };
+  const win = new PixWindow(build(), { title, x: 180, y: 70 });
+  win.refresh = (): void => win.applyContent(build());
   mgr.add(win);
   return win;
 }

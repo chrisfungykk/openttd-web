@@ -1,5 +1,19 @@
 # Progress
 
+## RUN: UI-Interactivity → Graphics-SOTA → Sim-Depth Mega-Run (active, started 2026-07-23)
+
+Plan `~/.claude/plans/most-of-the-functions-transient-simon.md`: the parity debt is no longer *more windows* but that the windows aren't *alive*. Three tracks sequenced — **UI-I** (window interactivity: live refresh, reachability, scroll, order editing, vehicle actions) → **G6** (SOTA graphics: water v2, streetlights, landscape richness, vehicle silhouettes) → **V6** (sim depth: aircraft FTA integration, per-station catchment, small-parity sweep). Per-phase gate; determinism byte-identical (all new sim behaviour opt-in-flagged / command-created).
+
+### UI-I1 — Live windows (refresh model) (2026-07-23, tag v0.37.0-uii1)
+
+Every pix window used to snapshot sim state at construction and repaint stale leaves. Now open windows re-read their data source on the game-day boundary and rebuild their leaves — OTTD's `OnPaint`/`OnInvalidateData` model (windows re-read state each draw tick).
+
+- `src/ui/pix/window.ts` — `PixWindow` gains a `refresh?: () => void` hook (set by the opener) + `applyContent(root, postDraw?)` (replace the content tree + optional chart pass, re-layout in place: position preserved, size recomputed). `PixWindowManager.refresh()` runs every open window's hook (skips closed).
+- Converted the dynamic windows to a **provider closure** instead of one-shot rows: fleet list, station view, industry view, town directory, orders, vehicle details all take `() => string[]`; company-stats + the standalone graph windows take a data provider (`{rows?,series,xLabels}`) that rebuilds the chart series too (graphs grow live). `src/app/main.ts` openers pass the closures; the frame loop calls `pixMgr.refresh()` beside `toolbar.refresh()` at the day boundary (`main.ts` day-boundary block).
+- 4 oracles (`test/ui/window_refresh.test.ts`): provider re-called on refresh rebuilds leaves from fresh data; unchanged provider → identical leaves (no churn); a growing provider grows the window in place (x/y preserved); `manager.refresh()` drives every open window + skips closed ones.
+
+**Gate**: typecheck clean · lint clean · **620 tests** (+4) · determinism byte-identical (3/3; UI-only, no `src/sim` touch) · build green.
+
 ## RUN: Full-Parity Mega-Run (active, started 2026-07-22)
 
 Plan `~/.claude/plans/most-of-the-functions-mossy-quokka.md`: Track E (Persistence/editor) → V (Vehicle-parity sim) → G (SOTA graphics) → UI (window parity). Non-stop within a track; git-tracked at each phase. Determinism byte-identical throughout (all new state opt-in/command-created/guarded-hash).

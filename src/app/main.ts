@@ -378,142 +378,176 @@ async function startGame(sim: Simulation, veil: HTMLElement): Promise<void> {
       openOnce('landinfo', () => openLandInfo(pixMgr, rows));
     },
     // UI3: Town Directory window (population / houses / growth / city).
+    // UI-I1: provider re-reads the town manager each day-boundary refresh.
     __openTownView: (): void => {
-      const rows = [...sim.state.townManager.towns.values()]
+      const provider = (): string[] => [...sim.state.townManager.towns.values()]
         .sort((a, b) => b.population - a.population)
         .map((t) => `${t.isCity ? '★ ' : ''}${t.name}: pop ${t.population} · ${t.numHouses} houses · ${t.growing ? 'growing' : 'stable'}`);
-      openOnce('townview', () => openTownView(pixMgr, rows));
+      openOnce('townview', () => openTownView(pixMgr, provider));
     },
     // UI3: Station view (waiting cargo + rating per cargo). Defaults to first station.
     __openStationView: (sid?: number): void => {
-      const st = typeof sid === 'number'
+      const stationOf = () => typeof sid === 'number'
         ? sim.state.stationManager.stations.get(sid)
         : [...sim.state.stationManager.stations.values()][0];
-      if (!st) { openOnce('stationview', () => openStationView(pixMgr, 'Station', [])); return; }
-      const rows = [...st.goods.entries()]
-        .filter(([, g]) => g.waiting > 0 || g.hasRating)
-        .map(([cargo, g]) => `${cargo}: ${g.waiting} waiting · rating ${Math.round((g.rating / 255) * 100)}%`);
-      openOnce('stationview', () => openStationView(pixMgr, `Station #${st.id}`, rows));
+      const st0 = stationOf();
+      const title = st0 ? `Station #${st0.id}` : 'Station';
+      const provider = (): string[] => {
+        const st = stationOf();
+        if (!st) return [];
+        return [...st.goods.entries()]
+          .filter(([, g]) => g.waiting > 0 || g.hasRating)
+          .map(([cargo, g]) => `${cargo}: ${g.waiting} waiting · rating ${Math.round((g.rating / 255) * 100)}%`);
+      };
+      openOnce('stationview', () => openStationView(pixMgr, title, provider));
     },
     // UI2: Fleet / vehicle list across all vehicle types.
+    // UI-I1: provider re-walks every manager (profits/states tick live).
     __openFleet: (): void => {
-      const s = sim.state;
-      const rows: string[] = [];
-      for (const t of s.trainManager.trains.values()) rows.push(`Train #${t.id}: ${t.parts.length} cars · state ${t.state} · £${t.profitThisYear}`);
-      for (const rv of s.roadVehicles.vehicles.values()) rows.push(`Road #${rv.id}: ${rv.spec.name ?? rv.spec.id} · state ${rv.state}${rv.crashed ? ' · CRASHED' : ''}`);
-      for (const sh of s.waterAir.ships.values()) rows.push(`Ship #${sh.id}: ${sh.spec.name ?? sh.spec.id} · state ${sh.state}`);
-      for (const ac of s.waterAir.aircraft.values()) rows.push(`Aircraft #${ac.id}: ${ac.spec.name ?? ac.spec.id} · state ${ac.state}${ac.crashed ? ' · CRASHED' : ''}`);
-      openOnce('fleet', () => openFleetList(pixMgr, rows));
+      const provider = (): string[] => {
+        const s = sim.state;
+        const rows: string[] = [];
+        for (const t of s.trainManager.trains.values()) rows.push(`Train #${t.id}: ${t.parts.length} cars · state ${t.state} · £${t.profitThisYear}`);
+        for (const rv of s.roadVehicles.vehicles.values()) rows.push(`Road #${rv.id}: ${rv.spec.name ?? rv.spec.id} · state ${rv.state}${rv.crashed ? ' · CRASHED' : ''}`);
+        for (const sh of s.waterAir.ships.values()) rows.push(`Ship #${sh.id}: ${sh.spec.name ?? sh.spec.id} · state ${sh.state}`);
+        for (const ac of s.waterAir.aircraft.values()) rows.push(`Aircraft #${ac.id}: ${ac.spec.name ?? ac.spec.id} · state ${ac.state}${ac.crashed ? ' · CRASHED' : ''}`);
+        return rows;
+      };
+      openOnce('fleet', () => openFleetList(pixMgr, provider));
     },
     // UI2: Vehicle orders window. Defaults to the first train.
     __openOrders: (id?: number): void => {
-      const s = sim.state;
-      const t = typeof id === 'number'
-        ? s.trainManager.trains.get(id)
-        : [...s.trainManager.trains.values()][0];
-      const title = t ? `Orders — Train #${t.id}` : 'Orders';
-      const lines = t ? orderLines(t.orders) : [];
-      openOnce('orders', () => openOrders(pixMgr, title, lines));
+      const trainOf = () => typeof id === 'number'
+        ? sim.state.trainManager.trains.get(id)
+        : [...sim.state.trainManager.trains.values()][0];
+      const t0 = trainOf();
+      const title = t0 ? `Orders — Train #${t0.id}` : 'Orders';
+      const provider = (): string[] => {
+        const t = trainOf();
+        return t ? orderLines(t.orders) : [];
+      };
+      openOnce('orders', () => openOrders(pixMgr, title, provider));
     },
     // UI2: Vehicle details pane (age/cost/speed/reliability/capacity). First train.
+    // UI-I1: provider re-reads the consist each refresh (profit/reliability tick).
     __openVehicleDetails: (id?: number): void => {
-      const s = sim.state;
-      const t = typeof id === 'number'
-        ? s.trainManager.trains.get(id)
-        : [...s.trainManager.trains.values()][0];
-      if (!t) { openOnce('vehdetails', () => openVehicleDetails(pixMgr, 'Vehicle', [])); return; }
-      // Total capacity per cargo across the consist (train_gui.cpp:446-458).
-      const capMap = new Map<string, number>();
-      for (const p of t.parts) {
-        if (p.spec.cargo && p.spec.capacity > 0) {
-          capMap.set(p.spec.cargo, (capMap.get(p.spec.cargo) ?? 0) + p.spec.capacity);
+      const trainOf = () => typeof id === 'number'
+        ? sim.state.trainManager.trains.get(id)
+        : [...sim.state.trainManager.trains.values()][0];
+      const t0 = trainOf();
+      const title = t0 ? `Train #${t0.id}` : 'Vehicle';
+      const provider = (): string[] => {
+        const s = sim.state;
+        const t = trainOf();
+        if (!t) return [];
+        // Total capacity per cargo across the consist (train_gui.cpp:446-458).
+        const capMap = new Map<string, number>();
+        for (const p of t.parts) {
+          if (p.spec.cargo && p.spec.capacity > 0) {
+            capMap.set(p.spec.cargo, (capMap.get(p.spec.cargo) ?? 0) + p.spec.capacity);
+          }
         }
-      }
-      const priceOf = (base: number): number => s.prices.computeBase(base);
-      const runningCost = t.parts.reduce((sum, p) => sum + engineRunningCost(p.spec, priceOf), 0);
-      const lines = vehicleDetailLines({
-        ageYears: Math.floor((s.tick - t.buildTick) / (DAY_TICKS * 365)),
-        maxAgeYears: t.parts[0]?.spec.baseLife ?? 0,
-        runningCost,
-        maxSpeed: t.cache.maxSpeed === 0xffff ? 0 : t.cache.maxSpeed,
-        weight: t.cache.weight,
-        power: t.cache.power,
-        profitThisYear: t.profitThisYear,
-        profitLastYear: t.profitLastYear,
-        reliability: t.breakdown ? Math.trunc((t.breakdown.reliability * 100) / 0xffff) : 100,
-        breakdownsSince: t.breakdown?.breakdownsSinceService ?? 0,
-        capacities: [...capMap.entries()].map(([cargo, amount]) => ({ cargo, amount })),
-      });
-      openOnce('vehdetails', () => openVehicleDetails(pixMgr, `Train #${t.id}`, lines));
+        const priceOf = (base: number): number => s.prices.computeBase(base);
+        const runningCost = t.parts.reduce((sum, p) => sum + engineRunningCost(p.spec, priceOf), 0);
+        return vehicleDetailLines({
+          ageYears: Math.floor((s.tick - t.buildTick) / (DAY_TICKS * 365)),
+          maxAgeYears: t.parts[0]?.spec.baseLife ?? 0,
+          runningCost,
+          maxSpeed: t.cache.maxSpeed === 0xffff ? 0 : t.cache.maxSpeed,
+          weight: t.cache.weight,
+          power: t.cache.power,
+          profitThisYear: t.profitThisYear,
+          profitLastYear: t.profitLastYear,
+          reliability: t.breakdown ? Math.trunc((t.breakdown.reliability * 100) / 0xffff) : 100,
+          breakdownsSince: t.breakdown?.breakdownsSinceService ?? 0,
+          capacities: [...capMap.entries()].map(([cargo, amount]) => ({ cargo, amount })),
+        });
+      };
+      openOnce('vehdetails', () => openVehicleDetails(pixMgr, title, provider));
     },
     // UI3: Industry view (production + accepted cargo). Defaults to first industry.
     __openIndustryView: (id?: number): void => {
-      const ind = typeof id === 'number'
+      const indOf = () => typeof id === 'number'
         ? sim.state.industryManager.industries.get(id)
         : [...sim.state.industryManager.industries.values()][0];
-      if (!ind) { openOnce('industryview', () => openIndustryView(pixMgr, 'Industry', [])); return; }
-      const prod = ind.spec.produces.map((p, i) => `produces ${p.cargo}: ${ind.waiting[i] ?? 0} waiting (rate ${ind.rates[i] ?? 0})`);
-      const acc = ind.spec.accepts.length ? [`accepts: ${ind.spec.accepts.join(', ')}`] : [];
-      const rows = [`${ind.spec.name} ${ind.closed ? '(CLOSED)' : ''}`, ...prod, ...acc];
-      openOnce('industryview', () => openIndustryView(pixMgr, `Industry #${ind.id}`, rows));
+      const ind0 = indOf();
+      const title = ind0 ? `Industry #${ind0.id}` : 'Industry';
+      const provider = (): string[] => {
+        const ind = indOf();
+        if (!ind) return [];
+        const prod = ind.spec.produces.map((p, i) => `produces ${p.cargo}: ${ind.waiting[i] ?? 0} waiting (rate ${ind.rates[i] ?? 0})`);
+        const acc = ind.spec.accepts.length ? [`accepts: ${ind.spec.accepts.join(', ')}`] : [];
+        return [`${ind.spec.name} ${ind.closed ? '(CLOSED)' : ''}`, ...prod, ...acc];
+      };
+      openOnce('industryview', () => openIndustryView(pixMgr, title, provider));
     },
     // UI4: company league / graph figures (performance, value, quarter economy).
+    // UI-I1: provider rebuilds figures + chart series each refresh (graphs grow).
     __openCompanyStats: (): void => {
-      const s = sim.state;
-      const perf = s.performanceRating();
-      const q = s.ledger.cur;
-      const delivered = Object.values(q.delivered).reduce((a, b) => a + b, 0);
-      const rows = [
-        `Performance: ${perf.total} / 1000`,
-        `Company value: £${s.companyValue()}`,
-        `Cash: £${s.money}  ·  Loan: £${s.loan}`,
-        `This quarter — income £${q.income}, expenses £${q.expenses}`,
-        `Delivered this quarter: ${delivered} units`,
-      ];
-      // UI4 chart: quarter-net (income+expenses) history, oldest→newest (old[0]
-      // is the most recent quarter, so reverse for a left-to-right timeline).
-      const net = s.ledger.old.map((e) => e.income + e.expenses).reverse();
-      const series = net.length > 0
-        ? [{ values: net, colour: '#5fd08a', label: 'Company net' }]
-        : [];
-      // X-axis date ticks (UI4d): the leftmost column is `net.length` quarters
-      // before the current game month; each column steps forward one quarter.
-      const startMonths = s.economy.year * 12 + s.economy.month - net.length * 3;
-      const startYear = Math.floor(startMonths / 12);
-      const xLabels = net.length > 0
-        ? { month: startMonths - startYear * 12, year: startYear, increment: 3 }
-        : undefined;
-      openOnce('companystats', () => openCompanyStats(pixMgr, rows, series, xLabels));
+      const provider = () => {
+        const s = sim.state;
+        const perf = s.performanceRating();
+        const q = s.ledger.cur;
+        const delivered = Object.values(q.delivered).reduce((a, b) => a + b, 0);
+        const rows = [
+          `Performance: ${perf.total} / 1000`,
+          `Company value: £${s.companyValue()}`,
+          `Cash: £${s.money}  ·  Loan: £${s.loan}`,
+          `This quarter — income £${q.income}, expenses £${q.expenses}`,
+          `Delivered this quarter: ${delivered} units`,
+        ];
+        // UI4 chart: quarter-net (income+expenses) history, oldest→newest (old[0]
+        // is the most recent quarter, so reverse for a left-to-right timeline).
+        const net = s.ledger.old.map((e) => e.income + e.expenses).reverse();
+        const series = net.length > 0
+          ? [{ values: net, colour: '#5fd08a', label: 'Company net' }]
+          : [];
+        // X-axis date ticks (UI4d): the leftmost column is `net.length` quarters
+        // before the current game month; each column steps forward one quarter.
+        const startMonths = s.economy.year * 12 + s.economy.month - net.length * 3;
+        const startYear = Math.floor(startMonths / 12);
+        const xLabels = net.length > 0
+          ? { month: startMonths - startYear * 12, year: startYear, increment: 3 }
+          : undefined;
+        return { rows, series, ...(xLabels ? { xLabels } : {}) };
+      };
+      openOnce('companystats', () => openCompanyStats(pixMgr, provider));
     },
     // UI4: standalone economy graph windows (Operating Profit / Delivered Cargo)
     // — the same chart widget over different ledger series (graph_gui.cpp menu).
     __openProfitGraph: (): void => {
-      const s = sim.state;
-      const net = s.ledger.old.map((e) => e.income + e.expenses).reverse();
-      const series = net.length > 0
-        ? [{ values: net, colour: '#5fd08a', label: 'Operating profit' }]
-        : [];
-      const startMonths = s.economy.year * 12 + s.economy.month - net.length * 3;
-      const startYear = Math.floor(startMonths / 12);
-      const xLabels = net.length > 0
-        ? { month: startMonths - startYear * 12, year: startYear, increment: 3 }
-        : undefined;
-      openOnce('profitgraph', () => openGraph(pixMgr, 'Operating Profit Graph', series, xLabels));
+      const provider = () => {
+        const s = sim.state;
+        const net = s.ledger.old.map((e) => e.income + e.expenses).reverse();
+        const series = net.length > 0
+          ? [{ values: net, colour: '#5fd08a', label: 'Operating profit' }]
+          : [];
+        const startMonths = s.economy.year * 12 + s.economy.month - net.length * 3;
+        const startYear = Math.floor(startMonths / 12);
+        const xLabels = net.length > 0
+          ? { month: startMonths - startYear * 12, year: startYear, increment: 3 }
+          : undefined;
+        return { series, ...(xLabels ? { xLabels } : {}) };
+      };
+      openOnce('profitgraph', () => openGraph(pixMgr, 'Operating Profit Graph', provider));
     },
     __openCargoGraph: (): void => {
-      const s = sim.state;
-      const cargo = s.ledger.old
-        .map((e) => Object.values(e.delivered).reduce((a, b) => a + b, 0))
-        .reverse();
-      const series = cargo.length > 0
-        ? [{ values: cargo, colour: '#e0b64a', label: 'Delivered cargo' }]
-        : [];
-      const startMonths = s.economy.year * 12 + s.economy.month - cargo.length * 3;
-      const startYear = Math.floor(startMonths / 12);
-      const xLabels = cargo.length > 0
-        ? { month: startMonths - startYear * 12, year: startYear, increment: 3 }
-        : undefined;
-      openOnce('cargograph', () => openGraph(pixMgr, 'Delivered Cargo Graph', series, xLabels));
+      const provider = () => {
+        const s = sim.state;
+        const cargo = s.ledger.old
+          .map((e) => Object.values(e.delivered).reduce((a, b) => a + b, 0))
+          .reverse();
+        const series = cargo.length > 0
+          ? [{ values: cargo, colour: '#e0b64a', label: 'Delivered cargo' }]
+          : [];
+        const startMonths = s.economy.year * 12 + s.economy.month - cargo.length * 3;
+        const startYear = Math.floor(startMonths / 12);
+        const xLabels = cargo.length > 0
+          ? { month: startMonths - startYear * 12, year: startYear, increment: 3 }
+          : undefined;
+        return { series, ...(xLabels ? { xLabels } : {}) };
+      };
+      openOnce('cargograph', () => openGraph(pixMgr, 'Delivered Cargo Graph', provider));
     },
   });
 
@@ -824,6 +858,7 @@ async function startGame(sim: Simulation, veil: HTMLElement): Promise<void> {
     if (curDay !== lastDay) {
       lastDay = curDay;
       toolbar.refresh();
+      pixMgr.refresh(); // UI-I1: re-read sim state into open live windows.
     }
 
     // R1.5: at most one raycast per frame, from the latest cursor position.

@@ -7,16 +7,21 @@
 
 import { PixWindow, type PixWindowManager } from './window';
 import { vbox, label } from './widget';
+import type { NWidgetPart } from './types';
 
-export function openFleetList(mgr: PixWindowManager, rows: string[]): PixWindow {
-  const body = (rows.length > 0 ? rows : ['(no vehicles)']).map(
-    (s) => label(s, { minWidth: 300, minHeight: 14 }),
-  );
-  const root = vbox(
-    [label('Fleet', { minWidth: 300, minHeight: 16 }), ...body],
-    { space: 2, pad: [3, 3, 3, 3] },
-  );
-  const win = new PixWindow(root, { title: 'Vehicle List', x: 150, y: 90 });
+export function openFleetList(mgr: PixWindowManager, provider: () => string[]): PixWindow {
+  const build = (): NWidgetPart => {
+    const rows = provider();
+    const body = (rows.length > 0 ? rows : ['(no vehicles)']).map(
+      (s) => label(s, { minWidth: 300, minHeight: 14 }),
+    );
+    return vbox(
+      [label('Fleet', { minWidth: 300, minHeight: 16 }), ...body],
+      { space: 2, pad: [3, 3, 3, 3] },
+    );
+  };
+  const win = new PixWindow(build(), { title: 'Vehicle List', x: 150, y: 90 });
+  win.refresh = (): void => win.applyContent(build());
   mgr.add(win);
   return win;
 }
