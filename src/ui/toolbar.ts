@@ -8,7 +8,8 @@
 import { Simulation } from '../sim/simulation';
 import { TrainState } from '../sim/train';
 import { WindowManager } from './windows';
-import { GameMap, TileType } from '../sim/map';
+import { GameMap } from '../sim/map';
+import { minimapColor, MinimapMode, MINIMAP_MODE_NAMES } from './minimap_modes';
 import { tierName } from '../sim/town_tiers';
 
 export interface ToolbarControls {
@@ -278,9 +279,23 @@ export class Toolbar {
     this.wm.toggle('minimap', 'Map', (b) => this.renderMinimap(b), 260, 120, '🗺');
     this.syncNav();
   }
+  private minimapMode: MinimapMode = MinimapMode.Contour;
+
   private renderMinimap(body: HTMLElement): void {
     const map: GameMap = this.sim.state.map;
     body.innerHTML = '';
+
+    // UI1: 7 view-mode selector — click to cycle (contour/vehicles/industry/…).
+    const modeBtn = document.createElement('button');
+    modeBtn.className = 'ottd-btn ghost';
+    modeBtn.style.cssText = 'margin-bottom:6px;font-size:11px';
+    modeBtn.textContent = `Mode: ${MINIMAP_MODE_NAMES[this.minimapMode]}`;
+    modeBtn.addEventListener('click', () => {
+      this.minimapMode = (this.minimapMode + 1) % MINIMAP_MODE_NAMES.length;
+      this.renderMinimap(body);
+    });
+    body.appendChild(modeBtn);
+
     const canvas = document.createElement('canvas');
     const scale = Math.max(1, Math.floor(256 / map.sizeX));
     canvas.width = map.sizeX * scale;
@@ -291,16 +306,7 @@ export class Toolbar {
     for (let y = 0; y < map.sizeY; y++) {
       for (let x = 0; x < map.sizeX; x++) {
         const t = map.tileXY(x, y);
-        const type = map.getTileType(t);
-        let r = 40, g = 90, b = 40;
-        if (type === TileType.Water) { r = 30; g = 70; b = 110; }
-        else if (type === TileType.Railway || type === TileType.TunnelBridge) { r = 150; g = 150; b = 155; }
-        else if (type === TileType.Road) { r = 70; g = 70; b = 75; }
-        else if (type === TileType.House) { r = 190; g = 160; b = 110; }
-        else if (type === TileType.Industry) { r = 170; g = 120; b = 60; }
-        else if (type === TileType.Station) { r = 240; g = 90; b = 90; }
-        else if (type === TileType.Trees) { r = 25; g = 70; b = 30; }
-        else { const h = map.tileHeight(t); r = 40 + h * 10; g = 90 + h * 8; b = 40 + h * 5; }
+        const [r, g, b] = minimapColor(map, t, this.minimapMode);
         for (let sy = 0; sy < scale; sy++) {
           for (let sx = 0; sx < scale; sx++) {
             const idx = ((y * scale + sy) * canvas.width + x * scale + sx) * 4;

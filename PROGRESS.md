@@ -6,6 +6,18 @@ Plan `~/.claude/plans/most-of-the-functions-mossy-quokka.md`: Track E (Persisten
 
 ## Track UI — Full window parity (started 2026-07-23)
 
+### UI1 — Minimap view-modes (2026-07-23, tag v0.36.6-ui1)
+
+The minimap gains the **7 smallmap view-modes** (smallmap_gui.cpp): contour · vehicles · industry · routes · vegetation · owner · links, with a click-to-cycle selector. Closes the long-standing W5 deferral.
+
+- `src/ui/minimap_modes.ts` (new) — a **pure** `minimapColor(map, tile, mode)` (integer → RGB) implementing each mode's colour rule + `MinimapMode` enum + names. Vitest-testable independent of the canvas.
+- `src/ui/toolbar.ts` — `renderMinimap` now drives its pixel colours from `minimapColor(this.minimapMode)` and adds a mode-cycle button that re-renders.
+- 5 oracles (`test/ui/minimap_modes.test.ts`): 7 modes exposed; water is blue in every mode; vegetation→trees green / industry→industry orange; routes highlights transport over dim land; owner colours by tile owner deterministically (distinct hues, stable).
+
+**Gate**: typecheck clean · lint clean · **581 tests** (+5) · determinism byte-identical (UI-only, no `src/sim` touch) · build green.
+
+**Deferred (UI1 continuation)**: click-to-scroll the main viewport from the minimap; extra viewport windows; the linkstats overlay drawing actual cargo-flow lines (currently colour-coded like routes).
+
 ### UI4 (slice 1) — Company league / graph figures (2026-07-23, tag v0.36.5-ui4)
 
 UI4 opener (graph_gui.cpp): performance rating (/1000), company value, cash/loan, and the current-quarter income/expenses/delivered — the figures the graph windows plot. Sim-free pix window; the pix line-chart widget (plotted curves) is the follow-on. `src/ui/pix/window_companystats.ts` + `__openCompanyStats` hook. Gate: typecheck/lint/build clean (CDP smoke unreliable on this box; pattern-identical to smoke-verified siblings).

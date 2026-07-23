@@ -1,0 +1,68 @@
+/**
+ * Minimap view-modes (UI1) — the per-tile colour mapping for the 7 smallmap
+ * modes, mirroring OTTD's smallmap (smallmap_gui.cpp): contour, vehicles,
+ * industry, routes/linkstats, vegetation, owner. Pure (integer → RGB), so the
+ * mapping is unit-testable independent of the canvas render.
+ */
+
+import { GameMap, TileType } from '../sim/map';
+
+export enum MinimapMode {
+  Contour = 0, Vehicles = 1, Industry = 2, Routes = 3, Vegetation = 4, Owner = 5, LinkStats = 6,
+}
+
+export const MINIMAP_MODE_NAMES = ['Contour', 'Vehicles', 'Industry', 'Routes', 'Vegetation', 'Owner', 'Links'];
+
+type RGB = [number, number, number];
+
+const WATER: RGB = [30, 70, 110];
+const CLEAR: RGB = [40, 90, 40];
+const DIM: RGB = [55, 60, 55];
+
+/** Per-tile RGB for a given minimap mode (smallmap_gui.cpp colour tables). */
+export function minimapColor(map: GameMap, t: number, mode: MinimapMode): RGB {
+  const type = map.getTileType(t);
+  const water = type === TileType.Water;
+  const isTransport = type === TileType.Railway || type === TileType.Road ||
+    type === TileType.Station || type === TileType.TunnelBridge;
+
+  switch (mode) {
+    case MinimapMode.Contour: {
+      if (water) return WATER;
+      if (type === TileType.Railway || type === TileType.TunnelBridge) return [150, 150, 155];
+      if (type === TileType.Road) return [70, 70, 75];
+      if (type === TileType.House) return [190, 160, 110];
+      if (type === TileType.Industry) return [170, 120, 60];
+      if (type === TileType.Station) return [240, 90, 90];
+      if (type === TileType.Trees) return [25, 70, 30];
+      const h = map.tileHeight(t);
+      return [40 + h * 10, 90 + h * 8, 40 + h * 5];
+    }
+    case MinimapMode.Vehicles:
+      // Transport infrastructure bright (where vehicles run), everything else dim.
+      return water ? WATER : isTransport ? [230, 230, 90] : DIM;
+    case MinimapMode.Industry:
+      if (type === TileType.Industry) return [255, 140, 40];
+      if (type === TileType.Station) return [240, 90, 90];
+      return water ? WATER : DIM;
+    case MinimapMode.Routes:
+    case MinimapMode.LinkStats:
+      if (type === TileType.Station) return [240, 90, 90];
+      if (isTransport) return [200, 200, 205];
+      return water ? WATER : DIM;
+    case MinimapMode.Vegetation:
+      if (type === TileType.Trees) return [20, 110, 30];
+      if (type === TileType.Clear) return CLEAR;
+      return water ? WATER : [90, 90, 80];
+    case MinimapMode.Owner: {
+      if (water) return WATER;
+      const owner = map.m1[t]! & 0x1f;
+      if (owner === 0) return [80, 80, 80]; // town/none
+      // Deterministic per-owner hue.
+      const hue = (owner * 47) & 0xff;
+      return [80 + (hue & 0x7f), 60 + ((hue >> 1) & 0x7f), 100 + ((hue >> 2) & 0x3f)];
+    }
+    default:
+      return CLEAR;
+  }
+}
