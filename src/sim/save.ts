@@ -11,7 +11,7 @@ import { deflateSync, inflateSync, strToU8, strFromU8 } from 'fflate';
 import { GameState } from './state';
 import { Simulation } from './simulation';
 import { Train, TrainState, bumpTrainIds, type TrainManagerState } from './train';
-import { Station } from './station';
+import { Station, CA_TRAIN } from './station';
 import { Town } from './town';
 import { Industry } from './industry';
 import { INDUSTRY_SPECS } from './data/industries';
@@ -102,6 +102,8 @@ interface SaveData {
   townBuildsEnabled?: boolean | undefined;
   /** E3: scenario-editor mode flag; present only when on. */
   editorMode?: boolean | undefined;
+  /** V6b: per-type catchment opt-in flag; present only when on. */
+  perTypeCatchmentEnabled?: boolean | undefined;
 }
 
 export function saveGame(sim: Simulation): Uint8Array {
@@ -259,6 +261,7 @@ export function saveGame(sim: Simulation): Uint8Array {
       id: st.id,
       signTile: st.signTile,
       platformTiles: st.platformTiles,
+      catchmentRadius: st.catchmentRadius,
       ratingCounter: st.ratingCounter,
       goods: [...st.goods.entries()].map(([cargo, ge]) => ({ cargo, ...ge })),
     })),
@@ -309,6 +312,7 @@ export function saveGame(sim: Simulation): Uint8Array {
     land: s.land.serialize(),
     hqTile: s.hqTile,
     editorMode: s.editorMode || undefined,
+    perTypeCatchmentEnabled: s.stationManager.perTypeCatchmentEnabled || undefined,
     trainMeta: s.trainManager.serializeState(),
     roadVehMeta: s.roadVehicles.serializeState(),
     waterAirMeta: s.waterAir.serializeState(),
@@ -519,6 +523,7 @@ export function loadGame(bytes: Uint8Array): Simulation {
   for (const sd of data.stations) {
     const st = new Station(sd['id'] as number, sd['signTile'] as number);
     st.platformTiles = sd['platformTiles'] as number[];
+    st.catchmentRadius = (sd['catchmentRadius'] as number) ?? CA_TRAIN; // V6b (default pre-save)
     st.ratingCounter = sd['ratingCounter'] as number;
     for (const g of sd['goods'] as Array<Record<string, unknown>>) {
       const ge = st.goods.get(g['cargo'] as string);
@@ -576,6 +581,7 @@ export function loadGame(bytes: Uint8Array): Simulation {
   }
   if (data.newTownsEnabled) s.townManager.newTownsEnabled = true;
   if (data.townBuildsEnabled) s.townManager.townBuildsEnabled = true;
+  if (data.perTypeCatchmentEnabled) s.stationManager.perTypeCatchmentEnabled = true;
 
   // E1: signs + owned land + HQ tile (pre-v6 saves omit → empty/null defaults).
   if (data.signs) s.signs.restore(data.signs);

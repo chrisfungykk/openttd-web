@@ -135,6 +135,19 @@ Wires the V3 FTA block engine into the aircraft tick: takeoff/landing now serial
 
 **Deferred (V6a continuation)**: full node-by-node taxi (per-terminal blocks + the movement-position tables → renderer taxi paths); per-airport-type FTA graph selection (runway-contention subset uses the shared block for all types now).
 
+### V6b — Per-station-type catchment radii (2026-07-23, tag v0.37.10-v6b)
+
+Catchment was a flat CA_TRAIN(4) for every station; now it varies by type (station_cmd.cpp CA_*). Opt-in (`perTypeCatchmentEnabled`, default off) since it touches the hashed industry-cargo path → flag-off byte-identical.
+
+- `src/sim/station.ts` — `CA_BUS`/`CA_TRUCK`(3), `CA_DOCK`(5), `CA_AIR`(5) constants + pure `catchmentRadiusForType(stationType)`; `Station.catchmentRadius` (default CA_TRAIN); `StationManager.perTypeCatchmentEnabled` + `enablePerTypeCatchment()`. `register(tiles, catchmentRadius?)` stores the radius; `catchmentContains` uses the per-type radius **only when the flag is on**, else the flat CA_TRAIN.
+- `src/sim/watervehicles.ts` — dock registers with `CA_DOCK`, airport with `CA_AIR`.
+- Save: per-station `catchmentRadius` + the `perTypeCatchmentEnabled` flag persisted (`?? CA_TRAIN` / off-default back-compat).
+- 3 oracles (`test/sim/catchment_v6.test.ts`): type→radius mapping (dock > rail > bus); flag-off uses CA_TRAIN (tile at 5 out), flag-on reaches the dock's 5; radius + flag round-trip through save.
+
+**Gate**: typecheck clean · lint clean · **669 tests** (+3) · determinism byte-identical (3/3; flag-off uses CA_TRAIN → hashed cargo path unchanged) · build green.
+
+**Deferred (V6b continuation)**: per-airport-spec air catchment (single CA_AIR now); bus/truck bay-stop catchment (bay stops don't register a Station entity in our model yet); the non-square building-catchment mask (Chebyshev box now).
+
 ## RUN: Full-Parity Mega-Run (active, started 2026-07-22)
 
 Plan `~/.claude/plans/most-of-the-functions-mossy-quokka.md`: Track E (Persistence/editor) → V (Vehicle-parity sim) → G (SOTA graphics) → UI (window parity). Non-stop within a track; git-tracked at each phase. Determinism byte-identical throughout (all new state opt-in/command-created/guarded-hash).

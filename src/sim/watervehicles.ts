@@ -14,7 +14,7 @@
 
 import { GameMap, Slope, TileType } from './map';
 import { Prices } from './prices';
-import { StationManager } from './station';
+import { StationManager, CA_DOCK, CA_AIR } from './station';
 import { Randomizer } from './random';
 import { DAY_TICKS } from './tick';
 import { ttUpdate, ttWaitRemaining, ttSetStart } from './timetable';
@@ -433,7 +433,7 @@ export class WaterAirManager {
   buildDock(t: number): { ok: boolean; cost: number; stationId?: number } {
     const map = this.map;
     if (map.getTileType(t) !== TileType.Water) return { ok: false, cost: 0 };
-    const st = this.stations.register([t]);
+    const st = this.stations.register([t], CA_DOCK); // V6b: dock catchment 5
     makeDockTile(map, t, st.id);
     return { ok: true, cost: this.prices.computeBase(PR_BUILD_STATION_DOCK), stationId: st.id };
   }
@@ -461,7 +461,7 @@ export class WaterAirManager {
         tiles.push(t);
       }
     }
-    const st = this.stations.register(tiles);
+    const st = this.stations.register(tiles, CA_AIR); // V6b: airport catchment 5
     tiles.forEach((t, i) => makeAirportTile(map, t, st.id, i));
     this.airportType.set(st.id, spec.id);
     return { ok: true, cost: tiles.length * this.prices.computeBase(PR_BUILD_STATION_AIRPORT), stationId: st.id };
