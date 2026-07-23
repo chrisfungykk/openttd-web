@@ -17,23 +17,40 @@ import { isCanal, isLock } from '../sim/water';
 export const HEIGHT_STEP = 0.5;
 export const CHUNK_SIZE = 64;
 
-/** Per-climate palette v1 (G0 pass) — height-banded grass, sand, rock, snow. */
-function tileColor(map: GameMap, t: number, minH: number): [number, number, number] {
-  const type = map.getTileType(t);
-  if (type === TileType.Water) {
-    // Canals + locks are man-made channels — a distinct teal-green from open sea.
-    if (isCanal(map, t) || isLock(map, t)) return [0.16, 0.36, 0.36];
-    return [0.13, 0.3, 0.42];
+type RGB = [number, number, number];
+
+/** G3: per-climate band config — snow line (height ≥ ⇒ snow) + desert (tropic). */
+export interface ClimateBands { snowLine: number; desert: boolean; }
+export function climateBands(landscape: string): ClimateBands {
+  if (landscape === 'arctic') return { snowLine: 6, desert: false }; // snow much lower
+  if (landscape === 'tropic') return { snowLine: 99, desert: true }; // sand/desert, no snow
+  return { snowLine: 12, desert: false }; // temperate / toyland
+}
+
+/** Pure height→land colour with the climate bands (snow-line + desert). */
+export function landBand(minH: number, cfg: ClimateBands): RGB {
+  if (minH >= cfg.snowLine) return [0.88, 0.9, 0.92]; // snow cap
+  if (cfg.desert) {
+    // Tropic: sand lowlands → scrub → rock as height rises.
+    if (minH < 4) return [0.78, 0.68, 0.42];
+    if (minH < 9) return [0.62, 0.58, 0.34];
+    return [0.46, 0.42, 0.34];
   }
-  if (type === TileType.Void) {
-    return [0.05, 0.06, 0.07];
-  }
-  // Height-banded land colors
   if (minH === 0) return [0.76, 0.7, 0.5]; // beach sand
   if (minH < 4) return [0.24, 0.42, 0.2]; // lowland grass
   if (minH < 8) return [0.3, 0.44, 0.22]; // upland
-  if (minH < 12) return [0.42, 0.4, 0.32]; // rocky
-  return [0.88, 0.9, 0.92]; // snow
+  return [0.42, 0.4, 0.32]; // rocky
+}
+
+/** Per-climate palette — water/void handled here, land via `landBand`. */
+function tileColor(map: GameMap, t: number, minH: number, cfg: ClimateBands): RGB {
+  const type = map.getTileType(t);
+  if (type === TileType.Water) {
+    if (isCanal(map, t) || isLock(map, t)) return [0.16, 0.36, 0.36];
+    return [0.13, 0.3, 0.42];
+  }
+  if (type === TileType.Void) return [0.05, 0.06, 0.07];
+  return landBand(minH, cfg);
 }
 
 export class TerrainRenderer {
@@ -41,9 +58,11 @@ export class TerrainRenderer {
   private readonly map: GameMap;
   private readonly chunks = new Map<number, THREE.Mesh>();
   private readonly material: THREE.MeshStandardNodeMaterial;
+  private readonly bands: ClimateBands;
 
-  constructor(map: GameMap) {
+  constructor(map: GameMap, landscape = 'temperate') {
     this.map = map;
+    this.bands = climateBands(landscape);
     this.material = new THREE.MeshStandardNodeMaterial({
       vertexColors: true,
       roughness: 0.95,
@@ -127,7 +146,7 @@ export class TerrainRenderer {
         positions[vi + 6] = gx; positions[vi + 7] = yE; positions[vi + 8] = gy + 1;
         positions[vi + 9] = gx + 1; positions[vi + 10] = yS; positions[vi + 11] = gy + 1;
 
-        const [r, g, b] = tileColor(this.map, t, minH);
+        const [r, g, b] = tileColor(this.map, t, minH, this.bands);
         for (let c = 0; c < 4; c++) {
           colors[vi + c * 3] = r;
           colors[vi + c * 3 + 1] = g;

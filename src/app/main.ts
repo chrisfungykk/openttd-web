@@ -135,7 +135,7 @@ async function startGame(sim: Simulation, veil: HTMLElement): Promise<void> {
   scene.background = dayNight.buildSkyTexture();
   scene.fog = new THREE.Fog(0xbcd3e6, mapSize * 1.4, mapSize * 4.5);
 
-  const terrain = new TerrainRenderer(map);
+  const terrain = new TerrainRenderer(map, sim.state.landscape);
   scene.add(terrain.group);
   const waterRenderer = new WaterRenderer(map); // G-P5 animated water (TSL)
   scene.add(waterRenderer.group);

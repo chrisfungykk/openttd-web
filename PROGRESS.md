@@ -74,6 +74,17 @@ Opens Track UI with the Land Area Information window (misc_gui.cpp `ShowLandInfo
 
 ## Track G — SOTA graphics (started 2026-07-23)
 
+### G3b — Climate terrain bands: snow-line + desert (2026-07-23, tag v0.35.2-g3b)
+
+Terrain colour now varies by climate — arctic drops the snow line, tropic paints sandy desert lowlands — the landscape-richness item from G3. Presentation-only.
+
+- `src/render/terrain.ts` — pure `climateBands(landscape)` (arctic snowLine 6 / tropic desert / temperate 12) + `landBand(minH, cfg)` (height→RGB with the snow cap + desert bands); `tileColor` + `TerrainRenderer(map, landscape)` thread the climate through. `src/app/main.ts` passes `sim.state.landscape`.
+- 4 oracles (`test/render/terrain_climate.test.ts`): arctic snow line < temperate; arctic snow-caps a mid height temperate still renders as rock; tropic paints sandy (red>green) lowlands; temperate lowland stays green.
+
+**Gate**: typecheck clean · lint clean · **585 tests** (+4) · determinism byte-identical (render-only) · build green.
+
+**Deferred (G3 continuation)**: rivers/rocks/farm-field distinct tile geometry; the sand→snow **transition blend** (hard band now); desert heat-haze.
+
 ### G3 (slice 1) — Rail catenary for electrified track (2026-07-23, tag v0.35.1-g3)
 
 Electrified plain rail (`RailType.Electric`) now carries overhead catenary — masts + contact wires — the first of Track G's landscape-richness set. Presentation-only → zero `src/sim` touch.
