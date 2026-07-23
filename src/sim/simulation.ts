@@ -272,6 +272,11 @@ export class Simulation {
         h.u32(plane.timetableStart >>> 0);
         h.u32(plane.timetableStarted ? 1 : 0);
       }
+      // Aircraft FTA runway-block state (V6a) — guarded on the flag, so default
+      // runs (and all pinned-hash fixtures) stay byte-identical.
+      if (s.waterAir.airportFtaEnabled) {
+        h.u32(plane.ftaHeld | 0);
+      }
     }
     for (const t of s.townManager.towns.values()) {
       h.u32(t.id);

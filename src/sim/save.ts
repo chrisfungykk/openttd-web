@@ -247,6 +247,7 @@ export function saveGame(sim: Simulation): Uint8Array {
       crashed: ac.crashed,
       crashCtr: ac.crashCtr,
       victims: ac.victims,
+      ftaHeld: ac.ftaHeld,
       travelTimes: ac.travelTimes,
       waitTimes: ac.waitTimes,
       currentOrderTime: ac.currentOrderTime,
@@ -497,8 +498,11 @@ export function loadGame(bytes: Uint8Array): Simulation {
     ac.latenessCounter = (acd['latenessCounter'] as number) ?? 0;
     ac.timetableStart = (acd['timetableStart'] as number) ?? 0;
     ac.timetableStarted = (acd['timetableStarted'] as boolean) ?? false;
+    ac.ftaHeld = (acd['ftaHeld'] as number) ?? -1; // V6a (BLOCK_NONE default pre-save)
     s.waterAir.aircraft.set(ac.id, ac);
   }
+  // V6a: rebuild the airport runway reservations from the loaded planes.
+  s.waterAir.rebuildAirportReservations();
 
   // P13c: bump the global id allocators past the loaded max so vehicles bought
   // after a mid-session load can't reuse an existing id.

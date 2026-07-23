@@ -121,6 +121,20 @@ Per-type procedural hulls refined over the G-P3 boxes into recognisable shapes. 
 
 **Deferred (G6d continuation)**: per-engine-spec livery/size (one silhouette per class now); train-car silhouettes (trains still use their P3 model); prop/rotor spin + wake foam.
 
+## Track V6 — Sim depth (started 2026-07-23)
+
+### V6a — Aircraft FTA integration (runway-block contention) (2026-07-23, tag v0.37.9-v6a)
+
+Wires the V3 FTA block engine into the aircraft tick: takeoff/landing now serialise on the shared runway block through the real `AirportBlocks` reservation. Opt-in (`airportFtaEnabled`, default off) → determinism corpus byte-identical. Spec `docs/spec/32 §V6a`.
+
+- `src/sim/watervehicles.ts` — `enableAirportFta()` + a per-station `AirportBlocks` map; `acquireRunway`/`releaseRunway` reserve/free `BLOCK_AIRPORT_BUSY`. Under the flag, the TakingOff + Landing cases gate on the block model (a busy runway makes the other plane wait/circle) instead of the `runwayBusy` single-holder map. Each plane carries `ftaHeld`; `rebuildAirportReservations()` re-reserves blocks from the planes on load.
+- Guarded state: `ftaHeld` hashed only when `airportFtaEnabled` (`simulation.ts`) → pinned-hash fixtures unchanged; `airportFtaEnabled` + per-plane `ftaHeld` persisted in save (`watervehicles.ts` manager state + `save.ts` aircraft record, `?? -1` / `?? false` back-compat) with the reservation rebuilt on restore.
+- 4 oracles (`test/sim/airport_fta_v6.test.ts`): two planes serialise on AIRPORT_BUSY (one advances, the other blocked); flag-off leaves `ftaHeld` untouched (legacy runwayBusy path); replay-deterministic with the flag on; save round-trip preserves the held block + the rebuilt reservation still blocks a third plane.
+
+**Gate**: typecheck clean · lint clean · **666 tests** (+4) · determinism byte-identical (3/3; flag-guarded hash — pinned snapshot unchanged) · build green.
+
+**Deferred (V6a continuation)**: full node-by-node taxi (per-terminal blocks + the movement-position tables → renderer taxi paths); per-airport-type FTA graph selection (runway-contention subset uses the shared block for all types now).
+
 ## RUN: Full-Parity Mega-Run (active, started 2026-07-22)
 
 Plan `~/.claude/plans/most-of-the-functions-mossy-quokka.md`: Track E (Persistence/editor) → V (Vehicle-parity sim) → G (SOTA graphics) → UI (window parity). Non-stop within a track; git-tracked at each phase. Determinism byte-identical throughout (all new state opt-in/command-created/guarded-hash).
