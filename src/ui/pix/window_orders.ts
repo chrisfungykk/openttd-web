@@ -6,26 +6,41 @@
  */
 
 import { PixWindow, type PixWindowManager } from './window';
-import { vbox, label } from './widget';
+import { vbox, hbox, label, textBtn } from './widget';
 import type { NWidgetPart } from './types';
+
+/** UI-I2 cross-nav actions (e.g. the "Details" button linking to the details pane). */
+export interface WindowAction {
+  text: string;
+  onClick: () => void;
+}
 
 export function openOrders(
   mgr: PixWindowManager,
   title: string,
   provider: () => string[],
+  actions: WindowAction[] = [],
 ): PixWindow {
   const build = (): NWidgetPart => {
     const lines = provider();
     const body = (lines.length > 0 ? lines : ['(no orders)']).map((s) =>
       label(s, { minWidth: 280, minHeight: 14 }),
     );
-    return vbox([label('Orders', { minWidth: 280, minHeight: 16 }), ...body], {
-      space: 2,
-      pad: [3, 3, 3, 3],
-    });
+    const children: NWidgetPart[] = [label('Orders', { minWidth: 280, minHeight: 16 })];
+    if (actions.length > 0) {
+      children.push(
+        hbox(
+          actions.map((a, i) => textBtn(i + 1, a.text, { minWidth: 80, minHeight: 18 })),
+          { space: 2 },
+        ),
+      );
+    }
+    children.push(...body);
+    return vbox(children, { space: 2, pad: [3, 3, 3, 3] });
   };
   const win = new PixWindow(build(), { title, x: 180, y: 70 });
   win.refresh = (): void => win.applyContent(build());
+  actions.forEach((a, i) => win.onClick(i + 1, a.onClick));
   mgr.add(win);
   return win;
 }

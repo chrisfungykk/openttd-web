@@ -14,6 +14,20 @@ Every pix window used to snapshot sim state at construction and repaint stale le
 
 **Gate**: typecheck clean · lint clean · **620 tests** (+4) · determinism byte-identical (3/3; UI-only, no `src/sim` touch) · build green.
 
+### UI-I2 — Reachability: toolbar buttons + click-object→window (2026-07-23, tag v0.37.1-uii2)
+
+9 of 15 windows were console-only (`__open*` hooks) — a player couldn't open them. Now the object-list / graph windows are on the toolbar, viewport clicks open the matching object window, and details↔orders cross-link.
+
+- `src/ui/pix/toolbar_windows.ts` — the Windows toolbar gains two rows: **Fleet · Towns · Stations** and **Industries · Co Stats · Graphs** (Graphs opens both the Operating-Profit + Delivered-Cargo windows). `src/app/main.ts` wires the six hooks to the existing openers (lazily via the `__open*` globals, which resolve by click time).
+- `src/app/object_pick.ts` (new, pure) — `pickKindForTileType` (TileType→station/town/industry/null) + `objectAtTile(map, tile)` reading the id the sim stores in `m2` (`getStationId` / `getHouseTownId` / industry id). The viewport `mousedown` handler, when **no tool is active**, resolves the picked tile and opens that station / town / industry window (`main.ts`).
+- Per-**id** window keying: station / industry / orders / vehicle-details windows now key `openOnce` by resolved object id (`stationview:${id}` …), so clicking a *different* object opens its own window instead of deduping to the first.
+- Cross-nav: the vehicle-details window gains an **Orders** button and the orders window a **Details** button (`window_vehicledetails.ts` / `window_orders.ts` take an optional `WindowAction[]`, rendered as a button row, handlers registered once and surviving live-refresh since ids are stable).
+- 5 oracles (`test/ui/object_pick.test.ts`): type→kind mapping; station/town/industry tile → correct id; terrain → null.
+
+**Gate**: typecheck clean · lint clean · **625 tests** (+5) · determinism byte-identical (3/3; `object_pick` imports sim read-only, no `src/sim` mutation) · build green.
+
+**Deferred (UI-I2 continuation)**: fleet-row click → details (needs UI-I3 per-row hit-testing, next phase); directory-row click → per-object view + camera centre (same); a proper per-town view window (click-through opens the directory for now).
+
 ## RUN: Full-Parity Mega-Run (active, started 2026-07-22)
 
 Plan `~/.claude/plans/most-of-the-functions-mossy-quokka.md`: Track E (Persistence/editor) → V (Vehicle-parity sim) → G (SOTA graphics) → UI (window parity). Non-stop within a track; git-tracked at each phase. Determinism byte-identical throughout (all new state opt-in/command-created/guarded-hash).

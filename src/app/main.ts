@@ -58,6 +58,7 @@ import { engineRunningCost } from '../sim/data/rail_engines';
 import { openIndustryView } from '../ui/pix/window_industryview';
 import { openCompanyStats } from '../ui/pix/window_companystats';
 import { openGraph } from '../ui/pix/window_graph';
+import { objectAtTile } from './object_pick';
 import { openWaterToolbar } from '../ui/pix/toolbar_water';
 import { openAirToolbar } from '../ui/pix/toolbar_air';
 import { openSignList } from '../ui/pix/window_signs';
@@ -338,6 +339,10 @@ async function startGame(sim: Simulation, veil: HTMLElement): Promise<void> {
   openBuildToolbar(pixMgr, { openLand, openRail, openRoad, openWater, openAir, openEditor });
 
   // Track W: parity windows toolbar (news / finances / subsidies / company / settings / help).
+  // UI-I2: + the object-list / graph windows, now reachable from the toolbar
+  // (they were console-only `__open*` hooks). The hooks fire on click, after the
+  // `__open*` globals below are assigned, so referencing them lazily is safe.
+  const gwin = window as unknown as Record<string, (a?: number) => void>;
   openWindowsToolbar(pixMgr, {
     openNews: () => openOnce('w-news', () => openNews(pixMgr, sim)),
     openGraphs: () => openOnce('w-fin', () => openGraphs(pixMgr, sim)),
@@ -345,6 +350,12 @@ async function startGame(sim: Simulation, veil: HTMLElement): Promise<void> {
     openCompany: () => openOnce('w-co', () => openCompany(pixMgr, sim, { setTool })),
     openSettings: () => openOnce('w-set', () => openSettings(pixMgr, sim, { onSave: () => void saveNow() })),
     openHelp: () => openOnce('w-help', () => openHelp(pixMgr)),
+    openFleet: () => gwin['__openFleet']!(),
+    openTowns: () => gwin['__openTownView']!(),
+    openStations: () => gwin['__openStationView']!(),
+    openIndustries: () => gwin['__openIndustryView']!(),
+    openCompanyStats: () => gwin['__openCompanyStats']!(),
+    openEconomyGraphs: () => { gwin['__openProfitGraph']!(); gwin['__openCargoGraph']!(); },
   });
   // QA hook: open every Track-W window (smoke — must not throw).
   (window as unknown as Record<string, unknown>)['__openAllW'] = (): void => {
@@ -399,7 +410,7 @@ async function startGame(sim: Simulation, veil: HTMLElement): Promise<void> {
           .filter(([, g]) => g.waiting > 0 || g.hasRating)
           .map(([cargo, g]) => `${cargo}: ${g.waiting} waiting · rating ${Math.round((g.rating / 255) * 100)}%`);
       };
-      openOnce('stationview', () => openStationView(pixMgr, title, provider));
+      openOnce(`stationview:${st0?.id ?? '-'}`, () => openStationView(pixMgr, title, provider));
     },
     // UI2: Fleet / vehicle list across all vehicle types.
     // UI-I1: provider re-walks every manager (profits/states tick live).
@@ -426,7 +437,11 @@ async function startGame(sim: Simulation, veil: HTMLElement): Promise<void> {
         const t = trainOf();
         return t ? orderLines(t.orders) : [];
       };
-      openOnce('orders', () => openOrders(pixMgr, title, provider));
+      // UI-I2 cross-nav: jump to this train's details pane.
+      const actions = t0
+        ? [{ text: 'Details', onClick: (): void => gwin['__openVehicleDetails']!(t0.id) }]
+        : [];
+      openOnce(`orders:${t0?.id ?? '-'}`, () => openOrders(pixMgr, title, provider, actions));
     },
     // UI2: Vehicle details pane (age/cost/speed/reliability/capacity). First train.
     // UI-I1: provider re-reads the consist each refresh (profit/reliability tick).
@@ -463,7 +478,11 @@ async function startGame(sim: Simulation, veil: HTMLElement): Promise<void> {
           capacities: [...capMap.entries()].map(([cargo, amount]) => ({ cargo, amount })),
         });
       };
-      openOnce('vehdetails', () => openVehicleDetails(pixMgr, title, provider));
+      // UI-I2 cross-nav: jump to this train's orders window.
+      const actions = t0
+        ? [{ text: 'Orders', onClick: (): void => gwin['__openOrders']!(t0.id) }]
+        : [];
+      openOnce(`vehdetails:${t0?.id ?? '-'}`, () => openVehicleDetails(pixMgr, title, provider, actions));
     },
     // UI3: Industry view (production + accepted cargo). Defaults to first industry.
     __openIndustryView: (id?: number): void => {
@@ -479,7 +498,7 @@ async function startGame(sim: Simulation, veil: HTMLElement): Promise<void> {
         const acc = ind.spec.accepts.length ? [`accepts: ${ind.spec.accepts.join(', ')}`] : [];
         return [`${ind.spec.name} ${ind.closed ? '(CLOSED)' : ''}`, ...prod, ...acc];
       };
-      openOnce('industryview', () => openIndustryView(pixMgr, title, provider));
+      openOnce(`industryview:${ind0?.id ?? '-'}`, () => openIndustryView(pixMgr, title, provider));
     },
     // UI4: company league / graph figures (performance, value, quarter economy).
     // UI-I1: provider rebuilds figures + chart series each refresh (graphs grow).
@@ -584,6 +603,15 @@ async function startGame(sim: Simulation, veil: HTMLElement): Promise<void> {
   renderer.domElement.addEventListener('mousedown', (e) => {
     if (e.button === 0 && !e.ctrlKey && picked && toolController.activeKind) {
       toolController.onPointerDown(picked);
+      return;
+    }
+    // UI-I2 click-object→window: with no tool active, a left-click on a
+    // station / house / industry tile opens that object's view window.
+    if (e.button === 0 && !e.ctrlKey && picked && !toolController.activeKind) {
+      const obj = objectAtTile(map, map.tileXY(picked.x, picked.y));
+      if (obj?.kind === 'station') gwin['__openStationView']!(obj.id);
+      else if (obj?.kind === 'town') gwin['__openTownView']!();
+      else if (obj?.kind === 'industry') gwin['__openIndustryView']!(obj.id);
     }
   });
   window.addEventListener('mouseup', (e) => {
