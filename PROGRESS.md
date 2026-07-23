@@ -148,6 +148,28 @@ Catchment was a flat CA_TRAIN(4) for every station; now it varies by type (stati
 
 **Deferred (V6b continuation)**: per-airport-spec air catchment (single CA_AIR now); bus/truck bay-stop catchment (bay stops don't register a Station entity in our model yet); the non-square building-catchment mask (Chebyshev box now).
 
+### V6c — Small-parity sweep: ship lock z-transit (2026-07-23, tag v0.37.11-v6c) — **Track V6 + MEGA-RUN COMPLETE**
+
+Closes the sweep with the ship lock z-transit (a ship visibly rises/falls one height step through a lock). Presentation-only → zero `src/sim` touch.
+
+- `src/render/watercraft.ts` — pure `lockTransitY(part, frac, stepH)`: lower end 0, upper end `stepH`, the middle tile ramps between them by the ship's fractional progress; `ShipRenderer.update` lifts the hull by it on lock tiles (`isLock`/`getLockPart`).
+- 2 oracles (`test/render/lock_transit.test.ts`): lower/upper/middle heights + the mid-ramp; monotone ramp + out-of-range clamp.
+- **Already-done V6c items**: house-demolition rating (`clearHouseTile` already applies `HOUSE_REMOVE_RATING_DECREASE` + the authority-refusal check, town_cmd.cpp) — no change needed. Pre-signal pathfinder penalties left deferred (our A* has no signal-cost model; adding one risks the hashed train-path corpus — a dedicated guarded phase).
+
+**Gate**: typecheck clean · lint clean · **671 tests** (+2) · determinism byte-identical (3/3; render-only) · build green.
+
+**Track V6 COMPLETE** (V6a aircraft FTA runway contention · V6b per-type catchment · V6c ship lock z-transit + house-rating already-done).
+
+## MEGA-RUN COMPLETE (UI-I → G6 → V6), 2026-07-23
+
+All three tracks of `~/.claude/plans/most-of-the-functions-transient-simon.md` shipped, per-phase gated (typecheck · lint · vitest · determinism 3/3 · build), committed, tagged `v0.37.0-uii1` … `v0.37.11-v6c`, pushed:
+
+- **UI-I** (window interactivity): I1 live-refresh windows · I2 toolbar reachability + click-object→window · I3 functional scrollbar + list-row hit-testing · I4 order editing (commands + interactive window) · I5 vehicle actions + settings-as-commands.
+- **G6** (SOTA graphics, ship-blind): G6a water v2 (shore foam + guarded reflectivity) · G6b streetlights + per-window emissive bands · G6c landscape richness (snow blend + river/rocks/fields) · G6d vehicle silhouettes.
+- **V6** (sim depth): V6a aircraft FTA runway-block contention · V6b per-station-type catchment · V6c ship lock z-transit.
+
+**Tally**: 620 → **671 tests** (+55 across 11 phases). Determinism byte-identical throughout (every new sim behaviour opt-in-flagged / command-created / guarded-hash; the pinned replay snapshot never moved). New sim commands (`order_*`, `vehicle_*`, `set_setting`) + opt-in flags (`airportFtaEnabled`, `perTypeCatchmentEnabled`) all default-off. Graphics visual pass is owner-GPU-deferred (SwiftShader can't eyeball). MAJOR STOP gate for review.
+
 ## RUN: Full-Parity Mega-Run (active, started 2026-07-22)
 
 Plan `~/.claude/plans/most-of-the-functions-mossy-quokka.md`: Track E (Persistence/editor) → V (Vehicle-parity sim) → G (SOTA graphics) → UI (window parity). Non-stop within a track; git-tracked at each phase. Determinism byte-identical throughout (all new state opt-in/command-created/guarded-hash).
