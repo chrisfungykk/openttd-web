@@ -175,6 +175,30 @@ export function datasetPoints(
   return out;
 }
 
+/** A y-axis tick: its value and the grid row it sits on (row 0 = top). */
+export interface ChartYLabel {
+  value: number;
+  row: number;
+}
+
+/**
+ * The y-axis tick values, top (highest) to bottom (lowest), stepping down by
+ * one grid row each. graph_gui.cpp:471-489 (y_label starts at interval.highest,
+ * decremented by (highest−lowest)/num_hori_lines per line). There are
+ * num_hori_lines + 1 labels (one per grid line, inclusive of both ends).
+ */
+export function yAxisLabels(
+  interval: ChartInterval,
+  numHoriLines: number,
+): ChartYLabel[] {
+  const sep = Math.trunc((interval.highest - interval.lowest) / numHoriLines);
+  const out: ChartYLabel[] = [];
+  for (let i = 0; i <= numHoriLines; i++) {
+    out.push({ value: interval.highest - sep * i, row: i });
+  }
+  return out;
+}
+
 export interface ChartTheme {
   base: string; // graph background (GRAPH_BASE_COLOUR)
   grid: string; // grid lines (GRAPH_GRID_COLOUR)
@@ -189,52 +213,87 @@ const DEFAULT_THEME: ChartTheme = {
   zero: '#7d8ea0',
 };
 
+/** Compact axis-label value (e.g. 12000 → "12k", -1500000 → "-2M"). */
+export function formatChartValue(v: number): string {
+  const a = Math.abs(v);
+  if (a >= 1_000_000) return `${Math.round(v / 1_000_000)}M`;
+  if (a >= 1_000) return `${Math.round(v / 1_000)}k`;
+  return `${Math.round(v)}`;
+}
+
+/** Left gutter reserved for y-axis labels when they are enabled. */
+const LABEL_GUTTER = 34;
+
 /**
- * Draw the grid, zero line, and each series' polyline+dots into the data rect.
- * Browser-tier (CDP smoke only) — the coordinate math above is what's unit-tested.
+ * Draw the grid, zero line, y-axis labels (optional), and each series'
+ * polyline+dots into the data rect. Browser-tier (CDP smoke only) — the
+ * coordinate math above is what's unit-tested.
  */
 export function drawChart(
   ctx: CanvasRenderingContext2D,
   r: ChartRect,
   series: readonly ChartSeries[],
-  opts: { numVertLines?: number; theme?: Partial<ChartTheme> } = {},
+  opts: {
+    numVertLines?: number;
+    theme?: Partial<ChartTheme>;
+    labels?: boolean;
+    format?: (v: number) => string;
+  } = {},
 ): void {
   const theme = { ...DEFAULT_THEME, ...(opts.theme ?? {}) };
+  // Reserve a left gutter for the y-axis labels when they are drawn.
+  const gutter = opts.labels ? LABEL_GUTTER : 0;
+  const dr: ChartRect = { ...r, left: r.left + gutter };
   const numVertLines = Math.max(
     1,
     opts.numVertLines ?? series.reduce((m, s) => Math.max(m, s.values.length), 1),
   );
-  const numHoriLines = numHoriLinesFor(r.bottom - r.top);
+  const numHoriLines = numHoriLinesFor(dr.bottom - dr.top);
   const interval = valuesInterval(
     series.map((s) => s.values),
     numHoriLines,
   );
-  const layout = chartLayout(r, numVertLines, numHoriLines, interval);
+  const layout = chartLayout(dr, numVertLines, numHoriLines, interval);
 
   // Background.
   ctx.fillStyle = theme.base;
-  ctx.fillRect(r.left, r.top, layout.right - r.left, layout.bottom - r.top);
+  ctx.fillRect(dr.left, dr.top, layout.right - dr.left, layout.bottom - dr.top);
 
   // Vertical grid lines (skip the first — that is the y axis).
   ctx.fillStyle = theme.grid;
   for (let i = 1; i <= numVertLines; i++) {
-    const x = r.left + i * layout.xSep;
-    ctx.fillRect(x, r.top, 1, layout.bottom - r.top);
+    const x = dr.left + i * layout.xSep;
+    ctx.fillRect(x, dr.top, 1, layout.bottom - dr.top);
   }
   // Horizontal grid lines.
   for (let i = 0; i <= numHoriLines; i++) {
     const y = layout.bottom - i * layout.ySep;
-    ctx.fillRect(r.left, y, layout.right - r.left + 1, 1);
+    ctx.fillRect(dr.left, y, layout.right - dr.left + 1, 1);
   }
   // Y axis (left) + zero (x) line.
   ctx.fillStyle = theme.axis;
-  ctx.fillRect(r.left, r.top, 1, layout.bottom - r.top + 1);
+  ctx.fillRect(dr.left, dr.top, 1, layout.bottom - dr.top + 1);
   ctx.fillStyle = theme.zero;
-  ctx.fillRect(r.left, r.top + layout.xAxisOffset, layout.right - r.left + 1, 1);
+  ctx.fillRect(dr.left, dr.top + layout.xAxisOffset, layout.right - dr.left + 1, 1);
+
+  // Y-axis value labels in the gutter (graph_gui.cpp:471-489).
+  if (opts.labels) {
+    const fmt = opts.format ?? formatChartValue;
+    ctx.save();
+    ctx.font = "9px 'IBM Plex Mono', ui-monospace, monospace";
+    ctx.textAlign = 'right';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = theme.zero;
+    for (const lab of yAxisLabels(interval, numHoriLines)) {
+      const y = dr.top + lab.row * layout.ySep;
+      ctx.fillText(fmt(lab.value), dr.left - 3, y);
+    }
+    ctx.restore();
+  }
 
   // Series polylines + dots.
   for (const s of series) {
-    const pts = datasetPoints(r, layout, numVertLines, s.values);
+    const pts = datasetPoints(dr, layout, numVertLines, s.values);
     ctx.strokeStyle = s.colour;
     ctx.fillStyle = s.colour;
     ctx.lineWidth = 1.5;

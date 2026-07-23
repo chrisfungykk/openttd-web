@@ -38,7 +38,7 @@ export function openCompanyStats(
         right: box.x + box.w - 3,
         bottom: box.y + box.h - 3,
       };
-      drawChart(ctx, r, series);
+      drawChart(ctx, r, series, { labels: true });
     };
   }
 

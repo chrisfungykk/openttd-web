@@ -11,6 +11,8 @@ import {
   chartLayout,
   datapointY,
   datasetPoints,
+  yAxisLabels,
+  formatChartValue,
   type ChartRect,
 } from '../../src/ui/pix/chart';
 
@@ -84,5 +86,24 @@ describe('UI4 chart maths', () => {
     const l = chartLayout(R, 8, 8, iv);
     const pts = datasetPoints(R, l, 8, [1, 2, 3, 4, 5, 6, 7, 8]);
     expect(pts[0]!.x).toBe(R.left + Math.floor(l.xSep / 2));
+  });
+
+  it('yAxisLabels: n+1 ticks, highest at top, stepping down to lowest', () => {
+    const iv = valuesInterval([[-100, 100]], 8);
+    const labels = yAxisLabels(iv, 8);
+    expect(labels).toHaveLength(9); // num_hori_lines + 1
+    expect(labels[0]).toEqual({ value: iv.highest, row: 0 }); // top = highest
+    expect(labels[8]).toEqual({ value: iv.lowest, row: 8 }); // bottom = lowest
+    // uniform descending step.
+    const step = labels[0]!.value - labels[1]!.value;
+    for (let i = 1; i < labels.length; i++) {
+      expect(labels[i - 1]!.value - labels[i]!.value).toBe(step);
+    }
+  });
+
+  it('formatChartValue: compact k / M suffixes', () => {
+    expect(formatChartValue(500)).toBe('500');
+    expect(formatChartValue(12000)).toBe('12k');
+    expect(formatChartValue(-2_000_000)).toBe('-2M');
   });
 });

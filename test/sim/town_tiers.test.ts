@@ -91,5 +91,7 @@ describe('new towns (integration)', () => {
     run(sim, 2000);
     run(loaded, 2000);
     expect(loaded.hash()).toBe(sim.hash());
-  });
+    // 3000+2000+2000 ticks + two hashes exceed the 5s default under full-suite
+    // thrash on a loaded box (isolated ≈0.8s); raise the cap to de-flake the gate.
+  }, 30000);
 });

@@ -6,6 +6,18 @@ Plan `~/.claude/plans/most-of-the-functions-mossy-quokka.md`: Track E (Persisten
 
 ## Track UI — Full window parity (started 2026-07-23)
 
+### UI4 (slice 3) — Chart y-axis value labels (2026-07-23, tag v0.36.10-ui4c)
+
+Adds the y-axis value scale to the UI4b line chart — the graph now reads quantitatively, not just as a shape.
+
+- `src/ui/pix/chart.ts` — new pure `yAxisLabels(interval, numHoriLines)` (graph_gui.cpp:471-489: `num_hori_lines + 1` ticks, `interval.highest` at the top stepping down by `(highest−lowest)/num_hori_lines`) + `formatChartValue` (compact `k`/`M` suffixes). `drawChart` gains a `labels` option: it reserves a fixed left gutter, draws each tick value right-aligned against its grid row, and shifts the plotted data rect right by the gutter so the curve never overlaps the scale.
+- `src/ui/pix/window_companystats.ts` — enables `{ labels: true }` on the company chart.
+- 2 oracles added (`test/ui/chart.test.ts`, 11 total): `yAxisLabels` count/top/bottom + uniform descending step; `formatChartValue` k/M compaction.
+
+**Gate**: typecheck clean · lint clean · **609 tests** (+2) · determinism byte-identical (3/3; UI-only) · build green. **Drive-by**: de-flaked `test/sim/town_tiers.test.ts` "save round-trips … hash-identical" — a 7000-tick + double-hash test that intermittently timed out at ~5.08s against the 5s default under full-suite thrash (isolated ≈0.8s); bumped its cap to 30s (matches the repo's prior load-flake de-flaking of `random.test.ts` / `editor.test.ts`).
+
+**Deferred (UI4 continuation)**: x-axis quarter/date tick labels; multi-series overlay + a colour legend (company-selection panel); the operating-profit / delivered-cargo / performance-history graphs as their own windows (same widget, different series).
+
 ### UI2 (slice 2) — Vehicle orders window (2026-07-23, tag v0.36.9-ui2b)
 
 Opens the documented "biggest playability gap": a window that lists the ordered stops a vehicle follows, with faithful order-line wording (order_gui.cpp).
