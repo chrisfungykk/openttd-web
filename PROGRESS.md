@@ -26,6 +26,17 @@ Two floating pix strips (`toolbar_build`, `toolbar_windows`) + the HTML console 
 
 **Gate**: typecheck · lint · **700 tests** (+10) · determinism byte-identical (3/3; UI-only, no `src/sim` touch) · build green.
 
+### D — Ranked backlog + quick wins (2026-07-24, tags v0.38.3-pD1 … v0.38.6-pD4)
+
+Ranked impact×effort backlog appended to both gap docs; four quick-win gap-fixes shipped, each gated+committed+tagged. All UI-only / read-only-sim → determinism byte-identical throughout.
+
+- **pD1 (v0.38.3)** — chart legend click-to-exclude (`WC_GRAPH_LEGEND` done). Shared `chartGeometry`/`legendRects` pure fns; `drawChart` honours a hidden-labels set (skip plot, strike legend, rescale axis); `window_graph` captures widget-local legend rects + toggles a persistent hidden set on click. +4 oracles.
+- **pD2 (v0.38.4)** — RV/ship/aircraft detail panes (`WC_VEHICLE_DETAILS` done). `simpleVehicleDetailLines` + per-kind `openVehDetails` dispatcher; fleet rows open the matching pane for every kind; Start/Stop (+Clone for road) via existing kind-dispatched commands. +3 oracles.
+- **pD3 (v0.38.5)** — message/news history window (`WC_MESSAGE_HISTORY` done). Scrollable live list (`openListWindow`) over the news archive, newest-first; row click reopens the item text. Pure `newsHistoryRows`/`newsItemText`. +3 oracles.
+- **pD4 (v0.38.6)** — cargo payment-rates graph (`WC_PAYMENT_RATES` done). `paymentRateSeries` samples `GetTransportedGoodsIncome(10, 20, j*4+4)` × 20 steps/cargo (graph_gui.cpp:1391-1404) via the existing chart widget; free legend-exclude from pD1. +3 oracles incl. hand-computed formula points.
+
+Closeout: struck the closed rows in `GAP_SCREENS.md` (7 rows advanced to done incl. the pC menubar) + `ONEOFF_BACKLOG.md`. **Gate (each pD)**: typecheck · lint · test (690→**713**) · determinism 3/3 byte-identical · build green.
+
 ---
 
 ## RUN: UI-Interactivity → Graphics-SOTA → Sim-Depth Mega-Run (2026-07-23)

@@ -69,9 +69,9 @@ vitest · determinism 3/3 · build) + committed + tagged + pushed:
 
 ## Unblocked — still open (smaller follow-ons)
 
-- **S — Chart legend click-to-exclude.** The graph windows draw a legend in
-  `postDraw`; add legend-swatch hit-testing so a click hides/shows a series
-  (`GraphLegendWindow`). Needs the legend rects stored for hit-test.
+- ~~**S — Chart legend click-to-exclude.**~~ **DONE (pD1 v0.38.3)** — legend
+  rects captured in `postDraw`, hit-test in `onClickAt`, per-series hidden set
+  rescales the axis. See `docs/GAP_SCREENS.md` ranked backlog.
 - **S — Prop / rotor spin.** Spin plane props + heli rotors in the per-frame
   aircraft update (a small extra instanced mesh with a per-frame yaw).
 - **S — Depot-service order routing for ships/aircraft** (they use stop lists —

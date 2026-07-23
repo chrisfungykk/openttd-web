@@ -13,13 +13,13 @@ Our files: pix engine windows live in `src/ui/pix/`, HTML console windows in `sr
 | WC id | upstream gui | ours | status | notes |
 |---|---|---|---|---|
 | WC_MAIN_WINDOW | main_gui.cpp | src/render (3D viewport) | done | Three.js isometric world view. |
-| WC_MAIN_TOOLBAR | toolbar_gui.cpp | src/ui/toolbar.ts + pix strips | partial | HTML toolbar + 2 pix strips today; **→ done after Phase C** (unified menubar). |
+| WC_MAIN_TOOLBAR | toolbar_gui.cpp | src/ui/menubar.ts + toolbar.ts | **done** | ~~partial~~ → unified top menubar (Build/Windows/View/Game) (pC v0.38.2). |
 | WC_STATUS_BAR | statusbar_gui.cpp | src/ui/toolbar.ts (status bar) | done | Date/money/speed + message ticker. |
 | WC_SMALLMAP | smallmap_gui.cpp | src/ui/minimap_modes.ts | done | Minimap, 7 modes. |
 | WC_EXTRA_VIEWPORT | viewport_gui.cpp | — | missing | Secondary detached viewport window. |
 | WC_TOOLTIPS | misc_gui.cpp | (native title attrs) | partial | Browser tooltips only; no rich hover panel. |
 | WC_ERRMSG | error_gui.cpp | src/ui (openErrorWindow) | done | Error popup. |
-| WC_DROPDOWN_MENU | dropdown.cpp | — | missing | **Phase C delivers HTML dropdown equivalent.** |
+| WC_DROPDOWN_MENU | dropdown.cpp | src/ui/menubar.ts | **done** | ~~missing~~ → HTML dropdown menus (pC v0.38.2). |
 | WC_OSK | osk_gui.cpp | (native keyboard) | out-of-scope | On-screen keyboard; browser has native input. |
 | WC_QUERY_STRING | misc_gui.cpp | (browser prompt) | partial | Text entry via native prompt, no styled window. |
 | WC_CONFIRM_POPUP_QUERY | misc_gui.cpp | (browser confirm) | partial | Yes/no via native confirm. |
@@ -65,8 +65,8 @@ Our files: pix engine windows live in `src/ui/pix/`, HTML console windows in `sr
 | WC_PERFORMANCE_HISTORY | graph_gui.cpp | src/ui/pix/window_graph.ts | done | UI-I4 graph. |
 | WC_PERFORMANCE_DETAIL | graph_gui.cpp | src/ui/pix/window_companystats.ts | partial | Rating breakdown shown; no interactive detail rows. |
 | WC_COMPANY_LEAGUE | league_gui.cpp | src/ui/pix/window_companystats.ts (partial) | partial | Company ranking shown in stats; no standalone league table. |
-| WC_PAYMENT_RATES | graph_gui.cpp | — | missing | Cargo payment-rates graph. **Phase D candidate.** |
-| WC_GRAPH_LEGEND | graph_gui.cpp | src/ui/pix/chart.ts (legend) | partial | Legend drawn; no click-to-exclude. **Phase D candidate.** |
+| WC_PAYMENT_RATES | graph_gui.cpp | src/ui/payment_rates.ts | **done** | ~~missing~~ → cargo payment-rates graph (pD4 v0.38.6). |
+| WC_GRAPH_LEGEND | graph_gui.cpp | src/ui/pix/chart.ts (legend) | **done** | ~~partial~~ → legend click-to-exclude (pD1 v0.38.3). |
 | WC_COMPANY_COLOUR | company_gui.cpp | — | missing | Livery selection. |
 | WC_COMPANY_MANAGER_FACE | company_gui.cpp | — | missing | Face designer. |
 | WC_COMPANY_INFRASTRUCTURE | company_gui.cpp | — | missing | Infrastructure counts/costs window. |
@@ -83,7 +83,7 @@ Our files: pix engine windows live in `src/ui/pix/`, HTML console windows in `sr
 | WC_ROADVEH_LIST | roadveh_gui.cpp | src/ui/pix/window_list.ts | done | Fleet list. |
 | WC_SHIPS_LIST | ship_gui.cpp | src/ui/pix/window_list.ts | done | Fleet list. |
 | WC_AIRCRAFT_LIST | aircraft_gui.cpp | src/ui/pix/window_list.ts | done | Fleet list. |
-| WC_VEHICLE_DETAILS | vehicle_gui.cpp | src/ui/pix/window_vehicledetails.ts | partial | Train detail full; RV/ship/aircraft thin. **Phase D candidate.** |
+| WC_VEHICLE_DETAILS | vehicle_gui.cpp | src/ui/pix/window_vehicledetails.ts | **done** | ~~partial~~ → RV/ship/aircraft panes + actions (pD2 v0.38.4). |
 | WC_VEHICLE_ORDERS | order_gui.cpp | src/ui/pix/window_orders.ts | done | Interactive order editing (UI-I4). |
 | WC_VEHICLE_VIEW | vehicle_gui.cpp | — | missing | Per-vehicle follow-cam window. |
 | WC_VEHICLE_DEPOT | depot_gui.cpp | src/ui/pix/window_hangar.ts | partial | Hangar list; no full depot window (sell/clone/service rows). |
@@ -121,7 +121,7 @@ Our files: pix engine windows live in `src/ui/pix/`, HTML console windows in `sr
 | WC id | upstream gui | ours | status | notes |
 |---|---|---|---|---|
 | WC_NEWS_WINDOW | news_gui.cpp | src/ui (news window) | done | News popups. |
-| WC_MESSAGE_HISTORY | news_gui.cpp | (news archive, no window) | partial | Archive exists; no history list window. **Phase D candidate.** |
+| WC_MESSAGE_HISTORY | news_gui.cpp | src/ui/news_history.ts | **done** | ~~partial~~ → scrollable history list, row reopens item (pD3 v0.38.5). |
 | WC_SUBSIDIES_LIST | subsidy_gui.cpp | src/ui (subsidies window) | done | Subsidy list. |
 | WC_GAME_OPTIONS | settings_gui.cpp | src/ui (settings window) | partial | Core settings; not full options tree. |
 | WC_CHEATS | cheat_gui.cpp | (console commands) | partial | Cheats via console; no cheat window. |
@@ -212,11 +212,13 @@ Not every `*_gui.cpp` maps 1:1 to a window class; these back shared/embedded wid
 
 ## Summary counts
 
+Counts after the Phase C menubar + Phase D quick-wins (7 rows advanced to **done**: MAIN_TOOLBAR, DROPDOWN_MENU, GRAPH_LEGEND, VEHICLE_DETAILS, MESSAGE_HISTORY, PAYMENT_RATES):
+
 | Status | Count | Notes |
 |---|---|---|
-| **done** | 33 | Core chrome, graphs, fleet/object lists, orders, news, landing. |
-| **partial** | 30 | Build-picker windows inline, thin vehicle details, settings subset, browser-backed save/query. |
-| **missing** | 39 | MP (6), NewGRF (3), AI/GS (3), goals/story (3), autoreplace/refit, buyout, various graphs. |
+| **done** | 39 | Core chrome, unified menubar, graphs (+payment rates, legend-exclude), fleet/detail panes, orders, news history, landing. |
+| **partial** | 26 | Build-picker windows inline, settings subset, browser-backed save/query. |
+| **missing** | 37 | MP (6), NewGRF (3), AI/GS (3), goals/story (3), autoreplace/refit, buyout. |
 | **out-of-scope** | 8 | Music (2), OSK, screenshot, bootstrap, 2 sentinels, content-download. |
 | **total** | 110 | |
 
