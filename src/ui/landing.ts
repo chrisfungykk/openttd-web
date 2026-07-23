@@ -33,8 +33,10 @@ const LANDSCAPES: Array<[LandscapeType, string]> = [
   ['toyland', 'Toyland'],
 ];
 const SIZES = [64, 128, 256, 512];
-// 512² is disabled pending the R1 perf pass (per-day full-map rebuilds stutter). Re-enabled by the R1 gate.
-const DISABLED_SIZES = new Set([512]);
+// G1: 512² is now enabled — the R1 perf pass replaced the per-day full-map scans
+// with buildVersion-gated rebuilds (0.017 ms/tick sim soak) and a real GPU is
+// available. 4096² + CSM cascades stay owner-GPU-gated (a later G1 budget pass).
+const DISABLED_SIZES = new Set<number>();
 
 const TERRAINS = ['Very flat', 'Flat', 'Hilly', 'Mountainous', 'Alpinist'];
 const SEA_LEVELS = ['Very low', 'Low', 'Medium', 'High'];
