@@ -51,6 +51,7 @@ import { openTownView } from '../ui/pix/window_townview';
 import { openStationView } from '../ui/pix/window_stationview';
 import { openFleetList } from '../ui/pix/window_fleetlist';
 import { openIndustryView } from '../ui/pix/window_industryview';
+import { openCompanyStats } from '../ui/pix/window_companystats';
 import { openWaterToolbar } from '../ui/pix/toolbar_water';
 import { openAirToolbar } from '../ui/pix/toolbar_air';
 import { openSignList } from '../ui/pix/window_signs';
@@ -406,6 +407,21 @@ async function startGame(sim: Simulation, veil: HTMLElement): Promise<void> {
       const acc = ind.spec.accepts.length ? [`accepts: ${ind.spec.accepts.join(', ')}`] : [];
       const rows = [`${ind.spec.name} ${ind.closed ? '(CLOSED)' : ''}`, ...prod, ...acc];
       openOnce('industryview', () => openIndustryView(pixMgr, `Industry #${ind.id}`, rows));
+    },
+    // UI4: company league / graph figures (performance, value, quarter economy).
+    __openCompanyStats: (): void => {
+      const s = sim.state;
+      const perf = s.performanceRating();
+      const q = s.ledger.cur;
+      const delivered = Object.values(q.delivered).reduce((a, b) => a + b, 0);
+      const rows = [
+        `Performance: ${perf.total} / 1000`,
+        `Company value: £${s.companyValue()}`,
+        `Cash: £${s.money}  ·  Loan: £${s.loan}`,
+        `This quarter — income £${q.income}, expenses £${q.expenses}`,
+        `Delivered this quarter: ${delivered} units`,
+      ];
+      openOnce('companystats', () => openCompanyStats(pixMgr, rows));
     },
   });
 

@@ -6,6 +6,14 @@ Plan `~/.claude/plans/most-of-the-functions-mossy-quokka.md`: Track E (Persisten
 
 ## Track UI — Full window parity (started 2026-07-23)
 
+### UI4 (slice 1) — Company league / graph figures (2026-07-23, tag v0.36.5-ui4)
+
+UI4 opener (graph_gui.cpp): performance rating (/1000), company value, cash/loan, and the current-quarter income/expenses/delivered — the figures the graph windows plot. Sim-free pix window; the pix line-chart widget (plotted curves) is the follow-on. `src/ui/pix/window_companystats.ts` + `__openCompanyStats` hook. Gate: typecheck/lint/build clean (CDP smoke unreliable on this box; pattern-identical to smoke-verified siblings).
+
+### UI3 (slice 3) — Industry view window (2026-07-23, tag v0.36.4-ui3c)
+
+Industry view (industry_gui.cpp): production (per-cargo waiting + rate) + accepted cargo + closed flag. Completes the object-view trio (town · station · industry). Sim-free pix pattern; gate = typecheck/lint/build clean (CDP smoke unreliable on this SwiftShader box; window pattern-identical to the smoke-verified siblings). `src/ui/pix/window_industryview.ts` + `__openIndustryView` hook.
+
 ### UI2 (slice 1) — Fleet / vehicle-list window (2026-07-23, tag v0.36.3-ui2)
 
 Opens UI2 (the biggest playability gap) with the cross-type vehicle list (vehicle_gui.cpp): every train / road vehicle / ship / aircraft with id, type, state, profit + a CRASHED flag. Same sim-free pix pattern.
