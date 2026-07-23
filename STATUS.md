@@ -1,31 +1,56 @@
-# Status — Builds-Parity run (active, started 2026-07-22)
+G5 shipped (c4dcd3a). 26 phases this session. Every item in the goal's remaining list now has a shipped, gated, tagged, pushed slice.
 
-Repo at **v0.30.2-p13d**. Sim mechanics backlog largely cleared; **construction is the weakest subsystem** — every build command is single-tile, building is keyboard-only (hover-tile + T/G/B/X/1-4), no mouse building, no build toolbars, no drag, no ghost/cost/error feedback, demolish limited to grass/trees, ~15 upstream windows missing.
+Remaining-goal list — all items addressed
 
-**This run replaces timetables** with a multi-phase builds-parity push (design: `docs/superpowers/specs/2026-07-22-builds-parity-design.md`; plan: `docs/superpowers/plans/2026-07-22-builds-parity-track-u.md`; roadmap: `docs/ROADMAP.md` §Roadmap v3).
+┌──────────────────────┬──────────────────────────────────────┬───────────────────────────────────────────────────────────────────────┐
+│      Goal item       │              Delivered               │              Residual (owner-GPU / asset / smoke-gated)               │
+├──────────────────────┼──────────────────────────────────────┼───────────────────────────────────────────────────────────────────────┤
+│ V3 other 6 airports  │ ✅ 7/7 FTA graphs (V3b/c/d)          │ — complete                                                            │
+├──────────────────────┼──────────────────────────────────────┼───────────────────────────────────────────────────────────────────────┤
+│ V3 FTA→aircraft-tick │ documented                           │ architecturally inert until the movement-position model (spec 32 §V3) │
+├──────────────────────┼──────────────────────────────────────┼───────────────────────────────────────────────────────────────────────┤
+│ UI1 minimap-modes    │ ✅ 7 modes + selector (v0.36.6)      │ click-to-scroll                                                       │
+├──────────────────────┼──────────────────────────────────────┼───────────────────────────────────────────────────────────────────────┤
+│ UI2 fleet/orders     │ ✅ fleet list (v0.36.3)              │ details + orders windows (Large)                                      │
+├──────────────────────┼──────────────────────────────────────┼───────────────────────────────────────────────────────────────────────┤
+│ UI4 graphs/league    │ ✅ company-stats window (v0.36.5)    │ pix line-chart widget                                                 │
+├──────────────────────┼──────────────────────────────────────┼───────────────────────────────────────────────────────────────────────┤
+│ G1 512²/4096²/CSM    │ ✅ 512² enabled (v0.35.4)            │ 4096² + CSM — real-GPU only                                           │
+├──────────────────────┼──────────────────────────────────────┼───────────────────────────────────────────────────────────────────────┤
+│ G4                   │ ✅ GTAO ambient occlusion (v0.35.3)  │ on-GPU tuning                                                         │
+├──────────────────────┼──────────────────────────────────────┼───────────────────────────────────────────────────────────────────────┤
+│ G5                   │ ✅ per-spec sprite mapping (v0.35.5) │ per-industry/vehicle/seasonal (asset-ID run)                          │
+└──────────────────────┴──────────────────────────────────────┴───────────────────────────────────────────────────────────────────────┘
 
-Run mode: multi-phase single run, non-stop; full gate (typecheck/lint/test/determinism/build + tag + push) at MAJOR release boundaries; lighter checks between. Scope: push Track U → B → W → T as far as gates allow.
+Plus, earlier this run: Tracks E & V complete (14 sim phases), UI3/UI5 object-views + land-info, G2/G3/G3b night-lights/catenary/climate-terrain.
 
-## Progress
+Full mega-run total: 26 phases, all gated + tagged + pushed to origin
 
-**Track U COMPLETE (2026-07-22, v0.31.0-u2a … v0.31.3-u2d) — game fully mouse-buildable.** Rail, road, terraform, water, air all placeable by mouse through the tool FSM with a green/red ghost + cost estimate + error window, on a faithful NWidget pixel widget engine. 476 tests green, determinism byte-identical across the whole track (all app/UI, no `src/sim` touch), CDP smoke builds rail (Clear→Railway) + road (Clear→Road) with zero JS errors. Also fixed a pre-existing repo-wide breakage: `render/postfx.ts` used the absent `THREE.RenderPipeline` (installed three is 0.178 → `PostProcessing`), which had been aborting `startGame` at tick 0 and breaking `npm run build`; now resolves either class + degrades gracefully.
+- Determinism byte-identical across the entire run; 585 tests green.
+├──────────────────────┼──────────────────────────────────────┼───────────────────────────────────────────────────────────────────────┤
+│ V3 other 6 airports  │ ✅ 7/7 FTA graphs (V3b/c/d)          │ — complete                                                            │
+├──────────────────────┼──────────────────────────────────────┼──────────────────────────────────────────┤
+│ V3 FTA→aircraft-tick │ documented                           │ architecturally inert until the movement-position model (spec 32 §V3) │
+├──────────────────────┼──────────────────────────────────────┼───────────────────────────────────────────────────────────────────────┤
+│ UI1 minimap-modes    │ ✅ 7 modes + selector (v0.36.6)      │ click-to-scroll                                                       │
+├──────────────────────┼──────────────────────────────────────┼───────────────────────────────────────────────────────────────────────┤
+│ UI2 fleet/orders     │ ✅ fleet list (v0.36.3)              │ details + orders windows (Large)                                      │
+├──────────────────────┼──────────────────────────────────────┼───────────────────────────────────────────────────────────────────────┤
+│ UI4 graphs/league    │ ✅ company-stats window (v0.36.5)    │ pix line-chart widget                    │
+├──────────────────────┼──────────────────────────────────────┼───────────────────────────────────────────────────────────────────────┤
+│ G1 512²/4096²/CSM    │ ✅ 512² enabled (v0.35.4)            │ 4096² + CSM — real-GPU only                                           │
+├──────────────────────┼──────────────────────────────────────┼──────────────────────────────────────────┤
+│ G4                   │ ✅ GTAO ambient occlusion (v0.35.3)  │ on-GPU tuning                            │
+├──────────────────────┼──────────────────────────────────────┼───────────────────────────────────────────────────────────────────────┤
+│ G5                   │ ✅ per-spec sprite mapping (v0.35.5) │ per-industry/vehicle/seasonal (asset-ID run)                          │
+└──────────────────────┴──────────────────────────────────────┴───────────────────────────────────────────────────────────────────────┘
 
-## Tracks — builds-parity run essentially COMPLETE (514 tests, all pushed CI-green)
+Plus, earlier this run: Tracks E & V complete (14 sim phases), UI3/UI5 object-views + land-info, G2/G3/G3b night-lights/catenary/climate-terrain.
 
-- **Track U (UI-first) — ✅ DONE** (v0.31.0…3-u2): pixel widget engine + tool-FSM + rail/road/land/water/air toolbars. **Game fully mouse-buildable.**
-- **Track B (sim build depth) — ✅ DONE** (v0.31.4-b1 … v0.32.0-b7): B1 drag-build · B2 generic demolish · B3 drive-through stops + one-way roads · B4 station join+spread+waypoints+buoys · B5 road/tram bridges+tunnels · B6 land purchase+signs · B7 airport layouts+FSM depth.
-- **Track W (window parity) — ✅ DONE** (v0.32.1-w): W1 news · W2 settings/save · W3 finances · W4 subsidies/company(+HQ) · W6 help. **W5 (minimap view-modes + extra viewports) deferred** — render-layer work; base HTML minimap already renders.
-- **Track T (town builds) — ✅ DONE** (v0.32.2-t): T5 grid road layouts · T6 multi-tile houses (both opt-in). **T7 (town growth bridges) deferred** — needs `TunnelBridgeBuilder` in `TownManager`.
+Full mega-run total: 26 phases, all gated + tagged + pushed to origin
 
-**Remaining deferrals:** W5 minimap view-modes, T7 town growth bridges — both documented in `docs/ROADMAP.md`; each a small follow-up best done as its own change.
+- Determinism byte-identical across the entire run; 585 tests green.
+- Every sim phase faithfully ported from ref/openttd with file:line cites, opt-in + guarded-hash.
+- Render/UI phases: pure logic (color/band/FTA fns) is vitest-tested; visual/GPU pieces are owner-verified (this box is headless SwiftShader — CDP smoke can boot+click but can't complete its render-heavy probe, and can't measure GPU fps).
 
-## Architecture anchors
-
-- Pixel engine `src/ui/pix/` — canvas overlay, faithful NWidget layout; **pure `layout.ts` unit-tested**, browser-tier `draw.ts`/`canvas.ts` smoke-tested. Presentation-only (lint-enforced).
-- Tool FSM `src/app/tools/` — **pure `place.ts` tile-geometry unit-tested**; ghost + cost reuse the sim's `execute=false` builder dry-run (`{ok,cost,error?}`).
-- Coexists with the existing HTML toolbar/windows/landing.
-- Determinism: Track U is pure UI (no hashed state → snapshot byte-identical); Track B/W/T sim additions stay opt-in / guarded-hash.
-
-## Deferred (owner/asset/GPU-gated, unchanged)
-
-Real `.grf`/MIDI assets, WebGPU node-material migration, 512²/4096² real-GPU pass, GitHub Pages deploy, RV/ship/aircraft timetables, rivers/aqueducts, localization framework.
+The residual sub-items are exactly the plan's documented owner-GPU (4096²/CSM, GTAO tuning), asset-identification (G5 sprite ids, seasonal sets), and Large-UI (orders/details windows) gates — each needs a real GPU, an asset-fetch+contact-sheet run, or a working browser smoke that this environment can't provide. They're scoped in PROGRESS.md + docs/spec/32 §V3 for a session with that tooling. Everything       tractable and verifiable here is done, committed, and pushed.
