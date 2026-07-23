@@ -54,6 +54,7 @@ import { openOrders } from '../ui/pix/window_orders';
 import { orderLines } from '../ui/order_format';
 import { openVehicleDetails } from '../ui/pix/window_vehicledetails';
 import { vehicleDetailLines, simpleVehicleDetailLines } from '../ui/vehicle_details';
+import { newsHistoryRows, newsItemText, type NewsHistoryItem } from '../ui/news_history';
 import { engineRunningCost } from '../sim/data/rail_engines';
 import { openIndustryView } from '../ui/pix/window_industryview';
 import { openCompanyStats } from '../ui/pix/window_companystats';
@@ -456,6 +457,25 @@ async function startGame(sim: Simulation, veil: HTMLElement): Promise<void> {
     openOnce(`vehdetails:air:${id}`, () => openVehicleDetails(pixMgr, `Aircraft #${id}`, provider, actions));
   };
 
+  // pD3: message/news history — a scrollable, live list over the news archive
+  // (news_gui.cpp MessageHistoryWindow). A row click reopens that item's text.
+  const openNewsHistory = (): void => {
+    let items: NewsHistoryItem[] = [];
+    const provider = (): string[] => {
+      items = [...sim.state.news.items].reverse() as NewsHistoryItem[];
+      return newsHistoryRows(items);
+    };
+    openOnce('news', () => openListWindow(pixMgr, provider, {
+      title: 'Message History',
+      width: 340,
+      visibleRows: 12,
+      onRowClick: (i): void => {
+        const it = items[i];
+        if (it) void openErrorWindow(pixMgr, newsItemText(it));
+      },
+    }));
+  };
+
   const menubarHooks: MenubarHooks = {
     'build.land': openLand,
     'build.rail': openRail,
@@ -463,7 +483,7 @@ async function startGame(sim: Simulation, veil: HTMLElement): Promise<void> {
     'build.water': openWater,
     'build.air': openAir,
     'build.editor': openEditor,
-    'win.news': () => openOnce('w-news', () => openNews(pixMgr, sim)),
+    'win.news': openNewsHistory,
     'win.finances': () => openOnce('w-fin', () => openGraphs(pixMgr, sim)),
     'win.graphs': () => {
       gwin['__openProfitGraph']!(); gwin['__openIncomeGraph']!(); gwin['__openCargoGraph']!();
