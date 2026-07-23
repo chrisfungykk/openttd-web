@@ -16,6 +16,7 @@ import {
   CA_DOCK,
   CA_AIR,
 } from '../../src/sim/station';
+import { airportCatchment } from '../../src/sim/data/airports';
 
 describe('V6b catchment radii', () => {
   it('maps each station-tile type to its CA_* radius', () => {
@@ -26,6 +27,13 @@ describe('V6b catchment radii', () => {
     expect(catchmentRadiusForType(0)).toBe(CA_TRAIN); // rail / default
     expect(CA_DOCK).toBeGreaterThan(CA_TRAIN);
     expect(CA_BUS).toBeLessThan(CA_TRAIN);
+  });
+
+  it('airport catchment varies per spec (small < intl, clamped ≤10)', () => {
+    expect(airportCatchment(0)).toBe(4); // Small
+    expect(airportCatchment(3)).toBe(8); // International
+    expect(airportCatchment(3)).toBeGreaterThan(airportCatchment(0));
+    for (let id = 0; id < 7; id++) expect(airportCatchment(id)).toBeLessThanOrEqual(10);
   });
 
   it('flag-off uses CA_TRAIN; flag-on uses the per-type radius', () => {

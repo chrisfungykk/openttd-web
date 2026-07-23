@@ -14,7 +14,7 @@
 
 import { GameMap, Slope, TileType } from './map';
 import { Prices } from './prices';
-import { StationManager, CA_DOCK, CA_AIR } from './station';
+import { StationManager, CA_DOCK } from './station';
 import { Randomizer } from './random';
 import { DAY_TICKS } from './tick';
 import { ttUpdate, ttWaitRemaining, ttSetStart } from './timetable';
@@ -27,7 +27,7 @@ import {
   SHIP_ENGINES, AIRCRAFT_ENGINES, ShipSpec, AircraftSpec,
   shipBuyCost, aircraftBuyCost, PR_BUILD_STATION_DOCK, PR_BUILD_STATION_AIRPORT,
 } from './data/water_air_engines';
-import { AIRPORT_SPECS, airportCapacity } from './data/airports';
+import { AIRPORT_SPECS, airportCapacity, airportCatchment } from './data/airports';
 import { AirportBlocks, BLOCK_AIRPORT_BUSY, BLOCK_NONE } from './data/airport_fta';
 
 /** StationType values on MP_STATION (station_map.h enum order). */
@@ -465,7 +465,7 @@ export class WaterAirManager {
         tiles.push(t);
       }
     }
-    const st = this.stations.register(tiles, CA_AIR); // V6b: airport catchment 5
+    const st = this.stations.register(tiles, airportCatchment(spec.id)); // V6b: per-spec air catchment
     tiles.forEach((t, i) => makeAirportTile(map, t, st.id, i));
     this.airportType.set(st.id, spec.id);
     return { ok: true, cost: tiles.length * this.prices.computeBase(PR_BUILD_STATION_AIRPORT), stationId: st.id };
