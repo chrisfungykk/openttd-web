@@ -50,6 +50,7 @@ import { openLandInfo } from '../ui/pix/window_landinfo';
 import { openTownView } from '../ui/pix/window_townview';
 import { openStationView } from '../ui/pix/window_stationview';
 import { openFleetList } from '../ui/pix/window_fleetlist';
+import { openIndustryView } from '../ui/pix/window_industryview';
 import { openWaterToolbar } from '../ui/pix/toolbar_water';
 import { openAirToolbar } from '../ui/pix/toolbar_air';
 import { openSignList } from '../ui/pix/window_signs';
@@ -394,6 +395,17 @@ async function startGame(sim: Simulation, veil: HTMLElement): Promise<void> {
       for (const sh of s.waterAir.ships.values()) rows.push(`Ship #${sh.id}: ${sh.spec.name ?? sh.spec.id} · state ${sh.state}`);
       for (const ac of s.waterAir.aircraft.values()) rows.push(`Aircraft #${ac.id}: ${ac.spec.name ?? ac.spec.id} · state ${ac.state}${ac.crashed ? ' · CRASHED' : ''}`);
       openOnce('fleet', () => openFleetList(pixMgr, rows));
+    },
+    // UI3: Industry view (production + accepted cargo). Defaults to first industry.
+    __openIndustryView: (id?: number): void => {
+      const ind = typeof id === 'number'
+        ? sim.state.industryManager.industries.get(id)
+        : [...sim.state.industryManager.industries.values()][0];
+      if (!ind) { openOnce('industryview', () => openIndustryView(pixMgr, 'Industry', [])); return; }
+      const prod = ind.spec.produces.map((p, i) => `produces ${p.cargo}: ${ind.waiting[i] ?? 0} waiting (rate ${ind.rates[i] ?? 0})`);
+      const acc = ind.spec.accepts.length ? [`accepts: ${ind.spec.accepts.join(', ')}`] : [];
+      const rows = [`${ind.spec.name} ${ind.closed ? '(CLOSED)' : ''}`, ...prod, ...acc];
+      openOnce('industryview', () => openIndustryView(pixMgr, `Industry #${ind.id}`, rows));
     },
   });
 
