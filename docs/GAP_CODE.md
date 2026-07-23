@@ -143,4 +143,4 @@ Code-side items are mostly M/L (sim work, per-phase). The Phase-D quick wins are
 4. **Company bankruptcy / buyout** (M) — unlocks WC_BUY_COMPANY + AI takeover.
 5. **.sav import slice 2** (M) — vehicles/orders/companies for full import.
 
-See "Ranked backlog" section (appended below in Phase D) for the UI-side impact × effort table.
+See GAP_SCREENS.md "Ranked backlog" for the UI-side impact × effort table (Phase-D quick-wins pD1-pD4 delivered UI-only; the code-side items above remain future phases).

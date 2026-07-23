@@ -234,4 +234,31 @@ Small, existing-seam, UI-only / read-only-sim (determinism byte-identical):
 4. **WC_PAYMENT_RATES** missing → done — payment-rates graph from ported cargo-income formula.
 5. Optional: **WC_SET_DATE** (timetable-start date picker) or **WC_TRANSPARENCY_TOOLBAR**.
 
-See "Ranked backlog" section (appended in Phase D) for impact × effort scoring.
+See "Ranked backlog" section below for impact × effort scoring.
+
+---
+
+## Ranked backlog (impact × effort)
+
+Effort S/M/L; impact H/M/L. UI-only / read-only-sim items are determinism byte-identical. Phase-D quick-wins marked **[pD]** with their tag.
+
+| # | Item | WC | impact | effort | notes |
+|---|---|---|---|---|---|
+| 1 | Chart legend click-to-exclude **[pD1 ✓ v0.38.3]** | GRAPH_LEGEND | M | S | legend hit-test in graph postDraw. |
+| 2 | RV/ship/aircraft detail panes **[pD2 ✓ v0.38.4]** | VEHICLE_DETAILS | M | S | per-type rows + start/stop/depot/clone. |
+| 3 | Message/news history window **[pD3 ✓ v0.38.5]** | MESSAGE_HISTORY | M | S | list over news archive. |
+| 4 | Payment-rates graph **[pD4 ✓ v0.38.6]** | PAYMENT_RATES | M | S | sample ported cargo-income formula. |
+| 5 | Timetable-start date picker | SET_DATE | L | S | wraps existing CmdSetTimetableStart. |
+| 6 | Transparency toggles | TRANSPARENCY_TOOLBAR | L | S | render-layer opacity flags. |
+| 7 | Company infrastructure window | COMPANY_INFRASTRUCTURE | M | M | counts + upkeep from sim. |
+| 8 | Vehicle refit pane | VEHICLE_REFIT | M | M | needs refit command surface. |
+| 9 | Build-vehicle spec-preview window | BUILD_VEHICLE | H | M | full buy window w/ engine stats. |
+| 10 | Town cargo graph | TOWN_CARGO_GRAPH | L | M | per-town supplied series. |
+| 11 | Industry cargo-chain diagram | INDUSTRY_CARGOES | M | M | flow graph of accept/produce. |
+| 12 | Autoreplace window | REPLACE_VEHICLE | H | L | blocked on autoreplace sim (see GAP_CODE). |
+| 13 | Multiplayer lobby/chat UI | NETWORK_* (6) | H | L | transport exists; needs full UI phase. |
+| 14 | NewGRF management UI | NEWGRF/GRF_PARAMS (3) | M | L | sim GRF loading exists; needs GUI phase. |
+| 15 | AI/GS management UI | SCRIPT_* (3) | M | L | framework exists; needs GUI phase. |
+| 16 | Goals / story book | GOALS/STORY (3) | M | L | blocked on GS runtime. |
+
+Rows 1-4 delivered in this run (Phase D). Rows 5+ are future phases.
