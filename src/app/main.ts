@@ -57,6 +57,7 @@ import { engineRunningCost } from '../sim/data/rail_engines';
 import { openIndustryView } from '../ui/pix/window_industryview';
 import { openCompanyStats } from '../ui/pix/window_companystats';
 import { openGraph } from '../ui/pix/window_graph';
+import { openTownAuthority } from '../ui/pix/window_townauthority';
 import { objectAtTile } from './object_pick';
 import { openWaterToolbar } from '../ui/pix/toolbar_water';
 import { openAirToolbar } from '../ui/pix/toolbar_air';
@@ -354,7 +355,7 @@ async function startGame(sim: Simulation, veil: HTMLElement): Promise<void> {
     openHelp: () => openOnce('w-help', () => openHelp(pixMgr)),
     openFleet: () => gwin['__openFleet']!(),
     openTowns: () => gwin['__openTownView']!(),
-    openStations: () => gwin['__openStationView']!(),
+    openStations: () => gwin['__openStationList']!(),
     openIndustries: () => gwin['__openIndustryView']!(),
     openCompanyStats: () => gwin['__openCompanyStats']!(),
     openEconomyGraphs: () => {
@@ -397,7 +398,7 @@ async function startGame(sim: Simulation, veil: HTMLElement): Promise<void> {
     // UI-I1: provider re-reads the town manager each day-boundary refresh.
     // UI-I3 cont: scrollable list; a row click centres the viewport on the town.
     __openTownView: (): void => {
-      let entries: { text: string; x: number; y: number }[] = [];
+      let entries: { text: string; x: number; y: number; id: number }[] = [];
       const provider = (): string[] => {
         entries = [...sim.state.townManager.towns.values()]
           .sort((a, b) => b.population - a.population)
@@ -405,6 +406,7 @@ async function startGame(sim: Simulation, veil: HTMLElement): Promise<void> {
             text: `${t.isCity ? '★ ' : ''}${t.name}: pop ${t.population} · ${t.numHouses} houses · ${t.growing ? 'growing' : 'stable'}`,
             x: map.tileX(t.xy),
             y: map.tileY(t.xy),
+            id: t.id,
           }));
         return entries.map((e) => e.text);
       };
@@ -412,7 +414,63 @@ async function startGame(sim: Simulation, veil: HTMLElement): Promise<void> {
         title: 'Town Directory',
         width: 300,
         visibleRows: 12,
-        onRowClick: (i): void => { const e = entries[i]; if (e) cam.centerOn(e.x, e.y); },
+        // Row click: centre the viewport + open the town's local-authority window.
+        onRowClick: (i): void => {
+          const e = entries[i];
+          if (e) { cam.centerOn(e.x, e.y); gwin['__openTownAuthority']!(e.id); }
+        },
+      }));
+    },
+    // UI3 cont: per-town local-authority window (rating + fund/advertise/bribe).
+    __openTownAuthority: (id?: number): void => {
+      const townOf = () => typeof id === 'number'
+        ? sim.state.townManager.towns.get(id)
+        : [...sim.state.townManager.towns.values()][0];
+      const t0 = townOf();
+      if (!t0) return;
+      const title = `${t0.name}`;
+      const provider = (): string[] => {
+        const t = townOf();
+        if (!t) return [];
+        const rating = sim.state.townManager.getRating(t, 1);
+        const bars = Math.max(0, Math.min(10, Math.round(((rating + 1000) / 2000) * 10)));
+        return [
+          `Population: ${t.population} · ${t.numHouses} houses`,
+          `Local rating: ${rating}  [${'█'.repeat(bars)}${'·'.repeat(10 - bars)}]`,
+          t.growing ? 'Growing' : 'Stable',
+        ];
+      };
+      // TownAction ids: AdvertiseSmall 0 / Medium 1 / Large 2 / FundBuildings 5 /
+      // BuyRights 6 / Bribe 7 (town_authority.ts).
+      const act = (action: number): void => submitCmd('town_action', { town: t0.id, action });
+      const actions = [
+        { text: 'Advertise S', onClick: (): void => act(0) },
+        { text: 'Advertise M', onClick: (): void => act(1) },
+        { text: 'Advertise L', onClick: (): void => act(2) },
+        { text: 'Fund builds', onClick: (): void => act(5) },
+        { text: 'Buy rights', onClick: (): void => act(6) },
+        { text: 'Bribe', onClick: (): void => act(7) },
+      ];
+      openOnce(`townauth:${t0.id}`, () => openTownAuthority(pixMgr, title, provider, actions));
+    },
+    // UI3 cont: Station directory — every station, click a row to open its view.
+    __openStationList: (): void => {
+      let entries: { text: string; id: number; x: number; y: number }[] = [];
+      const provider = (): string[] => {
+        entries = [...sim.state.stationManager.stations.values()].map((st) => {
+          const waiting = [...st.goods.values()].reduce((a, g) => a + g.waiting, 0);
+          return { text: `Station #${st.id}: ${waiting} waiting`, id: st.id, x: map.tileX(st.signTile), y: map.tileY(st.signTile) };
+        });
+        return entries.map((e) => e.text);
+      };
+      openOnce('stationlist', () => openListWindow(pixMgr, provider, {
+        title: 'Stations',
+        width: 260,
+        visibleRows: 12,
+        onRowClick: (i): void => {
+          const e = entries[i];
+          if (e) { cam.centerOn(e.x, e.y); gwin['__openStationView']!(e.id); }
+        },
       }));
     },
     // UI3: Station view (waiting cargo + rating per cargo). Defaults to first station.
