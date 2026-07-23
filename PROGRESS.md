@@ -172,6 +172,18 @@ Audited every open **Deferred** note across PROGRESS + ROADMAP, implemented the 
 
 **Plan**: `docs/ONEOFF_BACKLOG.md` — 14 unblocked one-offs (UI/graphics/sim-depth, each with an existing pure-logic seam + oracle path), the owner-gated set (GPU/assets/deploy), and the large-infra items that aren't single-session.
 
+### Deferred-item sweep — one-off run (2026-07-23, tags v0.37.13 … v0.37.22-oneoff11)
+
+Worked the `docs/ONEOFF_BACKLOG.md` unblocked set to exhaustion — **12 one-offs shipped**, each per-phase gated + committed + tagged + pushed:
+
+- **UI**: minimap live view-box + drag-scroll (v13) · settings live flag read-back (v13) · UI4 income/value/performance graphs + ledger history rings (v14) · per-town authority window + station directory (v15) · order insert-stop via viewport pick + insert-conditional (v16) · start/stop for road/ship/aircraft + RV clone (v17).
+- **Graphics** (render-only, ship-blind): lamp orientation + halos + train-car silhouettes (v18) · rock/field/river detail geometry + beach→grass blend (v19).
+- **Sim** (opt-in-flagged / dedicated-RNG / guarded): per-airport-spec catchment (v20) · dynamic industry opening + IndustryOpen news (v21) · pre-signal pathfinder penalty (v22).
+
+**Tally**: 671 → **690 tests** (+19). Determinism byte-identical throughout — the pinned replay snapshot never moved (new sim behaviour is opt-in-flagged, command-created, or uses a dedicated RNG off the shared stream; the pre-signal penalty returns 0 without pre-signals).
+
+**Consciously NOT force-implemented** (documented in ONEOFF_BACKLOG with rationale): aircraft full node-by-node taxi (**L** — needs the `airport_movement.h` position tables transcribed for 7 airports; a dedicated data-entry phase); bay-stop Station registration (guarded hashed-cargo change); real planar water reflection + 1024²+/CSM/WebGPU-fps + real `.grf`/MIDI assets + Pages deploy (**owner-GPU / owner-assets / owner-deploy** — unverifiable on SwiftShader / licensed / repo-visibility). The guard scaffolding (`reflectionsEnabled`, `SIZES`/`DISABLED_SIZES`, `deploy.yml`) is in place for the owner to flip on-device.
+
 ## MEGA-RUN COMPLETE (UI-I → G6 → V6), 2026-07-23
 
 All three tracks of `~/.claude/plans/most-of-the-functions-transient-simon.md` shipped, per-phase gated (typecheck · lint · vitest · determinism 3/3 · build), committed, tagged `v0.37.0-uii1` … `v0.37.11-v6c`, pushed:

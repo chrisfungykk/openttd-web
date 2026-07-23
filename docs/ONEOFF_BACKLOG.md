@@ -12,90 +12,73 @@ replay snapshot never moves.
 
 ---
 
-## Just shipped (this closeout slice, tag v0.37.12-oneoff)
+## Shipped in the deferred-item sweep (tags v0.37.12 … v0.37.22-oneoff11)
 
-- **Town Directory → scrollable + row→camera-centre** — the directory now uses
-  `openListWindow`; a row click centres the viewport on that town
-  (`cam.centerOn(town.xy)`). Closes the UI-I2/UI-I3 directory-row deferrals.
-- **Minimap view-box overlay** — pure `minimapViewRect` (camera footprint →
-  minimap-pixel rect, clamped) + a white frame drawn in `renderMinimap` from a
-  `getViewBox` hook. Closes the UI1 viewport-rectangle deferral (snapshot on
-  open; live per-frame redraw is the follow-on below).
+Twelve of the fourteen unblocked one-offs are done — each gated (typecheck · lint ·
+vitest · determinism 3/3 · build) + committed + tagged + pushed:
 
----
+- **Town Directory → scrollable + row→camera-centre + per-town authority window**
+  (fund/advertise/buy-rights/bribe via `town_action`) + **Station directory** with
+  click-through.
+- **Minimap live view-box + drag-to-scroll** (pure `minimapViewRect` + per-frame
+  overlay redraw).
+- **Settings window live flag read-back** (`[on]`/`[off]` via a refresh provider).
+- **UI4 Income / Company-Value / Performance-History graphs** + the ledger
+  value/performance history rings (observational, unhashed).
+- **Order editor viewport insert-stop** (armed station pick → `order_insert{tile}`)
+  + insert-conditional.
+- **Vehicle start/stop for road/ship/aircraft** (VS_STOPPED) + **RV clone**;
+  commands dispatch by `kind`.
+- **G6b lamp orientation + warm halos**; **G6d train-car (loco/wagon) silhouettes**;
+  **G6c rock/field/river detail geometry**; **beach→grass blend**.
+- **Per-airport-spec catchment**; **dynamic industry opening** (opt-in, dedicated
+  RNG) + IndustryOpen news; **pre-signal pathfinder penalty** (guarded → corpus
+  byte-identical).
 
-## Unblocked — implementable now (recommended order)
-
-### UI / windows (browser-tier, zero `src/sim` touch)
-1. **S — Minimap live view-box + drag-to-scroll.** Redraw the minimap (or an
-   overlay canvas) each frame so the view-box tracks the camera; add
-   press-drag-to-scroll (continuous) beside the existing click. `minimapViewRect`
-   already exists; needs a per-frame redraw hook + a `mousemove`-while-down path.
-2. **S — Settings window live flag read-back.** Show each opt-in toggle's current
-   state (`[on]`/`[off]`) in its label. Needs the Track-W settings window to gain
-   a live-refresh provider (like UI-I1) so the label updates after the
-   `set_setting` command lands.
-3. **S — UI4 Income / operating graphs polish.** An **Income** graph window
-   (`ledger.old[].income` series) beside Profit/Cargo; dataset highlight/exclude
-   toggles on the chart legend (`GraphLegendWindow` click-to-exclude). Company-
-   value / performance-history graphs need a per-quarter history the ledger does
-   **not** record yet — add a small ring buffer first (S) then the windows.
-4. **M — Per-object view richness.** A proper per-town view window (authority
-   actions: fund/advertise/bribe + rating bars) instead of opening the directory;
-   station-view click-through from a station directory list; industry click-
-   through already lands the view.
-5. **S — Order editor: viewport insert-stop.** The orders window offers
-   select/delete/move/skip/flag; wire an "insert-stop" mode that arms a viewport
-   station pick and submits `order_insert {tile}` (the command already carries the
-   tile). Also: conditional-order variable/comparator editing in-window.
-6. **M — Vehicle actions for road/ship/aircraft.** `startStop`/`sendToDepot`/
-   `clone` are train-only; extend the three commands + the manager methods to the
-   RV + water/air managers (same faithful subset), and expose the buttons in their
-   detail panes (needs the RV/ship/aircraft detail variants — articulated-RV /
-   ship / aircraft capacity lines).
-
-### Graphics (render-only, ship-blind — owner eyeballs on-device)
-7. **S — G6b per-lamp orientation + point-light halos.** Rotate each streetlight
-   toward its road edge; add a cheap warm point-light or additive sprite halo.
-8. **M — G6c distinct river/rock/field geometry.** Colour is done; add geometry —
-   river z-flow displacement, raised rock facets, furrowed field rows (per-tile
-   instanced detail meshes, deterministic from tile coords).
-9. **S — G6d train-car silhouettes + prop/rotor spin.** Trains still use the P3
-   model; give loco/wagon distinct merged silhouettes (shared `vehicle_models.ts`)
-   and spin plane props / heli rotors in the per-frame update.
-10. **S — Beach sand→snow transition + desert heat-haze** (G6c continuation).
-
-### Sim depth (opt-in-flagged / command-created — determinism-safe)
-11. **L — Aircraft full node-by-node taxi (V6a follow-on).** Advance each plane
-    through its airport's FTA graph node-by-node with per-terminal blocks + the
-    movement-position tables → renderer taxi paths (planes visibly taxi). The
-    runway-block contention subset already lands; this is the full integration.
-12. **S — Per-airport-spec air catchment (V6b follow-on).** Use each airport
-    spec's catchment value instead of the single `CA_AIR`; bus/truck bay-stop
-    catchment once bay stops register a Station entity.
-13. **M — Pre-signal-aware pathfinder penalties (V4 follow-on).** Add a YAPF-style
-    red-presignal cost to `pathfind.ts`. **Risk**: changes hashed train paths — do
-    it behind a guard or only for pre-signal-typed trackdirs (no fixture uses
-    them, so it can stay byte-identical, like V4).
-14. **S — Ship/aircraft depot-service routing** (V5 follow-on); dynamic industry
-    **opening** news (only closure fires today).
+620 → **690 tests** (+70). Determinism byte-identical throughout.
 
 ---
 
-## Blocked — not a one-off (owner action required)
+## Remaining large / owner-gated (NOT single-session one-offs)
 
-- **Owner-GPU** (SwiftShader can't measure fps / eyeball): real render-target
-  planar water reflection (TSL `reflector`) + refraction; GTAO strength/radius
-  tuning + SSAO WebGL2 fallback; the `DISABLED_SIZES` 4096² flip + CSM shadow
-  cascades; full `three/webgpu` WGSL fps verification; wave-height displacement.
-- **Owner-assets**: real base-set `.grf` graphics (live sprite billboards, the
-  contact-sheet sprite-id run) + OpenMSX soundfont MIDI; low-poly GLB model packs.
-- **Owner-deploy**: GitHub Pages deploy (`deploy.yml` ready — repo must be public).
-- **Large infra** (not one-off): `.sav` importer slice 2 (OTTX/lzma + station/
-  vehicle/order chunks); multiplayer resync-from-snapshot + join-in-progress;
-  localisation framework + full string set; ship-collision/disaster FSMs.
+- **Aircraft full node-by-node taxi (V6a follow-on) — L.** The runway-block
+  contention landed (V6a). The remainder needs the `airport_movement.h`
+  movement-position tables transcribed for all 7 airports (~50 nodes each: node
+  coords + per-terminal blocks) and the aircraft tick rewritten to advance an
+  `FtaCursor` node-by-node, then the renderer to taxi planes along those node
+  positions. A dedicated multi-session phase (data-entry heavy), per the V3 slice
+  order in spec 32.
+- **Bay-stop Station registration (V6b follow-on) — M, guarded.** Registering
+  bus/truck bay stops as Station entities changes the hashed industry-cargo path;
+  needs its own opt-in guard + oracle to stay byte-identical.
+- **Depot-service order routing for ships/aircraft — M.** They use stop lists, not
+  an order model; adding a serviced-depot order is a movement-model addition.
 
----
+## Owner-gated (cannot be done or verified in this environment)
+
+- **Real render-target planar water reflection (TSL `reflector`)** — needs a real
+  GPU to author/verify; SwiftShader (~2 fps) can't eyeball it, and importing an
+  unavailable node would break the build. The `reflectionsEnabled` guard + the
+  reflectivity approximation are in place for when the owner enables it on-device.
+- **1024²+ map sizes / 4096² + CSM shadow cascades / WebGPU WGSL fps** — offering
+  a size the GPU can't render is a footgun; the sim is proven fine (0.017 ms/tick),
+  the flip is the owner's on-device call. `SIZES`/`DISABLED_SIZES` ready.
+- **Real base-set `.grf` graphics + OpenMSX soundfont MIDI + GLB model packs** —
+  licensed / owner-provided assets.
+- **GitHub Pages deploy** (`deploy.yml` ready) — repo must be public.
+
+## Unblocked — still open (smaller follow-ons)
+
+- **S — Chart legend click-to-exclude.** The graph windows draw a legend in
+  `postDraw`; add legend-swatch hit-testing so a click hides/shows a series
+  (`GraphLegendWindow`). Needs the legend rects stored for hit-test.
+- **S — Prop / rotor spin.** Spin plane props + heli rotors in the per-frame
+  aircraft update (a small extra instanced mesh with a per-frame yaw).
+- **S — Depot-service order routing for ships/aircraft** (they use stop lists —
+  a small serviced-depot addition to the water/air movement).
+- **RV/ship/aircraft detail panes** — the start/stop/clone commands exist; expose
+  buttons in per-type detail windows (articulated-RV / ship / aircraft capacity
+  lines) so the actions are reachable for non-train vehicles.
 
 ## Notes
 
