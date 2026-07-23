@@ -84,6 +84,18 @@ Water gains a foam band along shorelines and a glassier reflective read. Present
 
 **Deferred (G6a continuation, owner-GPU)**: the real render-target planar reflection (TSL `reflector` node) + refraction; per-shore-direction foam orientation (uniform band now); wave-height displacement.
 
+### G6b — Streetlight posts + per-window emissive bands (2026-07-23, tag v0.37.6-g6b)
+
+Real instanced lamp posts along town road edges + house windows that glow as bands rather than the whole building tinting. Presentation-only.
+
+- `src/render/road.ts` — pure `lampPostPlacements(map)` (a Normal road tile on the road-network *edge* — a non-road/void orthogonal neighbour — gets one lamp at the verge corner, deterministic N,E,S,W scan; fully-surrounded road gets none). `RoadRenderer.rebuild` instances a pole (dark box) + an emissive bulb per placement; `setNight` brightens the bulbs (`0.1 + factor·1.1`) alongside the road glow.
+- `src/render/houses.ts` — the house material gains a procedural `emissiveMap` (`windowEmissiveMap`: an 8×8 grid of bright warm window cells on dark mullions, tiled 2×3), so the night emissive reads as lit windows; `setNight` scales emissive to `factor·0.5`.
+- 3 oracles (`test/render/lamp_posts.test.ts`): one lamp per edge road tile placed off-centre; a fully-surrounded tile gets none (ring of 8 around it does); non-road tiles never place a lamp.
+
+**Gate**: typecheck clean · lint clean · **654 tests** (+3) · determinism byte-identical (3/3; render-only) · build green. Visual owner-GPU-verified.
+
+**Deferred (G6b continuation)**: per-lamp orientation toward the road (upright now); warm point-light halos (emissive-only now); seasonal/per-house-type window density.
+
 ## RUN: Full-Parity Mega-Run (active, started 2026-07-22)
 
 Plan `~/.claude/plans/most-of-the-functions-mossy-quokka.md`: Track E (Persistence/editor) → V (Vehicle-parity sim) → G (SOTA graphics) → UI (window parity). Non-stop within a track; git-tracked at each phase. Determinism byte-identical throughout (all new state opt-in/command-created/guarded-hash).

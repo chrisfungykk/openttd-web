@@ -34,16 +34,42 @@ function templates(): Record<Bucket, THREE.BufferGeometry> {
   };
 }
 
+/**
+ * G6b per-window emissive band: a small procedural grid texture (bright window
+ * cells on dark mullions) used as the house `emissiveMap`, so the night glow
+ * reads as lit windows rather than a uniformly glowing block.
+ */
+function windowEmissiveMap(): THREE.DataTexture {
+  const N = 8;
+  const data = new Uint8Array(N * N * 4);
+  for (let y = 0; y < N; y++) {
+    for (let x = 0; x < N; x++) {
+      const lit = x % 4 < 3 && y % 4 < 3; // 3×3 window blocks, 1px dark border
+      const i = (y * N + x) * 4;
+      data[i] = lit ? 255 : 20;
+      data[i + 1] = lit ? 224 : 18;
+      data[i + 2] = lit ? 150 : 16;
+      data[i + 3] = 255;
+    }
+  }
+  const tex = new THREE.DataTexture(data, N, N, THREE.RGBAFormat);
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(2, 3); // grid of windows across each face / floors up
+  tex.needsUpdate = true;
+  return tex;
+}
+
 export class HouseRenderer {
   readonly group = new THREE.Group();
-  private mat = new THREE.MeshStandardNodeMaterial({ vertexColors: true, roughness: 0.75, flatShading: true, emissive: new THREE.Color(0xffcc66), emissiveIntensity: 0 });
+  private mat = new THREE.MeshStandardNodeMaterial({ vertexColors: true, roughness: 0.75, flatShading: true, emissive: new THREE.Color(0xffcc66), emissiveIntensity: 0, emissiveMap: windowEmissiveMap() });
   private pools: Record<Bucket, InstancePool>;
   private dummy = new THREE.Object3D();
 
-  /** G2: warm window glow at night (0 = day, 1 = full night). Kept subtle so it
-   *  reads as lit windows from a distance rather than a glowing block. */
+  /** G2/G6b: warm window glow at night (0 = day, 1 = full night). The emissiveMap
+   *  bands it into lit windows rather than a glowing block. */
   setNight(factor: number): void {
-    this.mat.emissiveIntensity = factor * 0.28;
+    this.mat.emissiveIntensity = factor * 0.5;
   }
 
   constructor(private map: GameMap) {
