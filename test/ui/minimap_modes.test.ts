@@ -6,7 +6,12 @@
 import { describe, expect, it } from 'vitest';
 import { GameMap, TileType } from '../../src/sim/map';
 import { ClearGround, makeClear } from '../../src/sim/clear';
-import { minimapColor, MinimapMode, MINIMAP_MODE_NAMES } from '../../src/ui/minimap_modes';
+import {
+  minimapColor,
+  minimapClickToTile,
+  MinimapMode,
+  MINIMAP_MODE_NAMES,
+} from '../../src/ui/minimap_modes';
 
 function map(): GameMap {
   const m = new GameMap(64, 64);
@@ -60,5 +65,31 @@ describe('UI1 minimap modes', () => {
     const cb = minimapColor(m, b, MinimapMode.Owner);
     expect(ca).not.toEqual(cb); // different owners → different hues
     expect(minimapColor(m, a, MinimapMode.Owner)).toEqual(ca); // deterministic
+  });
+});
+
+describe('UI1 minimap click-to-scroll', () => {
+  // A 256-px stretched display over a 64×64 map.
+  it('centre click → centre tile', () => {
+    expect(minimapClickToTile(128, 128, 256, 256, 64, 64)).toEqual({ tileX: 32, tileY: 32 });
+  });
+
+  it('top-left corner → tile (0,0)', () => {
+    expect(minimapClickToTile(0, 0, 256, 256, 64, 64)).toEqual({ tileX: 0, tileY: 0 });
+  });
+
+  it('far corner clamps to the last tile (no overshoot)', () => {
+    expect(minimapClickToTile(256, 256, 256, 256, 64, 64)).toEqual({ tileX: 63, tileY: 63 });
+    // beyond the edge stays clamped
+    expect(minimapClickToTile(999, -20, 256, 256, 64, 64)).toEqual({ tileX: 63, tileY: 0 });
+  });
+
+  it('maps each axis independently for a non-square map + stretch', () => {
+    // 128×256 display over a 32×128 map: x uses 128 wide, y uses 256 tall.
+    expect(minimapClickToTile(64, 64, 128, 256, 32, 128)).toEqual({ tileX: 16, tileY: 32 });
+  });
+
+  it('degenerate zero-size display → tile 0', () => {
+    expect(minimapClickToTile(10, 10, 0, 0, 64, 64)).toEqual({ tileX: 0, tileY: 0 });
   });
 });

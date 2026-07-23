@@ -66,3 +66,27 @@ export function minimapColor(map: GameMap, t: number, mode: MinimapMode): RGB {
       return CLEAR;
   }
 }
+
+/**
+ * UI1 click-to-scroll — inverse-project a click within the (CSS-stretched)
+ * minimap canvas back to a map tile. `offsetX/Y` are pixels inside the displayed
+ * canvas of size `dispW×dispH` (getBoundingClientRect), independent of the
+ * canvas's intrinsic pixel size. Pure integer math → unit-testable. The result
+ * is clamped to the map, so edge/overshoot clicks land on the border tile.
+ */
+export function minimapClickToTile(
+  offsetX: number,
+  offsetY: number,
+  dispW: number,
+  dispH: number,
+  mapW: number,
+  mapH: number,
+): { tileX: number; tileY: number } {
+  const clamp = (v: number, hi: number): number => Math.min(Math.max(v, 0), hi);
+  const fx = dispW > 0 ? offsetX / dispW : 0;
+  const fy = dispH > 0 ? offsetY / dispH : 0;
+  return {
+    tileX: clamp(Math.floor(fx * mapW), mapW - 1),
+    tileY: clamp(Math.floor(fy * mapH), mapH - 1),
+  };
+}

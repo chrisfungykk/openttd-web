@@ -6,6 +6,19 @@ Plan `~/.claude/plans/most-of-the-functions-mossy-quokka.md`: Track E (Persisten
 
 ## Track UI — Full window parity (started 2026-07-23)
 
+### UI1 (slice 2) — Minimap click-to-scroll (2026-07-23, tag v0.36.8-ui1b)
+
+Closes the UI1 continuation: clicking the minimap now **centres the main viewport** on that tile — the smallmap scroll-to behaviour (smallmap_gui.cpp `SmallMapWindow::OnClick` → `ScrollMainWindowToTile`).
+
+- `src/ui/minimap_modes.ts` — new pure `minimapClickToTile(offsetX, offsetY, dispW, dispH, mapW, mapH)`: inverse-projects a click on the CSS-stretched minimap canvas (via `getBoundingClientRect` fractions, so it's independent of the canvas's intrinsic pixel size) back to a clamped map tile. Integer math → unit-testable.
+- `src/ui/toolbar.ts` — `renderMinimap` adds a `click` listener (crosshair cursor) that runs `minimapClickToTile` and fires a new `onMinimapClick(tileX, tileY)` hook.
+- `src/app/main.ts` — wires `onMinimapClick` to `cam.centerOn(tx, ty)` (tile == world unit, matching the initial `centerOn(mapSize/2, mapSize/2)` framing); keeps the current zoom.
+- 5 oracles (`test/ui/minimap_modes.test.ts`, 10 total): centre click → centre tile; top-left → (0,0); far-corner/overshoot clamps to the last tile; per-axis independent mapping for a non-square map + stretch; degenerate zero-size display → tile 0.
+
+**Gate**: typecheck clean · lint clean · **599 tests** (+5) · determinism byte-identical (3/3; UI-only, no `src/sim` touch) · build green.
+
+**Deferred (UI1 continuation)**: a viewport-rectangle overlay on the minimap (the white box showing the current view); drag-to-scroll (continuous) as well as click; extra detached viewport windows; the linkstats overlay drawing actual cargo-flow lines.
+
 ### UI4 (slice 2) — Pix line-chart widget (2026-07-23, tag v0.36.7-ui4b)
 
 Closes the UI4 follow-on: the **plotted-curve graph** the OTTD finance/economy windows draw. The company-stats window now tops its figures with a line chart of the company's quarter-net (income + expenses) history — the data OTTD's Income graph plots.

@@ -250,6 +250,8 @@ async function startGame(sim: Simulation, veil: HTMLElement): Promise<void> {
     onRotateCCW: () => cam.snapRotate(-1),
     onIsoReset: () => cam.toggleIso(),
     onTogglePerf: () => perfHud.toggle(),
+    // UI1 click-to-scroll: a minimap tile maps 1:1 to world (tile == world unit).
+    onMinimapClick: (tx, ty) => cam.centerOn(tx, ty),
   });
 
   // ---- pixel widget engine (U2a): canvas overlay above three.js, below HTML

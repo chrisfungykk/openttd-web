@@ -9,7 +9,7 @@ Remaining-goal list — all items addressed
 ├──────────────────────┼──────────────────────────────────────┼───────────────────────────────────────────────────────────────────────┤
 │ V3 FTA→aircraft-tick │ documented                           │ architecturally inert until the movement-position model (spec 32 §V3) │
 ├──────────────────────┼──────────────────────────────────────┼───────────────────────────────────────────────────────────────────────┤
-│ UI1 minimap-modes    │ ✅ 7 modes + selector (v0.36.6)      │ click-to-scroll                                                       │
+│ UI1 minimap-modes    │ ✅ 7 modes + click-scroll (ui1b)     │ viewport-rect overlay + drag                                                       │
 ├──────────────────────┼──────────────────────────────────────┼───────────────────────────────────────────────────────────────────────┤
 │ UI2 fleet/orders     │ ✅ fleet list (v0.36.3)              │ details + orders windows (Large)                                      │
 ├──────────────────────┼──────────────────────────────────────┼───────────────────────────────────────────────────────────────────────┤
@@ -32,7 +32,7 @@ Full mega-run total: 26 phases, all gated + tagged + pushed to origin
 ├──────────────────────┼──────────────────────────────────────┼──────────────────────────────────────────┤
 │ V3 FTA→aircraft-tick │ documented                           │ architecturally inert until the movement-position model (spec 32 §V3) │
 ├──────────────────────┼──────────────────────────────────────┼───────────────────────────────────────────────────────────────────────┤
-│ UI1 minimap-modes    │ ✅ 7 modes + selector (v0.36.6)      │ click-to-scroll                                                       │
+│ UI1 minimap-modes    │ ✅ 7 modes + click-scroll (ui1b)     │ viewport-rect overlay + drag                                                       │
 ├──────────────────────┼──────────────────────────────────────┼───────────────────────────────────────────────────────────────────────┤
 │ UI2 fleet/orders     │ ✅ fleet list (v0.36.3)              │ details + orders windows (Large)                                      │
 ├──────────────────────┼──────────────────────────────────────┼───────────────────────────────────────────────────────────────────────┤

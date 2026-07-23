@@ -9,7 +9,7 @@ import { Simulation } from '../sim/simulation';
 import { TrainState } from '../sim/train';
 import { WindowManager } from './windows';
 import { GameMap } from '../sim/map';
-import { minimapColor, MinimapMode, MINIMAP_MODE_NAMES } from './minimap_modes';
+import { minimapColor, minimapClickToTile, MinimapMode, MINIMAP_MODE_NAMES } from './minimap_modes';
 import { tierName } from '../sim/town_tiers';
 
 export interface ToolbarControls {
@@ -24,6 +24,8 @@ export interface ToolbarHooks {
   onRotateCCW?: () => void;
   onIsoReset?: () => void;
   onTogglePerf?: () => void;
+  /** UI1 click-to-scroll: centre the main viewport on a minimap-clicked tile. */
+  onMinimapClick?: (tileX: number, tileY: number) => void;
 }
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -316,6 +318,21 @@ export class Toolbar {
       }
     }
     ctx.putImageData(img, 0, 0);
+    // UI1 click-to-scroll: map a click on the stretched canvas back to a tile
+    // and centre the main viewport there.
+    canvas.style.cursor = 'crosshair';
+    canvas.addEventListener('click', (e) => {
+      const rect = canvas.getBoundingClientRect();
+      const { tileX, tileY } = minimapClickToTile(
+        e.clientX - rect.left,
+        e.clientY - rect.top,
+        rect.width,
+        rect.height,
+        map.sizeX,
+        map.sizeY,
+      );
+      this.hooks.onMinimapClick?.(tileX, tileY);
+    });
     body.appendChild(canvas);
     const legend = document.createElement('div');
     legend.style.cssText = 'margin-top:8px;font-family:var(--font-mono);font-size:10px;color:var(--ink-faint);letter-spacing:.5px';
