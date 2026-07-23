@@ -124,6 +124,8 @@ async function main() {
   await sleep(500);
   send('Runtime.evaluate', { expression: `window.__openOrders && window.__openOrders()` });
   await sleep(500);
+  send('Runtime.evaluate', { expression: `window.__openVehicleDetails && window.__openVehicleDetails()` });
+  await sleep(500);
   send('Runtime.evaluate', { expression: `window.__openIndustryView && window.__openIndustryView()` });
   await sleep(800);
 

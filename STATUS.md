@@ -11,9 +11,9 @@ Remaining-goal list — all items addressed
 ├──────────────────────┼──────────────────────────────────────┼───────────────────────────────────────────────────────────────────────┤
 │ UI1 minimap-modes    │ ✅ 7 modes + click-scroll (ui1b)     │ viewport-rect overlay + drag                                                       │
 ├──────────────────────┼──────────────────────────────────────┼───────────────────────────────────────────────────────────────────────┤
-│ UI2 fleet/orders     │ ✅ fleet + orders window (ui2b)      │ order editing + details pane                                      │
+│ UI2 fleet/orders     │ ✅ fleet + orders + details (ui2c)   │ interactive order editing (command-wired)                             │
 ├──────────────────────┼──────────────────────────────────────┼───────────────────────────────────────────────────────────────────────┤
-│ UI4 graphs/league    │ ✅ line-chart + y-axis labels (ui4c) │ multi-series legend + x-axis ticks                                                 │
+│ UI4 graphs/league    │ ✅ chart + labels + legend/ticks (ui4d) │ profit/cargo/perf graph windows + exclude toggles                              │
 ├──────────────────────┼──────────────────────────────────────┼───────────────────────────────────────────────────────────────────────┤
 │ G1 512²/4096²/CSM    │ ✅ 512² enabled (v0.35.4)            │ 4096² + CSM — real-GPU only                                           │
 ├──────────────────────┼──────────────────────────────────────┼───────────────────────────────────────────────────────────────────────┤
@@ -34,9 +34,9 @@ Full mega-run total: 26 phases, all gated + tagged + pushed to origin
 ├──────────────────────┼──────────────────────────────────────┼───────────────────────────────────────────────────────────────────────┤
 │ UI1 minimap-modes    │ ✅ 7 modes + click-scroll (ui1b)     │ viewport-rect overlay + drag                                                       │
 ├──────────────────────┼──────────────────────────────────────┼───────────────────────────────────────────────────────────────────────┤
-│ UI2 fleet/orders     │ ✅ fleet + orders window (ui2b)      │ order editing + details pane                                      │
+│ UI2 fleet/orders     │ ✅ fleet + orders + details (ui2c)   │ interactive order editing (command-wired)                             │
 ├──────────────────────┼──────────────────────────────────────┼───────────────────────────────────────────────────────────────────────┤
-│ UI4 graphs/league    │ ✅ line-chart + y-axis labels (ui4c) │ multi-series legend + x-axis ticks                    │
+│ UI4 graphs/league    │ ✅ chart + labels + legend/ticks (ui4d) │ profit/cargo/perf graph windows + exclude toggles                  │
 ├──────────────────────┼──────────────────────────────────────┼───────────────────────────────────────────────────────────────────────┤
 │ G1 512²/4096²/CSM    │ ✅ 512² enabled (v0.35.4)            │ 4096² + CSM — real-GPU only                                           │
 ├──────────────────────┼──────────────────────────────────────┼──────────────────────────────────────────┤

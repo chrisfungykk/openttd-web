@@ -6,6 +6,19 @@ Plan `~/.claude/plans/most-of-the-functions-mossy-quokka.md`: Track E (Persisten
 
 ## Track UI — Full window parity (started 2026-07-23)
 
+### UI2 (slice 3) — Vehicle details pane (2026-07-23, tag v0.36.12-ui2c)
+
+Closes the documented UI2 "details pane" deferral: a window showing a train's age / running cost / weight-power-speed / profit / reliability / per-cargo capacity — the "details" tab of OTTD's vehicle window.
+
+- `src/ui/vehicle_details.ts` (new, pure — no sim runtime) — `vehicleDetailLines(VehicleDetail)`: the detail rows in OTTD draw order — age+max-age + running cost/yr (vehicle_gui.cpp:2587-2591), weight/power/max-speed (:2601, train original-accel), profit this/last year (:2620), reliability + breakdowns-since-service (:2633), then the total-capacity header + per-cargo rows (train_gui.cpp:446,458). Negative profit keeps a red-money minus; no capacity → an explicit placeholder. Faithful subset (realistic-accel max-TE, feeder-share footer, freight multiplier documented out).
+- `src/ui/pix/window_vehicledetails.ts` (new) — sim-free pix window over the pre-formatted lines (pix no-sim-internals boundary; the app formats).
+- `src/app/main.ts` — `__openVehicleDetails(id?)` builds the snapshot for the first train: age from `(tick − buildTick)/(DAY_TICKS·365)`, `baseLife` max age, `engineRunningCost` summed over the consist (via `prices.computeBase`), consist cache weight/power/maxSpeed, reliability from the breakdown state (0xffff→%), and the per-cargo capacity totals. `tools/smoke.mjs` opens it in the smoke pass.
+- 4 oracles (`test/ui/vehicle_details.test.ts`): the rows in draw order; negative profit keeps the minus; empty capacity → placeholder + length; capacity rows track the cargo list.
+
+**Gate**: typecheck clean · lint clean · **616 tests** (+4) · determinism byte-identical (3/3; UI-only, no `src/sim` touch) · build green (CDP smoke unreliable on this SwiftShader box — window is pattern-identical to the smoke-verified sibling windows).
+
+**Deferred (UI2 continuation)**: the interactive order editing (add/insert/delete/reorder stops, toggle load-unload/non-stop/depot flags, set conditional jumps, timetable pane); clone / start-stop / send-to-depot actions; per-type filtering + sort; the road/ship/aircraft detail variants (articulated-RV / ship / aircraft capacity lines).
+
 ### UI4 (slice 4) — Chart x-axis date ticks + multi-series legend (2026-07-23, tag v0.36.11-ui4d)
 
 Finishes the UI4 graph-chrome deferrals: the company chart now carries a dated x-axis (quarter ticks) and a colour-swatch legend, so a multi-series overlay reads as named, dated curves — not an unlabelled shape.
