@@ -37,9 +37,8 @@ export class Toolbar {
   private wm: WindowManager;
   readonly controls: ToolbarControls = { paused: false, speed: 1 };
   private statusEl!: HTMLElement;
-  private playBtn!: HTMLButtonElement;
-  private speedBtn!: HTMLButtonElement;
-  private navButtons = new Map<string, HTMLButtonElement>();
+  /** Phase C: the menubar registers here so its pause/speed glyphs stay in sync. */
+  private controlsCb: (() => void) | null = null;
 
   constructor(
     parent: HTMLElement,
@@ -47,70 +46,19 @@ export class Toolbar {
     private hooks: ToolbarHooks = {},
   ) {
     this.wm = new WindowManager(parent);
-    this.buildToolbar(parent);
+    // Phase C: the top build/window strip is now the unified menubar (menubar.ts);
+    // the Toolbar is the status-bar + HTML-window host. Only the status bar builds.
     this.buildStatusBar(parent);
   }
 
   // ---- chrome -----------------------------------------------------------
 
-  private buildToolbar(parent: HTMLElement): void {
-    const bar = document.createElement('div');
-    bar.className = 'ottd-toolbar';
-
-    // Group 1: simulation control
-    const g1 = this.group(bar);
-    this.playBtn = this.tbtn(g1, '⏸', 'Pause / Resume  (Space)', () => this.togglePause());
-    this.speedBtn = this.tbtn(g1, '»1×', 'Game speed', () => this.cycleSpeed());
-    this.speedBtn.style.width = '48px';
-    this.speedBtn.style.fontFamily = 'var(--font-mono)';
-    this.speedBtn.style.fontSize = '12px';
-
-    // Group 2: subsystem windows
-    const g2 = this.group(bar);
-    this.nav(g2, 'finances', '💷', 'Finances', () => this.openFinances());
-    this.nav(g2, 'trains', '🚆', 'Vehicles', () => this.openTrains());
-    this.nav(g2, 'stations', '🚉', 'Stations', () => this.openStations());
-    this.nav(g2, 'industries', '🏭', 'Industries', () => this.openIndustries());
-    this.nav(g2, 'towns', '🏙', 'Towns', () => this.openTowns());
-    this.nav(g2, 'minimap', '🗺', 'Map', () => this.openMinimap());
-
-    // Group 3: camera (rotate 90° / reset to isometric)
-    const gCam = this.group(bar);
-    this.tbtn(gCam, '⟲', 'Rotate view left  (Q)', () => this.hooks.onRotateCCW?.());
-    this.tbtn(gCam, '◇', 'Reset to isometric  (I)', () => this.hooks.onIsoReset?.());
-    this.tbtn(gCam, '⟳', 'Rotate view right  (E)', () => this.hooks.onRotateCW?.());
-
-    // Group 4: session
-    const g3 = this.group(bar);
-    this.tbtn(g3, '📊', 'Performance HUD  (P)', () => this.hooks.onTogglePerf?.());
-    this.tbtn(g3, '⭳', 'Save game  (Ctrl+S)', () => this.hooks.onSave?.());
-    this.tbtn(g3, '☰', 'Main menu', () => this.hooks.onMenu?.());
-
-    parent.appendChild(bar);
+  /** Phase C: menubar registers a callback fired when paused/speed change. */
+  onControlsChange(cb: () => void): void {
+    this.controlsCb = cb;
   }
-
-  private group(bar: HTMLElement): HTMLElement {
-    const g = document.createElement('div');
-    g.className = 'ottd-tgroup';
-    bar.appendChild(g);
-    return g;
-  }
-  private tbtn(g: HTMLElement, glyph: string, tip: string, onClick: () => void): HTMLButtonElement {
-    const b = document.createElement('button');
-    b.className = 'ottd-tbtn';
-    b.textContent = glyph;
-    b.dataset['tip'] = tip;
-    b.addEventListener('click', onClick);
-    g.appendChild(b);
-    return b;
-  }
-  private nav(g: HTMLElement, id: string, glyph: string, tip: string, onClick: () => void): void {
-    const b = this.tbtn(g, glyph, tip, onClick);
-    this.navButtons.set(id, b);
-  }
-  private syncNav(): void {
-    for (const [id, b] of this.navButtons) b.classList.toggle('active', this.wm.isOpen(id));
-  }
+  /** No-op nav sync retained for the HTML window openers (buttons live on the menubar now). */
+  private syncNav(): void {}
 
   private buildStatusBar(parent: HTMLElement): void {
     const s = document.createElement('div');
@@ -126,13 +74,11 @@ export class Toolbar {
 
   togglePause(): void {
     this.controls.paused = !this.controls.paused;
-    this.playBtn.textContent = this.controls.paused ? '▶' : '⏸';
-    this.playBtn.classList.toggle('active', this.controls.paused);
+    this.controlsCb?.();
   }
-  private cycleSpeed(): void {
+  cycleSpeed(): void {
     this.controls.speed = this.controls.speed >= 4 ? 1 : this.controls.speed * 2;
-    this.speedBtn.textContent = `»${this.controls.speed}×`;
-    this.speedBtn.classList.toggle('active', this.controls.speed > 1);
+    this.controlsCb?.();
   }
 
   // ---- per-frame + per-day refresh -------------------------------------
@@ -172,7 +118,8 @@ export class Toolbar {
 
   // ---- windows ----------------------------------------------------------
 
-  private openFinances(): void {
+  /** Dormant HTML window (Phase C: pix windows supersede; kept reachable). */
+  openFinances(): void {
     this.wm.toggle('finances', 'Finances', (b) => this.renderFinances(b), 70, 70, '💷');
     this.syncNav();
   }
@@ -205,7 +152,7 @@ export class Toolbar {
       this.sim.commands.submit({ tick: s.tick, type: 'repay_loan', payload: {} }));
   }
 
-  private openTrains(): void {
+  openTrains(): void {
     this.wm.toggle('trains', 'Vehicles', (b) => this.renderTrains(b), 110, 96, '🚆');
     this.syncNav();
   }
@@ -228,7 +175,7 @@ export class Toolbar {
       `${trains.length} vehicles · ${moving} moving · ${s.roadVehicles.vehicles.size} road · ${s.waterAir.ships.size + s.waterAir.aircraft.size} water/air</div>`;
   }
 
-  private openIndustries(): void {
+  openIndustries(): void {
     this.wm.toggle('industries', 'Industries', (b) => this.renderIndustries(b), 150, 132, '🏭');
     this.syncNav();
   }
@@ -242,7 +189,7 @@ export class Toolbar {
     body.innerHTML = html + '</table>';
   }
 
-  private openTowns(): void {
+  openTowns(): void {
     this.wm.toggle('towns', 'Towns', (b) => this.renderTowns(b), 190, 168, '🏙');
     this.syncNav();
   }
@@ -258,7 +205,7 @@ export class Toolbar {
     body.innerHTML = html + '</table>';
   }
 
-  private openStations(): void {
+  openStations(): void {
     this.wm.toggle('stations', 'Stations', (b) => this.renderStations(b), 230, 204, '🚉');
     this.syncNav();
   }
@@ -279,7 +226,8 @@ export class Toolbar {
     body.innerHTML = html + '</table>';
   }
 
-  private openMinimap(): void {
+  /** Public (Phase C): opened from the View ▸ Map menu entry. */
+  openMinimap(): void {
     this.wm.toggle('minimap', 'Map', (b) => this.renderMinimap(b), 260, 120, '🗺');
     this.syncNav();
   }

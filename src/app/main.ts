@@ -42,7 +42,7 @@ import { PixCanvas } from '../ui/pix/canvas';
 import { PixWindowManager, type PixWindow } from '../ui/pix/window';
 import { openDemoWindow } from '../ui/pix/demo';
 import { openErrorWindow } from '../ui/pix/dialog';
-import { openBuildToolbar } from '../ui/pix/toolbar_build';
+import { Menubar, type MenubarHooks } from '../ui/menubar';
 import { openRailToolbar } from '../ui/pix/toolbar_rail';
 import { openRoadToolbar } from '../ui/pix/toolbar_road';
 import { openLandToolbar } from '../ui/pix/toolbar_land';
@@ -64,7 +64,6 @@ import { openWaterToolbar } from '../ui/pix/toolbar_water';
 import { openAirToolbar } from '../ui/pix/toolbar_air';
 import { openSignList } from '../ui/pix/window_signs';
 import { openHangarList } from '../ui/pix/window_hangar';
-import { openWindowsToolbar } from '../ui/pix/toolbar_windows';
 import {
   openNews, openGraphs, openSubsidies, openCompany, openSettings, openHelp,
 } from '../ui/pix/windows_w';
@@ -342,29 +341,46 @@ async function startGame(sim: Simulation, veil: HTMLElement): Promise<void> {
     openOnce('editor', () => openEditorToolbar(pixMgr, {
       setTool, submit: submitCmd, isEditor: () => sim.state.editorMode,
     }));
-  openBuildToolbar(pixMgr, { openLand, openRail, openRoad, openWater, openAir, openEditor });
-
-  // Track W: parity windows toolbar (news / finances / subsidies / company / settings / help).
-  // UI-I2: + the object-list / graph windows, now reachable from the toolbar
-  // (they were console-only `__open*` hooks). The hooks fire on click, after the
-  // `__open*` globals below are assigned, so referencing them lazily is safe.
+  // Phase C: unified top menu bar (Build / Windows / View / Game). Replaces the
+  // two pix strips (toolbar_build + toolbar_windows). Hook fns fire on click,
+  // after the `__open*` globals below are assigned, so referencing them lazily
+  // is safe. The pause/speed direct controls delegate to the Toolbar instance.
   const gwin = window as unknown as Record<string, (a?: number) => void>;
-  openWindowsToolbar(pixMgr, {
-    openNews: () => openOnce('w-news', () => openNews(pixMgr, sim)),
-    openGraphs: () => openOnce('w-fin', () => openGraphs(pixMgr, sim)),
-    openSubsidies: () => openOnce('w-sub', () => openSubsidies(pixMgr, sim)),
-    openCompany: () => openOnce('w-co', () => openCompany(pixMgr, sim, { setTool })),
-    openSettings: () => openOnce('w-set', () => openSettings(pixMgr, sim, { onSave: () => void saveNow(), submit: submitCmd })),
-    openHelp: () => openOnce('w-help', () => openHelp(pixMgr)),
-    openFleet: () => gwin['__openFleet']!(),
-    openTowns: () => gwin['__openTownView']!(),
-    openStations: () => gwin['__openStationList']!(),
-    openIndustries: () => gwin['__openIndustryView']!(),
-    openCompanyStats: () => gwin['__openCompanyStats']!(),
-    openEconomyGraphs: () => {
+  const menubarHooks: MenubarHooks = {
+    'build.land': openLand,
+    'build.rail': openRail,
+    'build.road': openRoad,
+    'build.water': openWater,
+    'build.air': openAir,
+    'build.editor': openEditor,
+    'win.news': () => openOnce('w-news', () => openNews(pixMgr, sim)),
+    'win.finances': () => openOnce('w-fin', () => openGraphs(pixMgr, sim)),
+    'win.graphs': () => {
       gwin['__openProfitGraph']!(); gwin['__openIncomeGraph']!(); gwin['__openCargoGraph']!();
       gwin['__openValueGraph']!(); gwin['__openPerformanceGraph']!();
     },
+    'win.subsidies': () => openOnce('w-sub', () => openSubsidies(pixMgr, sim)),
+    'win.company': () => openOnce('w-co', () => openCompany(pixMgr, sim, { setTool })),
+    'win.costats': () => gwin['__openCompanyStats']!(),
+    'win.fleet': () => gwin['__openFleet']!(),
+    'win.towns': () => gwin['__openTownView']!(),
+    'win.stations': () => gwin['__openStationList']!(),
+    'win.industries': () => gwin['__openIndustryView']!(),
+    'win.settings': () => openOnce('w-set', () => openSettings(pixMgr, sim, { onSave: () => void saveNow(), submit: submitCmd })),
+    'win.help': () => openOnce('w-help', () => openHelp(pixMgr)),
+    'view.map': () => toolbar.openMinimap(),
+    'view.rotateCCW': () => cam.snapRotate(-1),
+    'view.rotateCW': () => cam.snapRotate(1),
+    'view.iso': () => cam.toggleIso(),
+    'view.perf': () => perfHud.toggle(),
+    'game.save': () => void saveNow(),
+    'game.menu': () => location.reload(),
+  };
+  new Menubar(container!, menubarHooks, {
+    togglePause: () => toolbar.togglePause(),
+    cycleSpeed: () => toolbar.cycleSpeed(),
+    get: () => ({ paused: toolbar.controls.paused, speed: toolbar.controls.speed }),
+    onChange: (cb) => toolbar.onControlsChange(cb),
   });
   // QA hook: open every Track-W window (smoke — must not throw).
   (window as unknown as Record<string, unknown>)['__openAllW'] = (): void => {

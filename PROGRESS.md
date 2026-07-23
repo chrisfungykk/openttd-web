@@ -1,6 +1,34 @@
 # Progress
 
-## RUN: UI-Interactivity → Graphics-SOTA → Sim-Depth Mega-Run (active, started 2026-07-23)
+## RUN: Gap analysis (A/B) → Menubar (C) → Top-gap fixes (D) (active, started 2026-07-24)
+
+Plan `~/.claude/plans/i-had-a-initial-declarative-cocke.md`: merge the parallel UI systems into one modern top menu bar, backed by two gap-analysis docs (screen-level + code-level vs OpenTTD 15.3), then knock out ranked quick-win fixes. Ordering A→B→C→D; per-phase gate + commit + tag `v0.38.x`.
+
+### A — Screen-level gap analysis (2026-07-24, tag v0.38.0-pA)
+
+`docs/GAP_SCREENS.md`: all 110 upstream `WC_*` window classes vs our UI inventory, grouped by area (`WC id | upstream gui | ours | status | notes`). Summary: ~33 done · ~30 partial · ~39 missing (MP/NewGRF/AI-GS/goals dominate) · ~8 out-of-scope. Quick-win candidates identified for D (graph legend, vehicle detail panes, message history, payment-rates graph). Docs-only; 5-gate green (690 tests).
+
+### B — Code-level gap analysis (2026-07-24, tag v0.38.1-pB)
+
+`docs/GAP_CODE.md`: subsystem diff off PROVENANCE (91 rows) vs upstream `src/` counts (`subsystem | upstream files | our files | ported % | key missing | fidelity`). Sim-core parity high (50-full); whole-subsystem absences flagged (cargodist/linkgraph, autoreplace, vehicle groups, bankruptcy/buyout, canals, generic objects, .sav slice 2, aircraft-tick FTA). Intentional substitutions noted (Three.js/QuickJS/A*/own-save). Ranked code backlog for future phases. Docs-only; 5-gate green.
+
+### C — Unified top menu bar (2026-07-24, tag v0.38.2-pC)
+
+Two floating pix strips (`toolbar_build`, `toolbar_windows`) + the HTML console strip collapse into one HTML dropdown menubar (Build / Windows / View / Game + left-side pause/speed direct controls).
+
+- `src/ui/menubar_model.ts` (new, pure/DOM-free) — `MenuItem/Menu/MenubarState` + `buildMenubarModel`, `toggleMenu`, `closeAll`, `keyNav` (arrows cycle+skip separators, ←→ switch menu, Home/End, Enter/Space activate+close, Escape), `hotkeyFor`. The vitest seam.
+- `src/ui/menubar.ts` (new, DOM) — renders the model, click-outside close, ARIA (`role=menu`/`aria-haspopup`/`aria-expanded`), activate-id → hooks lookup (throws on a missing hook), pause/speed buttons delegating to the Toolbar via `onControlsChange`.
+- `src/ui/theme.ts` — `.ottd-menubar/.ottd-mb-menu/.ottd-menu/.ottd-menuitem/.ottd-menusep/.open` from existing tokens.
+- `src/ui/toolbar.ts` — **absorbed**: `buildToolbar()` removed; class is now the status-bar + HTML-window host; `togglePause`/`cycleSpeed` public + callback-driven; dormant HTML openers (`openFinances`/`openMinimap`/…) made public/reachable.
+- `src/app/main.ts` — one `MenubarHooks` record (verbatim union of the old build/windows/camera/session closures); the two pix-strip calls deleted.
+- Deleted `toolbar_build.ts`, `toolbar_windows.ts`, and the unreferenced `window_fleetlist.ts`, `window_townview.ts`.
+- 10 oracles (`test/ui/menubar_model.test.ts`): id-uniqueness + hook-exhaustiveness, toggle/mutual-exclusion, arrow open/cycle/wrap/skip-sep, ←→ switch, Enter activate+close, separator no-op, Escape, Home/End, hotkey resolve.
+
+**Gate**: typecheck · lint · **700 tests** (+10) · determinism byte-identical (3/3; UI-only, no `src/sim` touch) · build green.
+
+---
+
+## RUN: UI-Interactivity → Graphics-SOTA → Sim-Depth Mega-Run (2026-07-23)
 
 Plan `~/.claude/plans/most-of-the-functions-transient-simon.md`: the parity debt is no longer *more windows* but that the windows aren't *alive*. Three tracks sequenced — **UI-I** (window interactivity: live refresh, reachability, scroll, order editing, vehicle actions) → **G6** (SOTA graphics: water v2, streetlights, landscape richness, vehicle silhouettes) → **V6** (sim depth: aircraft FTA integration, per-station catchment, small-parity sweep). Per-phase gate; determinism byte-identical (all new sim behaviour opt-in-flagged / command-created).
 
