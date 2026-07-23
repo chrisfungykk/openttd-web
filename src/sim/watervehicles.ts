@@ -81,6 +81,8 @@ export class Ship {
   readonly id: number;
   spec: ShipSpec;
   state = VState.AtStop;
+  /** UI-I5 cont: VS_STOPPED — a stopped ship holds (never true in the corpus). */
+  stopped = false;
   path: number[] = [];
   pathIdx = 0;
   progress = 0;
@@ -141,6 +143,8 @@ export class Aircraft {
   crashed = false;
   crashCtr = 0;
   victims = 0;
+  /** UI-I5 cont: VS_STOPPED — a stopped aircraft holds (never true in the corpus). */
+  stopped = false;
   /**
    * V6a: the airport block this plane currently holds (BLOCK_NONE = none). Only
    * meaningful under `airportFtaEnabled`; the runway (AIRPORT_BUSY) reservation
@@ -502,6 +506,23 @@ export class WaterAirManager {
     return this.routeShip(ship);
   }
 
+  /** UI-I5 cont: toggle VS_STOPPED on a ship (halt/resume). */
+  startStopShip(shipId: number): boolean {
+    const s = this.ships.get(shipId);
+    if (!s) return false;
+    s.stopped = !s.stopped;
+    if (s.stopped) { s.curSpeed = 0; s.subspeed = 0; }
+    return true;
+  }
+
+  /** UI-I5 cont: toggle VS_STOPPED on an aircraft (halt/resume). */
+  startStopAircraft(planeId: number): boolean {
+    const p = this.aircraft.get(planeId);
+    if (!p) return false;
+    p.stopped = !p.stopped;
+    return true;
+  }
+
   setAircraftStops(planeId: number, stops: number[]): boolean {
     const plane = this.aircraft.get(planeId);
     if (!plane || stops.length === 0) return false;
@@ -560,6 +581,7 @@ export class WaterAirManager {
     const newDay = this.breakdownsEnabled && this.bdTick % DAY_TICKS === 0;
 
     for (const ship of this.ships.values()) {
+      if (ship.stopped) continue; // UI-I5 cont: VS_STOPPED halts the ship
       if (this.timetablesEnabled) ship.currentOrderTime++;
       if (ship.state === VState.Moving) {
         // P4f: a broken ship holds until its breakdown delay expires.
@@ -664,6 +686,7 @@ export class WaterAirManager {
       if (this.handleCrashedAircraft(plane)) this.aircraft.delete(plane.id);
       return;
     }
+    if (plane.stopped) return; // UI-I5 cont: VS_STOPPED holds the aircraft
     if (this.timetablesEnabled) plane.currentOrderTime++;
     switch (plane.state) {
       case VState.AtStop: {

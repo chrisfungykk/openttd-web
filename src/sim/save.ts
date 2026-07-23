@@ -204,6 +204,7 @@ export function saveGame(sim: Simulation): Uint8Array {
       crashed: rv.crashed,
       crashCtr: rv.crashCtr,
       victims: rv.victims,
+      stopped: rv.stopped,
     })),
     ships: [...s.waterAir.ships.values()].map((sh) => ({
       id: sh.id,
@@ -228,6 +229,7 @@ export function saveGame(sim: Simulation): Uint8Array {
       latenessCounter: sh.latenessCounter,
       timetableStart: sh.timetableStart,
       timetableStarted: sh.timetableStarted,
+      stopped: sh.stopped,
     })),
     aircraft: [...s.waterAir.aircraft.values()].map((ac) => ({
       id: ac.id,
@@ -250,6 +252,7 @@ export function saveGame(sim: Simulation): Uint8Array {
       crashCtr: ac.crashCtr,
       victims: ac.victims,
       ftaHeld: ac.ftaHeld,
+      stopped: ac.stopped,
       travelTimes: ac.travelTimes,
       waitTimes: ac.waitTimes,
       currentOrderTime: ac.currentOrderTime,
@@ -439,6 +442,7 @@ export function loadGame(bytes: Uint8Array): Simulation {
     rv.timetableStart = (rd['timetableStart'] as number) ?? 0;
     rv.timetableStarted = (rd['timetableStarted'] as boolean) ?? false;
     rv.crashed = (rd['crashed'] as boolean) ?? false;
+    rv.stopped = (rd['stopped'] as boolean) ?? false;
     rv.crashCtr = (rd['crashCtr'] as number) ?? 0;
     rv.victims = (rd['victims'] as number) ?? 0;
     s.roadVehicles.vehicles.set(rv.id, rv);
@@ -471,6 +475,7 @@ export function loadGame(bytes: Uint8Array): Simulation {
     sh.latenessCounter = (shd['latenessCounter'] as number) ?? 0;
     sh.timetableStart = (shd['timetableStart'] as number) ?? 0;
     sh.timetableStarted = (shd['timetableStarted'] as boolean) ?? false;
+    sh.stopped = (shd['stopped'] as boolean) ?? false;
     s.waterAir.ships.set(sh.id, sh);
   }
 
@@ -503,6 +508,7 @@ export function loadGame(bytes: Uint8Array): Simulation {
     ac.timetableStart = (acd['timetableStart'] as number) ?? 0;
     ac.timetableStarted = (acd['timetableStarted'] as boolean) ?? false;
     ac.ftaHeld = (acd['ftaHeld'] as number) ?? -1; // V6a (BLOCK_NONE default pre-save)
+    ac.stopped = (acd['stopped'] as boolean) ?? false;
     s.waterAir.aircraft.set(ac.id, ac);
   }
   // V6a: rebuild the airport runway reservations from the loaded planes.
