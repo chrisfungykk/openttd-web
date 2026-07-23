@@ -284,6 +284,29 @@ export class Toolbar {
     this.syncNav();
   }
   private minimapMode: MinimapMode = MinimapMode.Contour;
+  private mmOverlay: HTMLCanvasElement | null = null;
+  private mmScale = 1;
+
+  /** UI1: redraw only the view-box on the overlay (map image untouched). */
+  private drawMinimapView(): void {
+    const overlay = this.mmOverlay;
+    const vb = this.hooks.getViewBox?.();
+    if (!overlay || !vb) return;
+    const map = this.sim.state.map;
+    const ctx = overlay.getContext('2d')!;
+    ctx.clearRect(0, 0, overlay.width, overlay.height);
+    const r = minimapViewRect(vb.cx, vb.cz, vb.spanX, vb.spanZ, map.sizeX, map.sizeY, overlay.width, overlay.height);
+    if (r.w > 0 && r.h > 0) {
+      ctx.strokeStyle = 'rgba(255,255,255,0.9)';
+      ctx.lineWidth = Math.max(1, this.mmScale);
+      ctx.strokeRect(r.x + 0.5, r.y + 0.5, Math.max(1, r.w - 1), Math.max(1, r.h - 1));
+    }
+  }
+
+  /** UI1: per-frame hook — refresh the live view-box while the minimap is open. */
+  updateMinimapView(): void {
+    if (this.mmOverlay && this.mmOverlay.isConnected) this.drawMinimapView();
+  }
 
   private renderMinimap(body: HTMLElement): void {
     const map: GameMap = this.sim.state.map;
@@ -320,32 +343,36 @@ export class Toolbar {
       }
     }
     ctx.putImageData(img, 0, 0);
-    // UI1: draw the current-view box (white frame) over the minimap.
-    const vb = this.hooks.getViewBox?.();
-    if (vb) {
-      const r = minimapViewRect(vb.cx, vb.cz, vb.spanX, vb.spanZ, map.sizeX, map.sizeY, canvas.width, canvas.height);
-      if (r.w > 0 && r.h > 0) {
-        ctx.strokeStyle = 'rgba(255,255,255,0.9)';
-        ctx.lineWidth = Math.max(1, scale);
-        ctx.strokeRect(r.x + 0.5, r.y + 0.5, r.w, r.h);
-      }
-    }
-    // UI1 click-to-scroll: map a click on the stretched canvas back to a tile
-    // and centre the main viewport there.
+
+    // UI1: a stacked overlay canvas draws the live "current view" box each frame
+    // (updateMinimapView), so it tracks the camera without repainting the map.
+    const wrap = document.createElement('div');
+    wrap.style.cssText = 'position:relative;line-height:0';
     canvas.style.cursor = 'crosshair';
-    canvas.addEventListener('click', (e) => {
+    wrap.appendChild(canvas);
+    const overlay = document.createElement('canvas');
+    overlay.width = canvas.width;
+    overlay.height = canvas.height;
+    overlay.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;pointer-events:none;image-rendering:pixelated';
+    wrap.appendChild(overlay);
+    this.mmOverlay = overlay;
+    this.mmScale = scale;
+    this.drawMinimapView();
+
+    // UI1 click + drag-to-scroll: map a pointer position on the stretched canvas
+    // back to a tile and centre the main viewport there; dragging scrolls live.
+    const scrollToEvent = (e: MouseEvent): void => {
       const rect = canvas.getBoundingClientRect();
       const { tileX, tileY } = minimapClickToTile(
-        e.clientX - rect.left,
-        e.clientY - rect.top,
-        rect.width,
-        rect.height,
-        map.sizeX,
-        map.sizeY,
+        e.clientX - rect.left, e.clientY - rect.top, rect.width, rect.height, map.sizeX, map.sizeY,
       );
       this.hooks.onMinimapClick?.(tileX, tileY);
-    });
-    body.appendChild(canvas);
+    };
+    let dragging = false;
+    canvas.addEventListener('mousedown', (e) => { dragging = true; scrollToEvent(e); e.preventDefault(); });
+    window.addEventListener('mousemove', (e) => { if (dragging) scrollToEvent(e); });
+    window.addEventListener('mouseup', () => { dragging = false; });
+    body.appendChild(wrap);
     const legend = document.createElement('div');
     legend.style.cssText = 'margin-top:8px;font-family:var(--font-mono);font-size:10px;color:var(--ink-faint);letter-spacing:.5px';
     legend.textContent = `${map.sizeX}×${map.sizeY} · seed ${this.sim.state.seed.toString(16)}`;

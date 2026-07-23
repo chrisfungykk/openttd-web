@@ -993,6 +993,7 @@ async function startGame(sim: Simulation, veil: HTMLElement): Promise<void> {
     const renderMs = performance.now() - r0;
     pixMgr.draw();
     toolbar.updateStatus(fps);
+    toolbar.updateMinimapView(); // UI1: live view-box tracks the camera
 
     if (perfHud.visible) {
       const info = renderer.info;

@@ -82,22 +82,28 @@ export function openSettings(
 ): PixWindow {
   const s = sim.state;
   const btn = (id: number, text: string) => textBtn(id, text, { minWidth: W, minHeight: 18 });
-  const win = add(mgr, 'Settings', 190, 130, [
+  // Live label read-back: the button text carries the flag's current state, and
+  // a refresh provider rebuilds it (day-boundary) after the set_setting lands.
+  const onOff = (v: boolean): string => (v ? '[on]' : '[off]');
+  const build = (): Parameters<typeof vbox>[0] => [
     label('Settings', { minWidth: W, minHeight: 16 }),
     line('Toggle optional mechanics:'),
-    hbox([btn(1, 'Train breakdowns')], { space: 2 }),
-    hbox([btn(2, 'Aircraft terminal FSM')], { space: 2 }),
-    hbox([btn(4, 'Town builds (layouts/multi-tile)')], { space: 2 }),
+    hbox([btn(1, `Train breakdowns ${onOff(s.trainManager.breakdownsEnabled)}`)], { space: 2 }),
+    hbox([btn(2, `Aircraft terminal FSM ${onOff(s.waterAir.airportFsmDepthEnabled)}`)], { space: 2 }),
+    hbox([btn(4, `Town builds ${onOff(s.townManager.townBuildsEnabled)}`)], { space: 2 }),
     hbox([btn(3, 'Save game')], { space: 2 }),
-  ]);
+  ];
+  const win = new PixWindow(vbox(build(), { space: 2, pad: [3, 3, 3, 3] }), { title: 'Settings', x: 190, y: 130 });
+  win.refresh = (): void => win.applyContent(vbox(build(), { space: 2, pad: [3, 3, 3, 3] }));
   // UI-I5: read the current flag, then submit set_setting with the toggled value
-  // (windows_w.ts:89-101 previously mutated state directly — a desync-risk bypass).
+  // (windows_w.ts previously mutated state directly — a desync-risk bypass).
   const toggle = (key: string, cur: boolean): void =>
     hooks.submit('set_setting', { key, value: cur ? 0 : 1 });
   win.onClick(1, () => toggle('breakdowns', s.trainManager.breakdownsEnabled));
   win.onClick(2, () => toggle('airportFsm', s.waterAir.airportFsmDepthEnabled));
   win.onClick(4, () => toggle('townBuilds', s.townManager.townBuildsEnabled));
   win.onClick(3, () => hooks.onSave());
+  mgr.add(win);
   return win;
 }
 
