@@ -7,7 +7,7 @@
 
 import { describe, expect, it } from 'vitest';
 import {
-  COUNTRY_FTA, COMMUTER_FTA, CITY_FTA, METROPOLITAN_FTA, HELIPORT_FTA, HELIDEPOT_FTA,
+  COUNTRY_FTA, COMMUTER_FTA, CITY_FTA, METROPOLITAN_FTA, HELIPORT_FTA, HELIDEPOT_FTA, INTERNATIONAL_FTA,
   AirportBlocks, ftaRow, ftaAdvance, validateFta, AHeading,
   BLOCK_AIRPORT_BUSY, BLOCK_TERM1, BLOCK_TERM3, BLOCK_HELIPAD1, BLOCK_NONE, type FtaCursor,
 } from '../../src/sim/data/airport_fta';
@@ -73,10 +73,16 @@ describe('V3 country airport FTA', () => {
 });
 
 describe('V3 commuter + city FTAs', () => {
-  it('all six transcribed graphs are structurally valid', () => {
-    for (const fta of [COUNTRY_FTA, COMMUTER_FTA, CITY_FTA, METROPOLITAN_FTA, HELIPORT_FTA, HELIDEPOT_FTA]) {
+  it('all seven transcribed graphs are structurally valid', () => {
+    for (const fta of [COUNTRY_FTA, COMMUTER_FTA, CITY_FTA, METROPOLITAN_FTA, HELIPORT_FTA, HELIDEPOT_FTA, INTERNATIONAL_FTA]) {
       expect(validateFta(fta)).toBe(true);
     }
+  });
+
+  it('international resolves a TERM1 arrival to its terminal block', () => {
+    // State 23 (TermGroup1) heading TERM1 → 4; state 4 reserves Term1.
+    expect(ftaRow(INTERNATIONAL_FTA, 23, AHeading.TERM1)!.next).toBe(4);
+    expect(ftaRow(INTERNATIONAL_FTA, 4, AHeading.TERM1)!.block).toBe(BLOCK_TERM1);
   });
 
   it('heliport serialises its pad via AirportBusy + Helipad1', () => {

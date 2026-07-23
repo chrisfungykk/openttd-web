@@ -67,6 +67,18 @@ Houses and roads now glow warmly as night falls, keyed to the G-P5 `DayNightCycl
 
 ## Track V — Vehicle-parity sim (started 2026-07-23)
 
+### V3d — Airport FTA tables: international — **all 7 airports done** (2026-07-23, tag v0.34.8-v3d)
+
+The last + largest layout. **All 7 upstream airport finite-state graphs are now transcribed** (country · commuter · city · metropolitan · heliport · helidepot · international).
+
+- `src/sim/data/airport_fta.ts` — `INTERNATIONAL_FTA` (airport_movement.h:587-647, 53 states): 6 terminals, 2 helipads, **dual hangar** (TermGroup1 + TermGroup2 with Hangar2Area), and the enter/exit taxi-group blocks (TermGroup2Enter1/2, TermGroup2Exit1/2). New block + heading constants (Term4/5/6, TermGroup1/2, TG2 enter/exit).
+- 1 oracle added (`test/sim/airport_fta_v3.test.ts`, 11 total): all **seven** graphs structurally valid; international resolves a TERM1 arrival (TermGroup1 → state 4, reserves Term1).
+- Determinism-safe: pure unreferenced module → corpus byte-identical.
+
+**Gate**: typecheck clean · lint clean · **576 tests** · determinism byte-identical (3/3) · build green.
+
+**V3 airport-FSM data COMPLETE** (7/7 FTA graphs + block/heading enums + engine + validator). Remaining V3 work = wire the engine into the aircraft tick + port the movement-position tables to the renderer (inert in our taxi-less FSM until then — documented in spec 32 §V3).
+
 ### V3c — Airport FTA tables: metropolitan + heliport + helidepot (2026-07-23, tag v0.34.7-v3c)
 
 Three more layouts — **6 of the 7** airports now have their full FTA graph (country · commuter · city · metropolitan · heliport · helidepot). Only the (huge) international remains.
