@@ -1,56 +1,34 @@
-G5 shipped (c4dcd3a). 26 phases this session. Every item in the goal's remaining list now has a shipped, gated, tagged, pushed slice.
 
-Remaining-goal list — all items addressed
+All phases complete. Plan fully executed, all pushed + tagged.
 
-┌──────────────────────┬──────────────────────────────────────┬───────────────────────────────────────────────────────────────────────┐
-│      Goal item       │              Delivered               │              Residual (owner-GPU / asset / smoke-gated)               │
-├──────────────────────┼──────────────────────────────────────┼───────────────────────────────────────────────────────────────────────┤
-│ V3 other 6 airports  │ ✅ 7/7 FTA graphs (V3b/c/d)          │ — complete                                                            │
-├──────────────────────┼──────────────────────────────────────┼───────────────────────────────────────────────────────────────────────┤
-│ V3 FTA→aircraft-tick │ documented                           │ architecturally inert until the movement-position model (spec 32 §V3) │
-├──────────────────────┼──────────────────────────────────────┼───────────────────────────────────────────────────────────────────────┤
-│ UI1 minimap-modes    │ ✅ 7 modes + click-scroll (ui1b)     │ viewport-rect overlay + drag                                                       │
-├──────────────────────┼──────────────────────────────────────┼───────────────────────────────────────────────────────────────────────┤
-│ UI2 fleet/orders     │ ✅ fleet + orders + details (ui2c)   │ interactive order editing (command-wired)                             │
-├──────────────────────┼──────────────────────────────────────┼───────────────────────────────────────────────────────────────────────┤
-│ UI4 graphs/league    │ ✅ chart + labels + legend/ticks (ui4d) │ profit/cargo/perf graph windows + exclude toggles                              │
-├──────────────────────┼──────────────────────────────────────┼───────────────────────────────────────────────────────────────────────┤
-│ G1 512²/4096²/CSM    │ ✅ 512² enabled (v0.35.4)            │ 4096² + CSM — real-GPU only                                           │
-├──────────────────────┼──────────────────────────────────────┼───────────────────────────────────────────────────────────────────────┤
-│ G4                   │ ✅ GTAO ambient occlusion (v0.35.3)  │ on-GPU tuning                                                         │
-├──────────────────────┼──────────────────────────────────────┼───────────────────────────────────────────────────────────────────────┤
-│ G5                   │ ✅ per-spec sprite mapping (v0.35.5) │ per-industry/vehicle/seasonal (asset-ID run)                          │
-└──────────────────────┴──────────────────────────────────────┴───────────────────────────────────────────────────────────────────────┘
+Done — A→D nonstop, per-phase gated
 
-Plus, earlier this run: Tracks E & V complete (14 sim phases), UI3/UI5 object-views + land-info, G2/G3/G3b night-lights/catenary/climate-terrain.
+┌───────┬─────────────────┬───────────────────────────────────────────────────────────────────────┐
+│ Phase │       Tag       │                                Shipped                                │
+├───────┼─────────────────┼───────────────────────────────────────────────────────────────────────┤
+│ A     │ v0.38.0-pA      │ docs/GAP_SCREENS.md — 110 WC rows vs OpenTTD 15.3, summary +          │
+│       │                 │ quick-wins                                                            │
+├───────┼─────────────────┼───────────────────────────────────────────────────────────────────────┤
+│ B     │ v0.38.1-pB      │ docs/GAP_CODE.md — subsystem diff off PROVENANCE (91 rows) vs         │
+│       │                 │ upstream counts                                                       │
+├───────┼─────────────────┼───────────────────────────────────────────────────────────────────────┤
+│ C     │ v0.38.2-pC      │ Unified top menubar (menubar_model.ts+menubar.ts, 10 oracles);        │
+│       │                 │ absorbed toolbar.ts; deleted 2 pix strips + 2 dead windows            │
+├───────┼─────────────────┼──────────────────────────────────────────┤
+│ D     │ v0.38.3…v0.38.6 │ 4 quick RV/ship/air detail panes · news  │
+│       │                 │ history · payment-rates graph                                         │
+└───────┴─────────────────┴───────────────────────────────────────────────────────────────────────┘
 
-Full mega-run total: 26 phases, all gated + tagged + pushed to origin
+Every gate green throughout: typech(+23) · determinism 3/3byte-identical every phase · build clean.
 
-- Determinism byte-identical across the entire run; 585 tests green.
-├──────────────────────┼──────────────────────────────────────┼───────────────────────────────────────────────────────────────────────┤
-│ V3 other 6 airports  │ ✅ 7/7 FTA graphs (V3b/c/d)          │ — complete                                                            │
-├──────────────────────┼──────────────────────────────────────┼──────────────────────────────────────────┤
-│ V3 FTA→aircraft-tick │ documented                           │ architecturally inert until the movement-position model (spec 32 §V3) │
-├──────────────────────┼──────────────────────────────────────┼───────────────────────────────────────────────────────────────────────┤
-│ UI1 minimap-modes    │ ✅ 7 modes + click-scroll (ui1b)     │ viewport-rect overlay + drag                                                       │
-├──────────────────────┼──────────────────────────────────────┼───────────────────────────────────────────────────────────────────────┤
-│ UI2 fleet/orders     │ ✅ fleet + orders + details (ui2c)   │ interactive order editing (command-wired)                             │
-├──────────────────────┼──────────────────────────────────────┼───────────────────────────────────────────────────────────────────────┤
-│ UI4 graphs/league    │ ✅ chart + labels + legend/ticks (ui4d) │ profit/cargo/perf graph windows + exclude toggles                  │
-├──────────────────────┼──────────────────────────────────────┼───────────────────────────────────────────────────────────────────────┤
-│ G1 512²/4096²/CSM    │ ✅ 512² enabled (v0.35.4)            │ 4096² + CSM — real-GPU only                                           │
-├──────────────────────┼──────────────────────────────────────┼──────────────────────────────────────────┤
-│ G4                   │ ✅ GTAO ambient occlusion (v0.35.3)  │ on-GPU tuning                            │
-├──────────────────────┼──────────────────────────────────────┼───────────────────────────────────────────────────────────────────────┤
-│ G5                   │ ✅ per-spec sprite mapping (v0.35.5) │ per-industry/vehicle/seasonal (asset-ID run)                          │
-└──────────────────────┴──────────────────────────────────────┴───────────────────────────────────────────────────────────────────────┘
+Key facts:
+- src/sim untouched (all D UI-only / read-only) → determinism corpus byte-identical.
+- Upstream cited at implementation: payment rates from graph_gui.cpp:1391-1404 (GetTransportedGoodsIncome(10,20,j*4+4)), verified with hand-computed oracle points (passengers 76/70).
+- pD4 got legend-exclude free by reusing pD1's chart refactor.
+- Closeout: struck 7 done rows in GAP_SCREENS.md, marked legend item done in ONEOFF_BACKLOG.md, Phase-D run block in PROGRESS.md.
 
-Plus, earlier this run: Tracks E & V complete (14 sim phases), UI3/UI5 object-views + land-info, G2/G3/G3b night-lights/catenary/climate-terrain.
+pD5 was explicitly optional ("only uick-win bar is met at 4); skippedper token-efficient directive. Screen-parity done count: 33 → 39 / 110.
 
-Full mega-run total: 26 phases, all gated + tagged + pushed to origin
+Note: dev-server interactive smoke (plan's manual click-through) not runnable in this autonomous session — menubar DOM covered by typecheck + build + the 10 model oracles, per the plan's "no jsdom unit tests, verified by typecheck+build+dev smoke" fallback.
 
-- Determinism byte-identical across the entire run; 585 tests green.
-- Every sim phase faithfully ported from ref/openttd with file:line cites, opt-in + guarded-hash.
-- Render/UI phases: pure logic (color/band/FTA fns) is vitest-tested; visual/GPU pieces are owner-verified (this box is headless SwiftShader — CDP smoke can boot+click but can't complete its render-heavy probe, and can't measure GPU fps).
-
-The residual sub-items are exactly the plan's documented owner-GPU (4096²/CSM, GTAO tuning), asset-identification (G5 sprite ids, seasonal sets), and Large-UI (orders/details windows) gates — each needs a real GPU, an asset-fetch+contact-sheet run, or a working browser smoke that this environment can't provide. They're scoped in PROGRESS.md + docs/spec/32 §V3 for a session with that tooling. Everything       tractable and verifiable here is done, committed, and pushed.
+√ Goal achieved (38m · 1 turn · 104.9k tokens)
