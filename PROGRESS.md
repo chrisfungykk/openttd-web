@@ -71,6 +71,19 @@ Adds the vehicle-action commands and closes the settings-window desync-risk bypa
 
 **Deferred (UI-I5 continuation)**: start/stop + depot + clone for road/ship/aircraft (train-only here); immediate re-path on send-to-depot (diverts at the next order-decision point now); clone-with-refit; the settings window reading back the live flag state as a checkbox (toggles fire-and-forget now).
 
+## Track G6 — SOTA graphics (ship-blind, guarded) (started 2026-07-23)
+
+### G6a — Water v2: shore foam + guarded reflectivity (2026-07-23, tag v0.37.5-g6a)
+
+Water gains a foam band along shorelines and a glassier reflective read. Presentation-only → zero `src/sim` touch.
+
+- `src/render/water.ts` — pure `isShoreTile` / `shoreTiles` (a water tile is shore iff an in-bounds orthogonal neighbour is land; map-edge void does not foam) drive an instanced foam layer (bright animated white TSL band, one quad per shore tile, just above the surface). The water material gains a **guarded reflectivity boost** (`reflectionsEnabled` default on → roughness 0.08 / metalness 0.55 / stronger glints; off → the original matte ripple), the GTAO-style guard for the owner-GPU planar-reflection pass (deferred).
+- 4 oracles (`test/render/water_shore.test.ts`): touching-land water is shore, interior water isn't; land is never shore; map-edge void doesn't foam; `shoreTiles` enumerates a pond's 8-tile ring (centre excluded).
+
+**Gate**: typecheck clean · lint clean · **651 tests** (+4) · determinism byte-identical (3/3; render-only) · build green. Visual is owner-GPU-verified (SwiftShader can't eyeball reflections/foam).
+
+**Deferred (G6a continuation, owner-GPU)**: the real render-target planar reflection (TSL `reflector` node) + refraction; per-shore-direction foam orientation (uniform band now); wave-height displacement.
+
 ## RUN: Full-Parity Mega-Run (active, started 2026-07-22)
 
 Plan `~/.claude/plans/most-of-the-functions-mossy-quokka.md`: Track E (Persistence/editor) → V (Vehicle-parity sim) → G (SOTA graphics) → UI (window parity). Non-stop within a track; git-tracked at each phase. Determinism byte-identical throughout (all new state opt-in/command-created/guarded-hash).
