@@ -6,6 +6,20 @@ Plan `~/.claude/plans/most-of-the-functions-mossy-quokka.md`: Track E (Persisten
 
 ## Track UI — Full window parity (started 2026-07-23)
 
+### UI4 (slice 2) — Pix line-chart widget (2026-07-23, tag v0.36.7-ui4b)
+
+Closes the UI4 follow-on: the **plotted-curve graph** the OTTD finance/economy windows draw. The company-stats window now tops its figures with a line chart of the company's quarter-net (income + expenses) history — the data OTTD's Income graph plots.
+
+- `src/ui/pix/chart.ts` (new, pure, no `src/sim` import — respects the pix lint boundary) — the coordinate model ported faithfully from graph_gui.cpp: `valuesInterval` (:272-340, y-axis range from the data extremes, 10%-padded, snapped to grid rows), `numHoriLinesFor` (:390-393), `chartLayout` (:405-419, xSep/ySep snap + zero-line `xAxisOffset`), `datapointY` (:592, value→pixel), `datasetPoints` (:556-608, x start + right-align of short series). Plus a browser-tier `drawChart` renderer (grid, y-axis, zero line, per-series polyline+dots). Documented simplifications: the y-label/date-label rect insets are the caller's gutter; the int64 `reduce_range` overflow split is dropped (JS numbers exact to 2^53, ADR-0003).
+- `src/ui/pix/window.ts` — `PixWindow` gains an optional `postDraw` hook (run after the widget leaves) so a window can paint a custom pass (the chart) into a reserved panel's rect.
+- `src/ui/pix/window_companystats.ts` — reserves a chart panel + wires `drawChart` over the app-supplied series (empty series → no panel, unchanged text-only window).
+- `src/app/main.ts` — `__openCompanyStats` builds the series from `ledger.old` (net per completed quarter, reversed to an oldest→newest timeline).
+- 9 oracles (`test/ui/chart.test.ts`): grid-line count base 8 / grows above 160px; empty data → symmetric ±grid; all-positive → lowest 0; symmetric ± → zero-centred; layout snaps + zero line at the foot for +only data; `datapointY` max→top / min→bottom / 0→zero-line and monotone (higher value ⇒ smaller y); `datasetPoints` right-aligns a short series + preserves null gaps + full-width starts at column 0.
+
+**Gate**: typecheck clean · lint clean · **594 tests** (+9) · determinism byte-identical (3/3; UI-only, no `src/sim` touch) · build green. **Drive-by**: fixed a pre-existing typecheck break in `src/render/postfx.ts:50` (G4's GTAO `scenePassColor.mul(aoPass)` cast — OperatorNode → TextureNode — now bridged through `unknown`; the repo `typecheck` gate had been red since G4/G5).
+
+**Deferred (UI4 continuation)**: multi-series overlay + a legend (company-selection panel, graph_gui.cpp:120-150); y-axis value labels + x-axis quarter/date ticks; the operating-profit / delivered-cargo / performance-history graphs as their own windows (same widget, different series); dataset highlight/exclude toggles.
+
 ### UI1 — Minimap view-modes (2026-07-23, tag v0.36.6-ui1)
 
 The minimap gains the **7 smallmap view-modes** (smallmap_gui.cpp): contour · vehicles · industry · routes · vegetation · owner · links, with a click-to-cycle selector. Closes the long-standing W5 deferral.

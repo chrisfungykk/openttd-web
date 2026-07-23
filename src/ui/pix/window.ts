@@ -35,6 +35,8 @@ export class PixWindow {
   h = 0;
   colour: string;
   closed = false;
+  /** Optional custom draw pass, run after the widget leaves (e.g. a chart). */
+  postDraw?: (ctx: CanvasRenderingContext2D, win: PixWindow) => void;
   private leaves: ResolvedWidget[] = [];
   private clickHandlers = new Map<number, () => void>();
 
@@ -109,6 +111,7 @@ export class PixWindow {
     drawBevel(ctx, this.x, this.y, this.w, TITLE_H, 'raised', TITLE_COLOUR);
     drawText(ctx, this.x + 2, this.y, this.w - 4, TITLE_H, this.title, 'left', '#e8eef5');
     for (const l of this.leaves) renderWidget(ctx, l);
+    this.postDraw?.(ctx, this);
   }
 }
 

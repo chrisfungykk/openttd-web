@@ -47,7 +47,9 @@ export class PostFx {
       const depthNode = scenePass.getTextureNode('depth');
       const normalNode = scenePass.getTextureNode('normal');
       const aoPass = ao(depthNode, normalNode, camera);
-      base = scenePassColor.mul(aoPass) as typeof scenePassColor;
+      // mul() yields an OperatorNode; base is only consumed via .add() below, so
+      // bridge through unknown (the two ShaderNodeObject shapes don't overlap).
+      base = scenePassColor.mul(aoPass) as unknown as typeof scenePassColor;
       this.aoAvailable = true;
     } catch (e) {
       console.warn('GTAO unavailable — bloom-only post chain', e);

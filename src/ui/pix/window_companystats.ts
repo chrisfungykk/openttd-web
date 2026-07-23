@@ -1,21 +1,47 @@
 /**
  * Company stats / league window (UI4) — performance rating, company value, and
- * the current-quarter economy figures that the graph windows plot (operating
- * profit / income / delivered), mirroring OTTD's graph + league windows
- * (graph_gui.cpp). Pure presentation — the app computes the rows. The pix
- * line-chart widget (plotted curves) is the UI4 follow-on.
+ * the current-quarter economy figures (graph_gui.cpp), now topped by the UI4
+ * line-chart: the plotted operating-profit / income curves the OTTD finance
+ * window draws. Pure presentation — the app computes both the text rows and the
+ * plotted series (from the company ledger); the chart maths live in `chart.ts`.
  */
 
 import { PixWindow, type PixWindowManager } from './window';
-import { vbox, label } from './widget';
+import { vbox, label, panel } from './widget';
+import { drawChart, type ChartSeries, type ChartRect } from './chart';
 
-export function openCompanyStats(mgr: PixWindowManager, rows: string[]): PixWindow {
-  const body = rows.map((s) => label(s, { minWidth: 260, minHeight: 14 }));
-  const root = vbox(
-    [label('Company League', { minWidth: 260, minHeight: 16 }), ...body],
-    { space: 2, pad: [3, 3, 3, 3] },
-  );
+const CHART_ID = 900;
+const CHART_W = 260;
+const CHART_H = 96;
+
+export function openCompanyStats(
+  mgr: PixWindowManager,
+  rows: string[],
+  series: ChartSeries[] = [],
+): PixWindow {
+  const body = rows.map((s) => label(s, { minWidth: CHART_W, minHeight: 14 }));
+  const children = [label('Company League', { minWidth: CHART_W, minHeight: 16 })];
+  if (series.some((s) => s.values.length > 0)) {
+    children.push(panel({ id: CHART_ID, minWidth: CHART_W, minHeight: CHART_H }));
+  }
+  children.push(...body);
+  const root = vbox(children, { space: 2, pad: [3, 3, 3, 3] });
   const win = new PixWindow(root, { title: 'Company', x: 210, y: 80 });
+
+  if (series.some((s) => s.values.length > 0)) {
+    win.postDraw = (ctx, w): void => {
+      const box = w.widgetRect(CHART_ID);
+      if (!box) return;
+      const r: ChartRect = {
+        left: box.x + 3,
+        top: box.y + 3,
+        right: box.x + box.w - 3,
+        bottom: box.y + box.h - 3,
+      };
+      drawChart(ctx, r, series);
+    };
+  }
+
   mgr.add(win);
   return win;
 }

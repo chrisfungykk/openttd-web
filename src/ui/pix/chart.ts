@@ -1,0 +1,255 @@
+/**
+ * Pixel line-chart widget (UI4 follow-on) — the plotted-curve graph the OTTD
+ * finance/economy windows draw (income / operating-profit / company-value over
+ * the last N quarters). The coordinate model is a faithful port of
+ * ref/openttd @ 15.3 src/graph_gui.cpp:
+ *   GetValuesInterval  :272-340  → valuesInterval  (y-axis range from the data)
+ *   DrawGraph          :390-393  → numHoriLinesFor (grid-line count from height)
+ *   DrawGraph          :405-419  → chartLayout     (xSep/ySep/xAxisOffset snap)
+ *   DrawGraph          :560-564  → datasetPoints   (x start + right-align)
+ *   DrawGraph          :592      → datapointY      (value → pixel y)
+ *
+ * The math is pure integer/float (no DOM) so it is vitest-tested independent of
+ * the canvas; `drawChart` is the browser-tier renderer. Presentation-only — no
+ * src/sim imports (the app passes plain number series). A `null` sample is an
+ * INVALID_DATAPOINT gap (graph_gui.cpp INVALID_DATAPOINT), breaking the line.
+ *
+ * Simplifications vs upstream (documented, presentation-only):
+ *  - the y-label-width / date-label rect insets (:384-403) are the caller's job;
+ *    `drawChart` reserves a fixed left gutter instead.
+ *  - the int64 `reduce_range` overflow split (:583-591) is dropped — JS numbers
+ *    are exact to 2^53 and our series are quarter-net money (ADR-0003, ≤2^53).
+ */
+
+/** graph_gui.cpp:189 MIN_GRID_PIXEL_SIZE (scale 1). */
+const MIN_GRID_PIXEL_SIZE = 20;
+
+export interface ChartRect {
+  left: number;
+  top: number;
+  right: number;
+  bottom: number;
+}
+
+/** graph_gui.cpp:160-163 ValuesInterval (highest ≥ 0, lowest ≤ 0). */
+export interface ChartInterval {
+  highest: number;
+  lowest: number;
+}
+
+export interface ChartLayout {
+  xSep: number;
+  ySep: number;
+  /** right/bottom snapped to integer separation multiples (:410-415). */
+  right: number;
+  bottom: number;
+  /** distance from the data-rect top down to the zero line (:419). */
+  xAxisOffset: number;
+  /** highest + |lowest| (:417). */
+  intervalSize: number;
+}
+
+/** A plotted series: aligned samples (null = gap) + a stroke colour. */
+export interface ChartSeries {
+  values: (number | null)[];
+  colour: string;
+}
+
+/** Integer ceil-division a/b for a ≥ 0, b > 0 (upstream `(a+b-1)/b`). */
+function ceilDiv(a: number, b: number): number {
+  return Math.floor((a + b - 1) / b);
+}
+
+/**
+ * The y-axis interval that contains every sample, padded 10% so points never
+ * touch the frame, snapped to a whole number of grid rows. graph_gui.cpp:272-340.
+ */
+export function valuesInterval(
+  datasets: readonly (readonly (number | null)[])[],
+  numHoriLines: number,
+): ChartInterval {
+  let highest = -Infinity;
+  let lowest = Infinity;
+  for (const ds of datasets) {
+    for (const dp of ds) {
+      if (dp === null) continue;
+      if (dp > highest) highest = dp;
+      if (dp < lowest) lowest = dp;
+    }
+  }
+  // :298-299 — clamp to the sign-relevant magnitude (no data → both 0 below).
+  let absLower = lowest > 0 ? 0 : Math.abs(lowest);
+  let absHigher = highest < 0 ? 0 : highest;
+  // :302-303 — keep values off the graph limits.
+  absHigher = (11 * absHigher) / 10;
+  absLower = (11 * absLower) / 10;
+
+  let numPosGrids: number;
+  let gridSize: number;
+  if (absLower !== 0 || absHigher !== 0) {
+    // :310-314 — split the rows between the positive and negative halves.
+    numPosGrids = Math.floor(0.5 + (numHoriLines * absHigher) / (absHigher + absLower));
+    if (numPosGrids === 0 && absHigher !== 0) numPosGrids++;
+    if (numPosGrids === numHoriLines && absLower !== 0) numPosGrids--;
+    // :316-330 — per-half grid size (int64 cast = trunc), use the larger.
+    const gh = absHigher > 0 ? ceilDiv(Math.trunc(absHigher), numPosGrids) : 0;
+    const gl =
+      absLower > 0 ? ceilDiv(Math.trunc(absLower), numHoriLines - numPosGrids) : 0;
+    gridSize = Math.max(gh, gl);
+  } else {
+    // :331-335 — both zero → empty graph centred on zero.
+    numPosGrids = Math.floor(numHoriLines / 2);
+    gridSize = 1;
+  }
+  // `nz` folds the -0 that `-(0)*g` yields to +0 (all-positive data → lowest 0).
+  const nz = (x: number): number => (x === 0 ? 0 : x);
+  return {
+    highest: nz(numPosGrids * gridSize),
+    lowest: nz(-(numHoriLines - numPosGrids) * gridSize),
+  };
+}
+
+/** Horizontal grid-line count for a data-area of `height` px. graph_gui.cpp:390-393. */
+export function numHoriLinesFor(height: number): number {
+  let n = Math.floor(160 / MIN_GRID_PIXEL_SIZE); // base 8
+  const resize = Math.floor((height - 160) / (2 * MIN_GRID_PIXEL_SIZE));
+  if (resize > 0) n += resize;
+  return n;
+}
+
+/** Snap the data rect to integer separations + locate the zero line. graph_gui.cpp:405-419. */
+export function chartLayout(
+  r: ChartRect,
+  numVertLines: number,
+  numHoriLines: number,
+  interval: ChartInterval,
+): ChartLayout {
+  const xSep = Math.floor((r.right - r.left) / Math.max(1, numVertLines));
+  const ySep = Math.floor((r.bottom - r.top) / Math.max(1, numHoriLines));
+  const right = r.left + xSep * numVertLines;
+  const bottom = r.top + ySep * numHoriLines;
+  const intervalSize = interval.highest + Math.abs(interval.lowest);
+  // :419 — float division so a zero/near-flat interval still lands on-graph.
+  const xAxisOffset =
+    intervalSize === 0
+      ? 0
+      : Math.trunc(((bottom - r.top) * interval.highest) / intervalSize);
+  return { xSep, ySep, right, bottom, xAxisOffset, intervalSize };
+}
+
+/** Pixel y for a sample value (measured down from the zero line). graph_gui.cpp:592. */
+export function datapointY(r: ChartRect, layout: ChartLayout, datapoint: number): number {
+  if (layout.intervalSize === 0) return r.top + layout.xAxisOffset;
+  return (
+    r.top +
+    layout.xAxisOffset -
+    Math.trunc(((layout.bottom - r.top) * datapoint) / layout.intervalSize)
+  );
+}
+
+/** Screen position of a plotted sample (null = gap). */
+export interface ChartPoint {
+  x: number;
+  y: number;
+}
+
+/**
+ * The pixel points for one series, dots centred between grid lines and
+ * right-aligned when the series is shorter than the vertical-line count.
+ * graph_gui.cpp:556-608.
+ */
+export function datasetPoints(
+  r: ChartRect,
+  layout: ChartLayout,
+  numVertLines: number,
+  values: readonly (number | null)[],
+): (ChartPoint | null)[] {
+  let x = r.left + Math.floor(layout.xSep / 2);
+  // :564 — align to the right if there are not enough datapoints to fill.
+  x += (numVertLines - values.length) * layout.xSep;
+  const out: (ChartPoint | null)[] = [];
+  for (const dp of values) {
+    out.push(dp === null ? null : { x, y: datapointY(r, layout, dp) });
+    x += layout.xSep;
+  }
+  return out;
+}
+
+export interface ChartTheme {
+  base: string; // graph background (GRAPH_BASE_COLOUR)
+  grid: string; // grid lines (GRAPH_GRID_COLOUR)
+  axis: string; // y/left axis (GRAPH_AXIS_LINE_COLOUR)
+  zero: string; // x/zero line (GRAPH_ZERO_LINE_COLOUR)
+}
+
+const DEFAULT_THEME: ChartTheme = {
+  base: '#151c25',
+  grid: '#28323e',
+  axis: '#465566',
+  zero: '#7d8ea0',
+};
+
+/**
+ * Draw the grid, zero line, and each series' polyline+dots into the data rect.
+ * Browser-tier (CDP smoke only) — the coordinate math above is what's unit-tested.
+ */
+export function drawChart(
+  ctx: CanvasRenderingContext2D,
+  r: ChartRect,
+  series: readonly ChartSeries[],
+  opts: { numVertLines?: number; theme?: Partial<ChartTheme> } = {},
+): void {
+  const theme = { ...DEFAULT_THEME, ...(opts.theme ?? {}) };
+  const numVertLines = Math.max(
+    1,
+    opts.numVertLines ?? series.reduce((m, s) => Math.max(m, s.values.length), 1),
+  );
+  const numHoriLines = numHoriLinesFor(r.bottom - r.top);
+  const interval = valuesInterval(
+    series.map((s) => s.values),
+    numHoriLines,
+  );
+  const layout = chartLayout(r, numVertLines, numHoriLines, interval);
+
+  // Background.
+  ctx.fillStyle = theme.base;
+  ctx.fillRect(r.left, r.top, layout.right - r.left, layout.bottom - r.top);
+
+  // Vertical grid lines (skip the first — that is the y axis).
+  ctx.fillStyle = theme.grid;
+  for (let i = 1; i <= numVertLines; i++) {
+    const x = r.left + i * layout.xSep;
+    ctx.fillRect(x, r.top, 1, layout.bottom - r.top);
+  }
+  // Horizontal grid lines.
+  for (let i = 0; i <= numHoriLines; i++) {
+    const y = layout.bottom - i * layout.ySep;
+    ctx.fillRect(r.left, y, layout.right - r.left + 1, 1);
+  }
+  // Y axis (left) + zero (x) line.
+  ctx.fillStyle = theme.axis;
+  ctx.fillRect(r.left, r.top, 1, layout.bottom - r.top + 1);
+  ctx.fillStyle = theme.zero;
+  ctx.fillRect(r.left, r.top + layout.xAxisOffset, layout.right - r.left + 1, 1);
+
+  // Series polylines + dots.
+  for (const s of series) {
+    const pts = datasetPoints(r, layout, numVertLines, s.values);
+    ctx.strokeStyle = s.colour;
+    ctx.fillStyle = s.colour;
+    ctx.lineWidth = 1.5;
+    let prev: ChartPoint | null = null;
+    for (const p of pts) {
+      if (p !== null) {
+        ctx.fillRect(p.x - 1, p.y - 1, 3, 3);
+        if (prev !== null) {
+          ctx.beginPath();
+          ctx.moveTo(prev.x, prev.y);
+          ctx.lineTo(p.x, p.y);
+          ctx.stroke();
+        }
+      }
+      prev = p;
+    }
+  }
+}

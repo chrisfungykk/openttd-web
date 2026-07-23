@@ -421,7 +421,11 @@ async function startGame(sim: Simulation, veil: HTMLElement): Promise<void> {
         `This quarter — income £${q.income}, expenses £${q.expenses}`,
         `Delivered this quarter: ${delivered} units`,
       ];
-      openOnce('companystats', () => openCompanyStats(pixMgr, rows));
+      // UI4 chart: quarter-net (income+expenses) history, oldest→newest (old[0]
+      // is the most recent quarter, so reverse for a left-to-right timeline).
+      const net = s.ledger.old.map((e) => e.income + e.expenses).reverse();
+      const series = net.length > 0 ? [{ values: net, colour: '#5fd08a' }] : [];
+      openOnce('companystats', () => openCompanyStats(pixMgr, rows, series));
     },
   });
 
