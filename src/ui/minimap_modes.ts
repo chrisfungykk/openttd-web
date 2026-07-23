@@ -90,3 +90,35 @@ export function minimapClickToTile(
     tileY: clamp(Math.floor(fy * mapH), mapH - 1),
   };
 }
+
+/** A rectangle in minimap-canvas pixels (the current-view overlay box). */
+export interface ViewRect { x: number; y: number; w: number; h: number; }
+
+/**
+ * UI1 view-box overlay: project the main viewport's tile footprint (centre
+ * `cx,cz`, span `spanX×spanZ` tiles) onto a `dispW×dispH` minimap canvas — the
+ * white "current view" rectangle OTTD's smallmap draws (smallmap_gui.cpp
+ * DrawVehicles/the viewport frame). Clamped to the canvas. Pure → unit-testable.
+ */
+export function minimapViewRect(
+  cx: number,
+  cz: number,
+  spanX: number,
+  spanZ: number,
+  mapW: number,
+  mapH: number,
+  dispW: number,
+  dispH: number,
+): ViewRect {
+  const px = mapW > 0 ? dispW / mapW : 0;
+  const pz = mapH > 0 ? dispH / mapH : 0;
+  let x = (cx - spanX / 2) * px;
+  let y = (cz - spanZ / 2) * pz;
+  let w = spanX * px;
+  let h = spanZ * pz;
+  if (x < 0) { w += x; x = 0; }
+  if (y < 0) { h += y; y = 0; }
+  if (x + w > dispW) w = dispW - x;
+  if (y + h > dispH) h = dispH - y;
+  return { x, y, w: Math.max(0, w), h: Math.max(0, h) };
+}

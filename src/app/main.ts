@@ -47,7 +47,6 @@ import { openRoadToolbar } from '../ui/pix/toolbar_road';
 import { openLandToolbar } from '../ui/pix/toolbar_land';
 import { openEditorToolbar } from '../ui/pix/toolbar_editor';
 import { openLandInfo } from '../ui/pix/window_landinfo';
-import { openTownView } from '../ui/pix/window_townview';
 import { openStationView } from '../ui/pix/window_stationview';
 import { openListWindow } from '../ui/pix/window_list';
 import { openOrders } from '../ui/pix/window_orders';
@@ -259,6 +258,9 @@ async function startGame(sim: Simulation, veil: HTMLElement): Promise<void> {
     onTogglePerf: () => perfHud.toggle(),
     // UI1 click-to-scroll: a minimap tile maps 1:1 to world (tile == world unit).
     onMinimapClick: (tx, ty) => cam.centerOn(tx, ty),
+    // UI1 view-box: the camera footprint ≈ a square around the target, its side
+    // scaling with the zoom distance (tile == world unit).
+    getViewBox: () => ({ cx: cam.target.x, cz: cam.target.z, spanX: cam.distance, spanZ: cam.distance }),
   });
 
   // ---- pixel widget engine (U2a): canvas overlay above three.js, below HTML
@@ -390,11 +392,25 @@ async function startGame(sim: Simulation, veil: HTMLElement): Promise<void> {
     },
     // UI3: Town Directory window (population / houses / growth / city).
     // UI-I1: provider re-reads the town manager each day-boundary refresh.
+    // UI-I3 cont: scrollable list; a row click centres the viewport on the town.
     __openTownView: (): void => {
-      const provider = (): string[] => [...sim.state.townManager.towns.values()]
-        .sort((a, b) => b.population - a.population)
-        .map((t) => `${t.isCity ? '★ ' : ''}${t.name}: pop ${t.population} · ${t.numHouses} houses · ${t.growing ? 'growing' : 'stable'}`);
-      openOnce('townview', () => openTownView(pixMgr, provider));
+      let entries: { text: string; x: number; y: number }[] = [];
+      const provider = (): string[] => {
+        entries = [...sim.state.townManager.towns.values()]
+          .sort((a, b) => b.population - a.population)
+          .map((t) => ({
+            text: `${t.isCity ? '★ ' : ''}${t.name}: pop ${t.population} · ${t.numHouses} houses · ${t.growing ? 'growing' : 'stable'}`,
+            x: map.tileX(t.xy),
+            y: map.tileY(t.xy),
+          }));
+        return entries.map((e) => e.text);
+      };
+      openOnce('townview', () => openListWindow(pixMgr, provider, {
+        title: 'Town Directory',
+        width: 300,
+        visibleRows: 12,
+        onRowClick: (i): void => { const e = entries[i]; if (e) cam.centerOn(e.x, e.y); },
+      }));
     },
     // UI3: Station view (waiting cargo + rating per cargo). Defaults to first station.
     __openStationView: (sid?: number): void => {

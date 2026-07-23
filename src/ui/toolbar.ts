@@ -9,7 +9,7 @@ import { Simulation } from '../sim/simulation';
 import { TrainState } from '../sim/train';
 import { WindowManager } from './windows';
 import { GameMap } from '../sim/map';
-import { minimapColor, minimapClickToTile, MinimapMode, MINIMAP_MODE_NAMES } from './minimap_modes';
+import { minimapColor, minimapClickToTile, minimapViewRect, MinimapMode, MINIMAP_MODE_NAMES } from './minimap_modes';
 import { tierName } from '../sim/town_tiers';
 
 export interface ToolbarControls {
@@ -26,6 +26,8 @@ export interface ToolbarHooks {
   onTogglePerf?: () => void;
   /** UI1 click-to-scroll: centre the main viewport on a minimap-clicked tile. */
   onMinimapClick?: (tileX: number, tileY: number) => void;
+  /** UI1 view-box overlay: the camera's current tile footprint (centre + span). */
+  getViewBox?: () => { cx: number; cz: number; spanX: number; spanZ: number };
 }
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -318,6 +320,16 @@ export class Toolbar {
       }
     }
     ctx.putImageData(img, 0, 0);
+    // UI1: draw the current-view box (white frame) over the minimap.
+    const vb = this.hooks.getViewBox?.();
+    if (vb) {
+      const r = minimapViewRect(vb.cx, vb.cz, vb.spanX, vb.spanZ, map.sizeX, map.sizeY, canvas.width, canvas.height);
+      if (r.w > 0 && r.h > 0) {
+        ctx.strokeStyle = 'rgba(255,255,255,0.9)';
+        ctx.lineWidth = Math.max(1, scale);
+        ctx.strokeRect(r.x + 0.5, r.y + 0.5, r.w, r.h);
+      }
+    }
     // UI1 click-to-scroll: map a click on the stretched canvas back to a tile
     // and centre the main viewport there.
     canvas.style.cursor = 'crosshair';

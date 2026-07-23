@@ -160,6 +160,18 @@ Closes the sweep with the ship lock z-transit (a ship visibly rises/falls one he
 
 **Track V6 COMPLETE** (V6a aircraft FTA runway contention · V6b per-type catchment · V6c ship lock z-transit + house-rating already-done).
 
+### One-off closeout — deferred-item sweep (2026-07-23, tag v0.37.12-oneoff)
+
+Audited every open **Deferred** note across PROGRESS + ROADMAP, implemented the two cleanest unblocked one-offs, and consolidated the rest into `docs/ONEOFF_BACKLOG.md` (categorised: unblocked one-offs with sizes + recommended order · owner-GPU/asset/deploy blocked · large infra).
+
+- **Town Directory → scrollable + row→camera-centre** (`src/app/main.ts`): the directory now uses `openListWindow`; a row click `cam.centerOn(town.xy)`. Closes the UI-I2/UI-I3 directory-row deferrals. `window_townview.ts` superseded by `window_list.ts`.
+- **Minimap view-box overlay** (`src/ui/minimap_modes.ts` + `toolbar.ts`): pure `minimapViewRect` (camera footprint → clamped minimap-pixel rect) drives a white "current view" frame in `renderMinimap` via a `getViewBox` hook (camera target + zoom-distance span). Closes the UI1 viewport-rectangle deferral (snapshot on open; live per-frame redraw is a documented follow-on).
+- 3 oracles (`test/ui/minimap_modes.test.ts`, 13 total): centred view rect; over-map clamps to the full canvas; corner view clips at the edge.
+
+**Gate**: typecheck clean · lint clean · **674 tests** (+3) · determinism byte-identical (3/3; UI-only, no `src/sim` touch) · build green.
+
+**Plan**: `docs/ONEOFF_BACKLOG.md` — 14 unblocked one-offs (UI/graphics/sim-depth, each with an existing pure-logic seam + oracle path), the owner-gated set (GPU/assets/deploy), and the large-infra items that aren't single-session.
+
 ## MEGA-RUN COMPLETE (UI-I → G6 → V6), 2026-07-23
 
 All three tracks of `~/.claude/plans/most-of-the-functions-transient-simon.md` shipped, per-phase gated (typecheck · lint · vitest · determinism 3/3 · build), committed, tagged `v0.37.0-uii1` … `v0.37.11-v6c`, pushed:
