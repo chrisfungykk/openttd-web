@@ -15,7 +15,7 @@
  */
 
 import { GameMap, Slope, TileType } from './map';
-import type { Randomizer } from './random';
+import { Randomizer } from './random';
 import { INDUSTRY_SPECS, IndustrySpec } from './data/industries';
 import { StationManager } from './station';
 import { DAY_TICKS } from './tick';
@@ -96,6 +96,59 @@ export class IndustryManager {
   private nextId = 1;
   /** P17f news hook — fires when an industry closes (observational, out of hash). */
   onClose?: (ind: Industry) => void;
+  /** News hook — fires when a new industry opens dynamically (observational). */
+  onOpen?: (ind: Industry) => void;
+
+  /**
+   * Dynamic industry opening (opt-in). Off by default so the corpus is
+   * byte-identical; when on, a monthly roll on a dedicated RNG (off the shared
+   * stream) occasionally founds a new industry + fires `onOpen`. Mirrors the V2
+   * RV-crash opt-in pattern.
+   */
+  dynamicOpenEnabled = false;
+  openSeed = 0;
+  private _openRng: Randomizer | null = null;
+  enableDynamicOpen(gameSeed: number): void {
+    this.dynamicOpenEnabled = true;
+    this.openSeed = (gameSeed ^ 0x1d0570e2) >>> 0;
+    this.openRng();
+  }
+  private openRng(): Randomizer {
+    if (!this._openRng) { this._openRng = new Randomizer(); this._openRng.setSeed(this.openSeed); }
+    return this._openRng;
+  }
+
+  /** Save: dynamic-open flag + RNG state (null when off). */
+  serializeDynamicOpen(): { seed: number; rng: [number, number] | null } | null {
+    if (!this.dynamicOpenEnabled) return null;
+    return { seed: this.openSeed, rng: this._openRng ? [this._openRng.state[0], this._openRng.state[1]] : null };
+  }
+  restoreDynamicOpen(data: { seed: number; rng: [number, number] | null }): void {
+    this.dynamicOpenEnabled = true;
+    this.openSeed = data.seed >>> 0;
+    this._openRng = new Randomizer();
+    if (data.rng) this._openRng.state = [data.rng[0] >>> 0, data.rng[1] >>> 0];
+    else this._openRng.setSeed(this.openSeed);
+  }
+
+  /** Monthly dynamic-open roll (opt-in). ~1/16 chance to found a new industry. */
+  monthlyOpen(): void {
+    if (!this.dynamicOpenEnabled) return;
+    const r = this.openRng();
+    if ((r.next() & 0xf) !== 0) return; // ~1/16 months attempt an opening
+    const weighted: IndustrySpec[] = [];
+    for (const spec of INDUSTRY_SPECS) {
+      for (let i = 0; i < spec.appearCreation[0]; i++) weighted.push(spec);
+    }
+    if (weighted.length === 0) return;
+    const spec = weighted[r.next() % weighted.length]!;
+    let attempts = 30;
+    while (attempts-- > 0) {
+      const tile = r.next() & (this.map.size - 1);
+      const ind = this.build(spec.id, this.map.tileX(tile), this.map.tileY(tile));
+      if (ind) { this.onOpen?.(ind); return; }
+    }
+  }
 
   constructor(
     private map: GameMap,

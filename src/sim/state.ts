@@ -356,6 +356,15 @@ export class GameState {
     this.industryManager.onClose = (ind) => {
       this.news.add(NewsType.IndustryClose, this.tick, ind.id, `industry_close:${ind.spec.id}`);
     };
+    // A dynamic industry opening raises an IndustryOpen news item (observational).
+    this.industryManager.onOpen = (ind) => {
+      this.news.add(NewsType.IndustryOpen, this.tick, ind.id, `industry_open:${ind.spec.id}`);
+    };
+  }
+
+  /** Turn dynamic industry openings on (opt-in) — dedicated RNG, guarded hash. */
+  enableDynamicIndustries(): void {
+    this.industryManager.enableDynamicOpen(this.seed);
   }
 
   /** Turn aircraft crashes on (P4g) — opt-in, dedicated crash RNG. */

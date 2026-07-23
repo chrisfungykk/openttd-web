@@ -153,6 +153,8 @@ export class Simulation {
       if (cal.newYear) s.trainManager.rollProfitYear();
       // Town authority counters (P10b) decay monthly.
       s.townManager.authorityMonthly();
+      // Dynamic industry openings (opt-in; dedicated RNG, guarded).
+      s.industryManager.monthlyOpen();
     }
 
     s.trainManager.tick();

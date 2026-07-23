@@ -104,6 +104,8 @@ interface SaveData {
   editorMode?: boolean | undefined;
   /** V6b: per-type catchment opt-in flag; present only when on. */
   perTypeCatchmentEnabled?: boolean | undefined;
+  /** Dynamic industry-open opt-in state; present only when on. */
+  industryDynamicOpen?: { seed: number; rng: [number, number] | null } | undefined;
 }
 
 export function saveGame(sim: Simulation): Uint8Array {
@@ -316,6 +318,7 @@ export function saveGame(sim: Simulation): Uint8Array {
     hqTile: s.hqTile,
     editorMode: s.editorMode || undefined,
     perTypeCatchmentEnabled: s.stationManager.perTypeCatchmentEnabled || undefined,
+    industryDynamicOpen: s.industryManager.serializeDynamicOpen() ?? undefined,
     trainMeta: s.trainManager.serializeState(),
     roadVehMeta: s.roadVehicles.serializeState(),
     waterAirMeta: s.waterAir.serializeState(),
@@ -588,6 +591,7 @@ export function loadGame(bytes: Uint8Array): Simulation {
   if (data.newTownsEnabled) s.townManager.newTownsEnabled = true;
   if (data.townBuildsEnabled) s.townManager.townBuildsEnabled = true;
   if (data.perTypeCatchmentEnabled) s.stationManager.perTypeCatchmentEnabled = true;
+  if (data.industryDynamicOpen) s.industryManager.restoreDynamicOpen(data.industryDynamicOpen);
 
   // E1: signs + owned land + HQ tile (pre-v6 saves omit → empty/null defaults).
   if (data.signs) s.signs.restore(data.signs);
