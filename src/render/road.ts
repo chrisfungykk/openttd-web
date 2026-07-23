@@ -20,8 +20,8 @@ import { busBody, truckBody, tramBody } from './vehicle_models';
  * first such verge (deterministic N,E,S,W scan). A road tile fully surrounded by
  * road gets none. Testable independent of three.js.
  */
-export function lampPostPlacements(map: GameMap): { tile: number; x: number; z: number }[] {
-  const out: { tile: number; x: number; z: number }[] = [];
+export function lampPostPlacements(map: GameMap): { tile: number; x: number; z: number; dx: number; dz: number }[] {
+  const out: { tile: number; x: number; z: number; dx: number; dz: number }[] = [];
   const DIRS: [number, number][] = [[0, -1], [1, 0], [0, 1], [-1, 0]];
   for (let t = 0; t < map.size; t++) {
     if (!isRoadTile(map, t) || getRoadTileType(map, t) !== RoadTileType.Normal) continue;
@@ -31,7 +31,9 @@ export function lampPostPlacements(map: GameMap): { tile: number; x: number; z: 
       const nx = x + dx;
       const ny = y + dy;
       if (!map.isValidXY(nx, ny) || !isRoadTile(map, map.tileXY(nx, ny))) {
-        out.push({ tile: t, x: x + 0.5 + dx * 0.42, z: y + 0.5 + dy * 0.42 });
+        // The lamp sits at the verge corner; `dx/dz` point outward (toward the
+        // verge) so the render can lean its arm back over the road (−dir).
+        out.push({ tile: t, x: x + 0.5 + dx * 0.42, z: y + 0.5 + dy * 0.42, dx, dz: dy });
         break;
       }
     }
@@ -66,11 +68,15 @@ export class RoadRenderer {
   private lampPoleMat = new THREE.MeshStandardNodeMaterial({ color: 0x2b2b30, roughness: 0.6, metalness: 0.5 });
   private lampBulbGeo = (() => { const g = new THREE.BoxGeometry(0.11, 0.08, 0.11); g.translate(0, 0.43, 0); return g; })();
   private lampBulbMat = new THREE.MeshStandardNodeMaterial({ color: 0xfff0c0, roughness: 0.4, emissive: new THREE.Color(0xffdd99), emissiveIntensity: 0.1 });
+  // G6b: a warm additive halo disc under each bulb (reads as light spill at night).
+  private lampHaloGeo = (() => { const g = new THREE.CircleGeometry(0.28, 12); g.rotateX(-Math.PI / 2); g.translate(0, 0.02, 0); return g; })();
+  private lampHaloMat = new THREE.MeshBasicNodeMaterial({ color: 0xffdd99, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false });
 
-  /** G2/G6b: faint warm road glow + streetlight bulbs brighten at night. */
+  /** G2/G6b: faint warm road glow + streetlight bulbs + halos brighten at night. */
   setNight(factor: number): void {
     this.roadMat.emissiveIntensity = factor * 0.12;
     this.lampBulbMat.emissiveIntensity = 0.1 + factor * 1.1;
+    this.lampHaloMat.opacity = factor * 0.4;
   }
   private depotGeo = new THREE.BoxGeometry(0.8, 0.28, 0.8);
   private depotMat = new THREE.MeshStandardNodeMaterial({ color: 0x775555, roughness: 0.85 });
@@ -206,6 +212,7 @@ export class RoadRenderer {
     if (lamps.length > 0) {
       const poleMesh = new THREE.InstancedMesh(this.lampPoleGeo, this.lampPoleMat, lamps.length);
       const bulbMesh = new THREE.InstancedMesh(this.lampBulbGeo, this.lampBulbMat, lamps.length);
+      const haloMesh = new THREE.InstancedMesh(this.lampHaloGeo, this.lampHaloMat, lamps.length);
       poleMesh.castShadow = true;
       lamps.forEach((l, i) => {
         const h = map.tileSlope(l.tile).minH * HEIGHT_STEP;
@@ -214,13 +221,19 @@ export class RoadRenderer {
         this.dummy.scale.setScalar(1);
         this.dummy.updateMatrix();
         poleMesh.setMatrixAt(i, this.dummy.matrix);
+        // G6b: lean the bulb + halo back over the road (opposite the verge dir).
+        this.dummy.position.set(l.x - l.dx * 0.12, h, l.z - l.dz * 0.12);
+        this.dummy.updateMatrix();
         bulbMesh.setMatrixAt(i, this.dummy.matrix);
+        haloMesh.setMatrixAt(i, this.dummy.matrix);
       });
       poleMesh.instanceMatrix.needsUpdate = true;
       bulbMesh.instanceMatrix.needsUpdate = true;
+      haloMesh.instanceMatrix.needsUpdate = true;
       this.group.add(poleMesh);
       this.group.add(bulbMesh);
-      this.lampMeshes.push(poleMesh, bulbMesh);
+      this.group.add(haloMesh);
+      this.lampMeshes.push(poleMesh, bulbMesh, haloMesh);
     }
   }
 

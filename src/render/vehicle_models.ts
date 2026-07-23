@@ -9,6 +9,30 @@
 import * as THREE from 'three/webgpu';
 import { box, cyl, merge } from './models';
 
+/** Train loco: hood + cab + roof + chimney + two bogies (6 parts). */
+export function locoParts(): THREE.BufferGeometry[] {
+  return [
+    box(0.62, 0.2, 0.26, 0x27408b, -0.08, 0.05, 0), // hood
+    box(0.24, 0.16, 0.26, 0x1b2c60, 0.28, 0.05, 0), // cab
+    box(0.86, 0.05, 0.28, 0x14204a, 0, 0.25, 0), // roof
+    cyl(0.05, 0.06, 0.12, 0x101418, -0.28, 0.25, 0, 6), // chimney
+    box(0.2, 0.05, 0.28, 0x0c0f14, 0.24, 0, 0), // front bogie
+    box(0.2, 0.05, 0.28, 0x0c0f14, -0.24, 0, 0), // rear bogie
+  ];
+}
+export const locoBody = (): THREE.BufferGeometry => merge(locoParts());
+
+/** Train wagon: body + roof + two bogies (4 parts). */
+export function wagonParts(): THREE.BufferGeometry[] {
+  return [
+    box(0.72, 0.16, 0.26, 0x8b5a2b, 0, 0.05, 0),
+    box(0.72, 0.04, 0.28, 0x6a4420, 0, 0.21, 0),
+    box(0.18, 0.05, 0.28, 0x0c0f14, 0.24, 0, 0),
+    box(0.18, 0.05, 0.28, 0x0c0f14, -0.24, 0, 0),
+  ];
+}
+export const wagonBody = (): THREE.BufferGeometry => merge(wagonParts());
+
 /** Ship: tapered bow + hull + white bridge + funnel + mast (5 parts). */
 export function shipParts(): THREE.BufferGeometry[] {
   return [

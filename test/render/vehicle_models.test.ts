@@ -11,6 +11,8 @@ import {
   busParts,
   truckParts,
   tramParts,
+  locoParts,
+  wagonParts,
   shipHull,
   planeBody,
 } from '../../src/render/vehicle_models';
@@ -22,10 +24,12 @@ describe('G6d vehicle silhouettes', () => {
     expect(busParts().length).toBe(5); // body, windows, roof, 2 axles
     expect(truckParts().length).toBe(4); // cab, box, 2 axles
     expect(tramParts().length).toBe(4); // body, roof, pantograph, trucks
+    expect(locoParts().length).toBe(6); // hood, cab, roof, chimney, 2 bogies
+    expect(wagonParts().length).toBe(4); // body, roof, 2 bogies
   });
 
   it('every silhouette is multi-part (recognisable, not a plain box)', () => {
-    for (const parts of [shipParts(), planeParts(), busParts(), truckParts(), tramParts()]) {
+    for (const parts of [shipParts(), planeParts(), busParts(), truckParts(), tramParts(), locoParts(), wagonParts()]) {
       expect(parts.length).toBeGreaterThan(1);
     }
   });

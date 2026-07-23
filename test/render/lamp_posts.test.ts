@@ -23,9 +23,10 @@ describe('G6b lamp-post placement', () => {
     const lamps = lampPostPlacements(map);
     // every tile in a thin strip has a non-road neighbour (N or S) → all 3 get a lamp
     expect(lamps.length).toBe(3);
-    // lamps sit off-centre toward the verge
+    // lamps sit off-centre toward the verge, carrying the verge direction
     for (const l of lamps) {
       expect(Number.isInteger(l.x) || Number.isInteger(l.z)).toBe(false);
+      expect(Math.abs(l.dx) + Math.abs(l.dz)).toBe(1); // a unit verge direction
     }
   });
 
