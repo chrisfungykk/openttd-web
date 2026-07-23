@@ -85,7 +85,7 @@ interface SaveData {
   /** Water/air-manager breakdown flags (P4f). */
   waterAirMeta?: WaterAirManagerState;
   /** Quarterly company economy ledger (P12c) — observational, restored verbatim. */
-  ledger: { cur: EconomyEntry; old: EconomyEntry[]; numValid: number };
+  ledger: { cur: EconomyEntry; old: EconomyEntry[]; numValid: number; valueHistory?: number[]; perfHistory?: number[] };
   /** Subsidy offers/awards + dedicated RNG state (P9c); present only when enabled. */
   subsidies?: { subsidies: Subsidy[]; rngState: [number, number] } | undefined;
   /** Vanilla-towns manager state (T1); present only when the flag is on. */
@@ -316,7 +316,7 @@ export function saveGame(sim: Simulation): Uint8Array {
     trainMeta: s.trainManager.serializeState(),
     roadVehMeta: s.roadVehicles.serializeState(),
     waterAirMeta: s.waterAir.serializeState(),
-    ledger: { cur: s.ledger.cur, old: s.ledger.old, numValid: s.ledger.numValid },
+    ledger: { cur: s.ledger.cur, old: s.ledger.old, numValid: s.ledger.numValid, valueHistory: s.ledger.valueHistory, perfHistory: s.ledger.perfHistory },
     subsidies: s.subsidyManager ? s.subsidyManager.serialize() : undefined,
   };
 
@@ -605,6 +605,8 @@ export function loadGame(bytes: Uint8Array): Simulation {
     s.ledger.cur = data.ledger.cur;
     s.ledger.old = data.ledger.old;
     s.ledger.numValid = data.ledger.numValid;
+    s.ledger.valueHistory = data.ledger.valueHistory ?? [];
+    s.ledger.perfHistory = data.ledger.perfHistory ?? [];
   }
 
   // Subsidies (P9c) — recreate the manager (own RNG) then restore offers + state.

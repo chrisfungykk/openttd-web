@@ -130,6 +130,12 @@ async function main() {
   await sleep(500);
   send('Runtime.evaluate', { expression: `window.__openCargoGraph && window.__openCargoGraph()` });
   await sleep(500);
+  send('Runtime.evaluate', { expression: `window.__openIncomeGraph && window.__openIncomeGraph()` });
+  await sleep(300);
+  send('Runtime.evaluate', { expression: `window.__openValueGraph && window.__openValueGraph()` });
+  await sleep(300);
+  send('Runtime.evaluate', { expression: `window.__openPerformanceGraph && window.__openPerformanceGraph()` });
+  await sleep(500);
   send('Runtime.evaluate', { expression: `window.__openIndustryView && window.__openIndustryView()` });
   await sleep(800);
 

@@ -357,7 +357,10 @@ async function startGame(sim: Simulation, veil: HTMLElement): Promise<void> {
     openStations: () => gwin['__openStationView']!(),
     openIndustries: () => gwin['__openIndustryView']!(),
     openCompanyStats: () => gwin['__openCompanyStats']!(),
-    openEconomyGraphs: () => { gwin['__openProfitGraph']!(); gwin['__openCargoGraph']!(); },
+    openEconomyGraphs: () => {
+      gwin['__openProfitGraph']!(); gwin['__openIncomeGraph']!(); gwin['__openCargoGraph']!();
+      gwin['__openValueGraph']!(); gwin['__openPerformanceGraph']!();
+    },
   });
   // QA hook: open every Track-W window (smoke — must not throw).
   (window as unknown as Record<string, unknown>)['__openAllW'] = (): void => {
@@ -616,6 +619,44 @@ async function startGame(sim: Simulation, veil: HTMLElement): Promise<void> {
         return { series, ...(xLabels ? { xLabels } : {}) };
       };
       openOnce('cargograph', () => openGraph(pixMgr, 'Delivered Cargo Graph', provider));
+    },
+    // UI4: income / company-value / performance-history graph windows (the rest
+    // of the graph_gui.cpp menu) over the quarter history rings.
+    __openIncomeGraph: (): void => {
+      const provider = () => {
+        const s = sim.state;
+        const vals = s.ledger.old.map((e) => e.income).reverse();
+        const series = vals.length > 0 ? [{ values: vals, colour: '#6fb7ff', label: 'Income' }] : [];
+        const startMonths = s.economy.year * 12 + s.economy.month - vals.length * 3;
+        const startYear = Math.floor(startMonths / 12);
+        const xLabels = vals.length > 0 ? { month: startMonths - startYear * 12, year: startYear, increment: 3 } : undefined;
+        return { series, ...(xLabels ? { xLabels } : {}) };
+      };
+      openOnce('incomegraph', () => openGraph(pixMgr, 'Income Graph', provider));
+    },
+    __openValueGraph: (): void => {
+      const provider = () => {
+        const s = sim.state;
+        const vals = s.ledger.valueHistory.slice().reverse();
+        const series = vals.length > 0 ? [{ values: vals, colour: '#c98af0', label: 'Company value' }] : [];
+        const startMonths = s.economy.year * 12 + s.economy.month - vals.length * 3;
+        const startYear = Math.floor(startMonths / 12);
+        const xLabels = vals.length > 0 ? { month: startMonths - startYear * 12, year: startYear, increment: 3 } : undefined;
+        return { series, ...(xLabels ? { xLabels } : {}) };
+      };
+      openOnce('valuegraph', () => openGraph(pixMgr, 'Company Value Graph', provider));
+    },
+    __openPerformanceGraph: (): void => {
+      const provider = () => {
+        const s = sim.state;
+        const vals = s.ledger.perfHistory.slice().reverse();
+        const series = vals.length > 0 ? [{ values: vals, colour: '#e88a5f', label: 'Performance' }] : [];
+        const startMonths = s.economy.year * 12 + s.economy.month - vals.length * 3;
+        const startYear = Math.floor(startMonths / 12);
+        const xLabels = vals.length > 0 ? { month: startMonths - startYear * 12, year: startYear, increment: 3 } : undefined;
+        return { series, ...(xLabels ? { xLabels } : {}) };
+      };
+      openOnce('perfgraph', () => openGraph(pixMgr, 'Performance History Graph', provider));
     },
   });
 

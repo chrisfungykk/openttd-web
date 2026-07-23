@@ -149,7 +149,7 @@ export class Simulation {
       // Company economy ledger: rotate on the 1st of each quarter — months
       // 0/3/6/9 (P12c; CompaniesGenStatistics, economy.cpp:677). Year-end rolls
       // per-vehicle profit to profit_last_year (vehicle.cpp:3025).
-      if (s.economy.month % 3 === 0) s.ledger.newQuarter();
+      if (s.economy.month % 3 === 0) s.ledger.newQuarter(s.companyValue(), s.performanceRating().total);
       if (cal.newYear) s.trainManager.rollProfitYear();
       // Town authority counters (P10b) decay monthly.
       s.townManager.authorityMonthly();
