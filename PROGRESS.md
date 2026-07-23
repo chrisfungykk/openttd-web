@@ -55,6 +55,22 @@ The biggest playability item: OTTD's core loop is editing orders. Adds the order
 
 **Deferred (UI-I4 continuation)**: insert-stop via a viewport station pick (window offers select/delete/move/skip/flag; `order_insert` already carries a tile programmatically); conditional-order variable/comparator editing in-window; the same editor for road/ship/aircraft stop lists; timetable-edit pane.
 
+### UI-I5 — Vehicle actions + settings-as-commands (2026-07-23, tag v0.37.4-uii5) — **Track UI-I COMPLETE**
+
+Adds the vehicle-action commands and closes the settings-window desync-risk bypass (it mutated `GameState` directly, outside the command stream).
+
+- `src/sim/train.ts` — `TrainManager.startStop` (CmdStartStopVehicle: a moving train halts → `TrainState.Stopped`, skipped by the tick loop; a stopped train resumes; an in-depot train with orders is released via `exitDepot`), `sendToDepot` (CmdSendToDepot subset: inject a goto_depot order for the home depot as the current order, conditional-target fix-up via the shared `insertOrder`), `cloneTrain` (CmdCloneVehicle subset: rebuild the consist in the home depot — MultiHead pairs collapsed to one buy — + deep-copy the order list; returns the total cost).
+- `src/sim/commands/train.ts` — `vehicle_start_stop` / `vehicle_send_to_depot` / `vehicle_clone` command fronts (clone charges via `state.spend`).
+- `src/sim/commands/settings.ts` (new) — `set_setting {key,value}` toggles the opt-in flags (`breakdowns` / `airportFsm` / `townBuilds`, + the town 2×2 layout) through the command stream; `src/ui/pix/windows_w.ts` settings toggles now `submit('set_setting', …)` (reading the current flag to compute the toggle) instead of mutating `state` — fixing the windows_w.ts:89-101 bypass. Registered in `simulation.ts`.
+- `src/app/main.ts` — the vehicle-details window gains **Start/Stop · Depot · Clone** buttons (beside the Orders cross-nav), each enqueuing a command; the settings openers pass `submit: submitCmd`.
+- 5 oracles (`test/sim/vehicle_actions_v.test.ts`): start/stop halts (speed→0) + resumes; a stopped train isn't advanced by the tick loop; send-to-depot injects the goto_depot current order (original shifted); clone copies consist ids + orders (deep copy, cost > 0); `set_setting` toggles all three flags replay-deterministically.
+
+**Gate**: typecheck clean · lint clean · **647 tests** (+5) · determinism byte-identical (3/3; all new commands opt-in, corpus untouched) · build green.
+
+**Track UI-I COMPLETE** (I1 live windows · I2 reachability · I3 scroll/rows · I4 order editing · I5 vehicle actions + settings-as-commands). Windows are now alive, reachable, scrollable, and edit orders/vehicles through the command stream. Next track: **G6** (SOTA graphics).
+
+**Deferred (UI-I5 continuation)**: start/stop + depot + clone for road/ship/aircraft (train-only here); immediate re-path on send-to-depot (diverts at the next order-decision point now); clone-with-refit; the settings window reading back the live flag state as a checkbox (toggles fire-and-forget now).
+
 ## RUN: Full-Parity Mega-Run (active, started 2026-07-22)
 
 Plan `~/.claude/plans/most-of-the-functions-mossy-quokka.md`: Track E (Persistence/editor) → V (Vehicle-parity sim) → G (SOTA graphics) → UI (window parity). Non-stop within a track; git-tracked at each phase. Determinism byte-identical throughout (all new state opt-in/command-created/guarded-hash).

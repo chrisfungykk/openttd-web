@@ -23,4 +23,18 @@ export function registerTrainCommands(): void {
   registerCommand('start_train', (state, cmd) => {
     state.trainManager.startTrain(Number(cmd.payload['train']), Number(cmd.payload['dest']));
   });
+
+  // UI-I5 vehicle actions (vehicle_cmd.cpp). Command-created ⇒ opt-in by use.
+  registerCommand('vehicle_start_stop', (state, cmd) => {
+    state.trainManager.startStop(Number(cmd.payload['train']));
+  });
+
+  registerCommand('vehicle_send_to_depot', (state, cmd) => {
+    state.trainManager.sendToDepot(Number(cmd.payload['train']));
+  });
+
+  registerCommand('vehicle_clone', (state, cmd) => {
+    const res = state.trainManager.cloneTrain(Number(cmd.payload['train']));
+    if (res.ok) state.spend(res.cost);
+  });
 }

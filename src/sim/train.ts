@@ -41,6 +41,7 @@ import {
 import { EngineClass } from './data/rail_engines';
 import { Randomizer } from './random';
 import { DAY_TICKS } from './tick';
+import { insertOrder } from './orders_edit';
 import {
   checkVehicleBreakdown, engineReliability, handleBreakdown, newBreakdownState,
   serviceVehicle, startupEngineReliability, type EngineReliability, type VehicleBreakdown,
@@ -561,6 +562,75 @@ export class TrainManager {
     }
     this.trains.delete(trainId);
     return { ok: true, refund };
+  }
+
+  /**
+   * UI-I5 start/stop toggle (CmdStartStopVehicle, vehicle_cmd.cpp): a moving
+   * train halts (VS_STOPPED — the tick loop skips non-Moving trains); a stopped
+   * train resumes; an in-depot train with orders is released (exitDepot).
+   */
+  startStop(trainId: number): boolean {
+    const train = this.trains.get(trainId);
+    if (!train || train.parts.length === 0) return false;
+    if (train.state === TrainState.Moving) {
+      train.state = TrainState.Stopped;
+      train.speed.curSpeed = 0;
+      train.speed.subspeed = 0;
+      return true;
+    }
+    if (train.state === TrainState.Stopped) {
+      train.state = TrainState.Moving;
+      return true;
+    }
+    if (train.state === TrainState.InDepot && train.orders.length > 0) {
+      return this.exitDepot(train);
+    }
+    return false;
+  }
+
+  /**
+   * UI-I5 send-to-depot (CmdSendToDepot, vehicle_cmd.cpp — faithful subset): inject
+   * a goto_depot order for the train's home depot as the current order so it heads
+   * there. Conditional-target fix-up via the shared order editor.
+   */
+  sendToDepot(trainId: number): boolean {
+    const train = this.trains.get(trainId);
+    if (!train || train.parts.length === 0) return false;
+    const at = train.currentOrder;
+    insertOrder(train, at, { type: 'goto_depot', tile: train.depotTile });
+    train.currentOrder = at;
+    return true;
+  }
+
+  /**
+   * UI-I5 clone (CmdCloneVehicle, vehicle_cmd.cpp — faithful subset): build a new
+   * train in the source's home depot with the same consist (MultiHead pairs
+   * collapsed to one buy) and a copy of the order list. Returns the total cost.
+   */
+  cloneTrain(trainId: number): { ok: boolean; cost: number; trainId?: number } {
+    const src = this.trains.get(trainId);
+    if (!src || src.parts.length === 0) return { ok: false, cost: 0 };
+    const depot = src.depotTile;
+    if (getRailTileType(this.map, depot) !== RailTileType.Depot) return { ok: false, cost: 0 };
+    const buys: number[] = [];
+    for (let i = 0; i < src.parts.length; i++) {
+      const spec = src.parts[i]!.spec;
+      buys.push(spec.id);
+      if (spec.vehType === RailVehType.MultiHead) i++; // skip the auto-added rear unit
+    }
+    let cost = 0;
+    let newId: number | undefined;
+    for (const eng of buys) {
+      const res = this.buyVehicle(depot, eng, newId);
+      if (!res.ok) return { ok: false, cost };
+      cost += res.cost;
+      newId = res.trainId;
+    }
+    if (newId === undefined) return { ok: false, cost: 0 };
+    const nt = this.trains.get(newId)!;
+    nt.orders = src.orders.map((o) => ({ ...o }));
+    nt.currentOrder = 0;
+    return { ok: true, cost, trainId: newId };
   }
 
   /** Order train to a depot tile and start it. */

@@ -348,7 +348,7 @@ async function startGame(sim: Simulation, veil: HTMLElement): Promise<void> {
     openGraphs: () => openOnce('w-fin', () => openGraphs(pixMgr, sim)),
     openSubsidies: () => openOnce('w-sub', () => openSubsidies(pixMgr, sim)),
     openCompany: () => openOnce('w-co', () => openCompany(pixMgr, sim, { setTool })),
-    openSettings: () => openOnce('w-set', () => openSettings(pixMgr, sim, { onSave: () => void saveNow() })),
+    openSettings: () => openOnce('w-set', () => openSettings(pixMgr, sim, { onSave: () => void saveNow(), submit: submitCmd })),
     openHelp: () => openOnce('w-help', () => openHelp(pixMgr)),
     openFleet: () => gwin['__openFleet']!(),
     openTowns: () => gwin['__openTownView']!(),
@@ -363,7 +363,7 @@ async function startGame(sim: Simulation, veil: HTMLElement): Promise<void> {
     openGraphs(pixMgr, sim);
     openSubsidies(pixMgr, sim);
     openCompany(pixMgr, sim, { setTool });
-    openSettings(pixMgr, sim, { onSave: () => void saveNow() });
+    openSettings(pixMgr, sim, { onSave: () => void saveNow(), submit: submitCmd });
     openHelp(pixMgr);
   };
   Object.assign(window as unknown as Record<string, unknown>, {
@@ -505,9 +505,15 @@ async function startGame(sim: Simulation, veil: HTMLElement): Promise<void> {
           capacities: [...capMap.entries()].map(([cargo, amount]) => ({ cargo, amount })),
         });
       };
-      // UI-I2 cross-nav: jump to this train's orders window.
+      // UI-I2 cross-nav + UI-I5 vehicle actions (start/stop · depot · clone),
+      // each enqueuing a command for this train (command-stream → determinism-safe).
       const actions = t0
-        ? [{ text: 'Orders', onClick: (): void => gwin['__openOrders']!(t0.id) }]
+        ? [
+            { text: 'Orders', onClick: (): void => gwin['__openOrders']!(t0.id) },
+            { text: 'Start/Stop', onClick: (): void => submitCmd('vehicle_start_stop', { train: t0.id }) },
+            { text: 'Depot', onClick: (): void => submitCmd('vehicle_send_to_depot', { train: t0.id }) },
+            { text: 'Clone', onClick: (): void => submitCmd('vehicle_clone', { train: t0.id }) },
+          ]
         : [];
       openOnce(`vehdetails:${t0?.id ?? '-'}`, () => openVehicleDetails(pixMgr, title, provider, actions));
     },

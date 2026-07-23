@@ -16,6 +16,7 @@ import { registerTrainCommands } from './commands/train';
 import { registerSignalCommands } from './commands/signal';
 import { registerStationCommands } from './commands/station';
 import { registerOrderCommands } from './commands/orders';
+import { registerSettingsCommands } from './commands/settings';
 import { registerRoadCommands } from './commands/road';
 import { registerWaterAirCommands } from './commands/waterair';
 import { registerCheatCommands } from './commands/cheats';
@@ -59,6 +60,7 @@ export class Simulation {
       registerSignCommands();
       registerEditorCommands();
       registerOrderCommands();
+      registerSettingsCommands();
       commandsRegistered = true;
     }
     this.state = new GameState(seed, opts);
