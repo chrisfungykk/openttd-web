@@ -52,6 +52,9 @@ import { openStationView } from '../ui/pix/window_stationview';
 import { openFleetList } from '../ui/pix/window_fleetlist';
 import { openOrders } from '../ui/pix/window_orders';
 import { orderLines } from '../ui/order_format';
+import { openVehicleDetails } from '../ui/pix/window_vehicledetails';
+import { vehicleDetailLines } from '../ui/vehicle_details';
+import { engineRunningCost } from '../sim/data/rail_engines';
 import { openIndustryView } from '../ui/pix/window_industryview';
 import { openCompanyStats } from '../ui/pix/window_companystats';
 import { openWaterToolbar } from '../ui/pix/toolbar_water';
@@ -411,6 +414,37 @@ async function startGame(sim: Simulation, veil: HTMLElement): Promise<void> {
       const lines = t ? orderLines(t.orders) : [];
       openOnce('orders', () => openOrders(pixMgr, title, lines));
     },
+    // UI2: Vehicle details pane (age/cost/speed/reliability/capacity). First train.
+    __openVehicleDetails: (id?: number): void => {
+      const s = sim.state;
+      const t = typeof id === 'number'
+        ? s.trainManager.trains.get(id)
+        : [...s.trainManager.trains.values()][0];
+      if (!t) { openOnce('vehdetails', () => openVehicleDetails(pixMgr, 'Vehicle', [])); return; }
+      // Total capacity per cargo across the consist (train_gui.cpp:446-458).
+      const capMap = new Map<string, number>();
+      for (const p of t.parts) {
+        if (p.spec.cargo && p.spec.capacity > 0) {
+          capMap.set(p.spec.cargo, (capMap.get(p.spec.cargo) ?? 0) + p.spec.capacity);
+        }
+      }
+      const priceOf = (base: number): number => s.prices.computeBase(base);
+      const runningCost = t.parts.reduce((sum, p) => sum + engineRunningCost(p.spec, priceOf), 0);
+      const lines = vehicleDetailLines({
+        ageYears: Math.floor((s.tick - t.buildTick) / (DAY_TICKS * 365)),
+        maxAgeYears: t.parts[0]?.spec.baseLife ?? 0,
+        runningCost,
+        maxSpeed: t.cache.maxSpeed === 0xffff ? 0 : t.cache.maxSpeed,
+        weight: t.cache.weight,
+        power: t.cache.power,
+        profitThisYear: t.profitThisYear,
+        profitLastYear: t.profitLastYear,
+        reliability: t.breakdown ? Math.trunc((t.breakdown.reliability * 100) / 0xffff) : 100,
+        breakdownsSince: t.breakdown?.breakdownsSinceService ?? 0,
+        capacities: [...capMap.entries()].map(([cargo, amount]) => ({ cargo, amount })),
+      });
+      openOnce('vehdetails', () => openVehicleDetails(pixMgr, `Train #${t.id}`, lines));
+    },
     // UI3: Industry view (production + accepted cargo). Defaults to first industry.
     __openIndustryView: (id?: number): void => {
       const ind = typeof id === 'number'
@@ -438,8 +472,17 @@ async function startGame(sim: Simulation, veil: HTMLElement): Promise<void> {
       // UI4 chart: quarter-net (income+expenses) history, oldest→newest (old[0]
       // is the most recent quarter, so reverse for a left-to-right timeline).
       const net = s.ledger.old.map((e) => e.income + e.expenses).reverse();
-      const series = net.length > 0 ? [{ values: net, colour: '#5fd08a' }] : [];
-      openOnce('companystats', () => openCompanyStats(pixMgr, rows, series));
+      const series = net.length > 0
+        ? [{ values: net, colour: '#5fd08a', label: 'Company net' }]
+        : [];
+      // X-axis date ticks (UI4d): the leftmost column is `net.length` quarters
+      // before the current game month; each column steps forward one quarter.
+      const startMonths = s.economy.year * 12 + s.economy.month - net.length * 3;
+      const startYear = Math.floor(startMonths / 12);
+      const xLabels = net.length > 0
+        ? { month: startMonths - startYear * 12, year: startYear, increment: 3 }
+        : undefined;
+      openOnce('companystats', () => openCompanyStats(pixMgr, rows, series, xLabels));
     },
   });
 

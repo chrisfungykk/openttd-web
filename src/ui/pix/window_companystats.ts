@@ -12,12 +12,13 @@ import { drawChart, type ChartSeries, type ChartRect } from './chart';
 
 const CHART_ID = 900;
 const CHART_W = 260;
-const CHART_H = 96;
+const CHART_H = 120;
 
 export function openCompanyStats(
   mgr: PixWindowManager,
   rows: string[],
   series: ChartSeries[] = [],
+  xLabels?: { month: number; year: number; increment?: number },
 ): PixWindow {
   const body = rows.map((s) => label(s, { minWidth: CHART_W, minHeight: 14 }));
   const children = [label('Company League', { minWidth: CHART_W, minHeight: 16 })];
@@ -38,7 +39,11 @@ export function openCompanyStats(
         right: box.x + box.w - 3,
         bottom: box.y + box.h - 3,
       };
-      drawChart(ctx, r, series, { labels: true });
+      drawChart(ctx, r, series, {
+        labels: true,
+        ...(xLabels ? { xLabels } : {}),
+        legend: series.some((s) => !!s.label),
+      });
     };
   }
 

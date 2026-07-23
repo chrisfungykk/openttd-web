@@ -13,6 +13,8 @@ import {
   datasetPoints,
   yAxisLabels,
   formatChartValue,
+  xAxisLabels,
+  formatChartDate,
   type ChartRect,
 } from '../../src/ui/pix/chart';
 
@@ -105,5 +107,31 @@ describe('UI4 chart maths', () => {
     expect(formatChartValue(500)).toBe('500');
     expect(formatChartValue(12000)).toBe('12k');
     expect(formatChartValue(-2_000_000)).toBe('-2M');
+  });
+
+  it('formatChartDate: "Mon Year", month wraps modulo 12', () => {
+    expect(formatChartDate(0, 1950)).toBe('Jan 1950');
+    expect(formatChartDate(11, 1950)).toBe('Dec 1950');
+    expect(formatChartDate(12, 1950)).toBe('Jan 1950'); // wraps
+  });
+
+  it('xAxisLabels: n+1 ticks stepping one quarter, rolling the year over', () => {
+    const labs = xAxisLabels(8, 9, 1949, 3); // start Oct 1949, quarterly
+    expect(labs).toHaveLength(9); // numVertLines + 1
+    expect(labs[0]).toEqual({ col: 0, month: 9, year: 1949 }); // Oct 1949
+    expect(labs[1]).toEqual({ col: 1, month: 0, year: 1950 }); // +3 → Jan 1950
+    expect(labs[2]).toEqual({ col: 2, month: 3, year: 1950 }); // Apr 1950
+    // every step is exactly 3 months of calendar time.
+    for (let i = 1; i < labs.length; i++) {
+      const prev = labs[i - 1]!.year * 12 + labs[i - 1]!.month;
+      const cur = labs[i]!.year * 12 + labs[i]!.month;
+      expect(cur - prev).toBe(3);
+    }
+  });
+
+  it('xAxisLabels: default increment is quarterly (3 months)', () => {
+    const labs = xAxisLabels(4, 0, 2000);
+    expect(labs.map((l) => l.month)).toEqual([0, 3, 6, 9, 0]);
+    expect(labs[4]!.year).toBe(2001); // rolled over after Dec
   });
 });

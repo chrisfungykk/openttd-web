@@ -49,10 +49,12 @@ export interface ChartLayout {
   intervalSize: number;
 }
 
-/** A plotted series: aligned samples (null = gap) + a stroke colour. */
+/** A plotted series: aligned samples (null = gap) + a stroke colour + legend label. */
 export interface ChartSeries {
   values: (number | null)[];
   colour: string;
+  /** Legend/company name (graph_gui.cpp GraphLegendWindow name); optional. */
+  label?: string;
 }
 
 /** Integer ceil-division a/b for a ≥ 0, b > 0 (upstream `(a+b-1)/b`). */
@@ -199,6 +201,53 @@ export function yAxisLabels(
   return out;
 }
 
+/** A x-axis tick: the vertical-line column it sits under + its calendar date. */
+export interface ChartXLabel {
+  col: number;
+  month: number; // 0-11
+  year: number;
+}
+
+/** Short month names (STR_MONTH_ABBREV_JAN…, date_gui order). */
+export const MONTH_ABBR = [
+  'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
+  'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
+] as const;
+
+/** A compact "Mon Year" x-axis date label (e.g. {month:0,year:1950} → "Jan 1950"). */
+export function formatChartDate(month: number, year: number): string {
+  return `${MONTH_ABBR[((month % 12) + 12) % 12]} ${year}`;
+}
+
+/**
+ * The x-axis date ticks, left→right, one per vertical grid column, stepping the
+ * calendar forward by `increment` months (default 3 = one quarter) each column.
+ * graph_gui.cpp:498-521 (BaseGraphWindow::DrawGraph date loop): month/year start
+ * at the members computed in UpdateStatistics (:866-882), and after each column
+ * `month += month_increment; if (month >= 12) { month -= 12; year++; }`. The
+ * finance graphs use month_increment = 3 (:219). There are numVertLines + 1
+ * ticks (both ends inclusive), matching the horizontal grid columns.
+ */
+export function xAxisLabels(
+  numVertLines: number,
+  startMonth: number,
+  startYear: number,
+  increment = 3,
+): ChartXLabel[] {
+  let month = ((startMonth % 12) + 12) % 12;
+  let year = startYear;
+  const out: ChartXLabel[] = [];
+  for (let i = 0; i <= numVertLines; i++) {
+    out.push({ col: i, month, year });
+    month += increment;
+    while (month >= 12) {
+      month -= 12;
+      year++;
+    }
+  }
+  return out;
+}
+
 export interface ChartTheme {
   base: string; // graph background (GRAPH_BASE_COLOUR)
   grid: string; // grid lines (GRAPH_GRID_COLOUR)
@@ -223,6 +272,10 @@ export function formatChartValue(v: number): string {
 
 /** Left gutter reserved for y-axis labels when they are enabled. */
 const LABEL_GUTTER = 34;
+/** Bottom gutter reserved for the x-axis date labels when enabled. */
+const XLABEL_GUTTER = 12;
+/** Row height of a single legend entry (swatch + name). */
+const LEGEND_ROW_H = 12;
 
 /**
  * Draw the grid, zero line, y-axis labels (optional), and each series'
@@ -238,12 +291,24 @@ export function drawChart(
     theme?: Partial<ChartTheme>;
     labels?: boolean;
     format?: (v: number) => string;
+    /** X-axis date ticks: the leftmost column's date + months/column (default 3). */
+    xLabels?: { month: number; year: number; increment?: number };
+    /** Draw a colour-swatch + label legend row per named series below the graph. */
+    legend?: boolean;
   } = {},
 ): void {
   const theme = { ...DEFAULT_THEME, ...(opts.theme ?? {}) };
   // Reserve a left gutter for the y-axis labels when they are drawn.
   const gutter = opts.labels ? LABEL_GUTTER : 0;
-  const dr: ChartRect = { ...r, left: r.left + gutter };
+  // Reserve a bottom gutter for the x-axis date labels + the legend rows.
+  const legendRows = opts.legend ? series.filter((s) => s.label).length : 0;
+  const bottomGutter =
+    (opts.xLabels ? XLABEL_GUTTER : 0) + legendRows * LEGEND_ROW_H;
+  const dr: ChartRect = {
+    ...r,
+    left: r.left + gutter,
+    bottom: r.bottom - bottomGutter,
+  };
   const numVertLines = Math.max(
     1,
     opts.numVertLines ?? series.reduce((m, s) => Math.max(m, s.values.length), 1),
@@ -310,5 +375,46 @@ export function drawChart(
       }
       prev = p;
     }
+  }
+
+  // X-axis date labels under each vertical grid column (graph_gui.cpp:498-521).
+  if (opts.xLabels) {
+    ctx.save();
+    ctx.font = "8px 'IBM Plex Mono', ui-monospace, monospace";
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'top';
+    ctx.fillStyle = theme.zero;
+    const labs = xAxisLabels(
+      numVertLines,
+      opts.xLabels.month,
+      opts.xLabels.year,
+      opts.xLabels.increment ?? 3,
+    );
+    // Thin the labels so they don't collide: draw at most ~one per 48px.
+    const step = Math.max(1, Math.ceil((numVertLines * 48) / Math.max(1, layout.right - dr.left)));
+    for (const lab of labs) {
+      if (lab.col % step !== 0) continue;
+      const x = dr.left + lab.col * layout.xSep;
+      ctx.fillText(formatChartDate(lab.month, lab.year), x, layout.bottom + 2);
+    }
+    ctx.restore();
+  }
+
+  // Legend: a colour swatch + series name per named series (graph_gui.cpp:66-82).
+  if (opts.legend) {
+    ctx.save();
+    ctx.font = "9px 'IBM Plex Sans', ui-sans-serif, sans-serif";
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    let ly = layout.bottom + (opts.xLabels ? XLABEL_GUTTER : 0) + LEGEND_ROW_H / 2;
+    for (const s of series) {
+      if (!s.label) continue;
+      ctx.fillStyle = s.colour;
+      ctx.fillRect(dr.left, ly - 4, 8, 8);
+      ctx.fillStyle = '#c7d2de';
+      ctx.fillText(s.label, dr.left + 12, ly);
+      ly += LEGEND_ROW_H;
+    }
+    ctx.restore();
   }
 }

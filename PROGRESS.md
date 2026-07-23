@@ -6,6 +6,19 @@ Plan `~/.claude/plans/most-of-the-functions-mossy-quokka.md`: Track E (Persisten
 
 ## Track UI — Full window parity (started 2026-07-23)
 
+### UI4 (slice 4) — Chart x-axis date ticks + multi-series legend (2026-07-23, tag v0.36.11-ui4d)
+
+Finishes the UI4 graph-chrome deferrals: the company chart now carries a dated x-axis (quarter ticks) and a colour-swatch legend, so a multi-series overlay reads as named, dated curves — not an unlabelled shape.
+
+- `src/ui/pix/chart.ts` — new pure `xAxisLabels(numVertLines, startMonth, startYear, increment=3)` (graph_gui.cpp:498-521 BaseGraphWindow::DrawGraph date loop: month/year start at the members set in UpdateStatistics :866-882, then `month += month_increment; if (month >= 12) { month -= 12; year++; }`; finance graphs use increment 3 = one quarter, :219) + `formatChartDate`/`MONTH_ABBR` (compact "Mon Year"). `ChartSeries` gains an optional `label` (the GraphLegendWindow company name, :66-82). `drawChart` gains `xLabels` + `legend` opts: it reserves a bottom gutter (date row + one legend row per named series), draws the date ticks (thinned to ~1/48px so they never collide) under each grid column, and a swatch+name legend beneath.
+- `src/ui/pix/window_companystats.ts` — enables `xLabels` (when supplied) + `legend` (when any series is labelled); the chart panel grows 96→120px for the new gutters.
+- `src/app/main.ts` — `__openCompanyStats` labels the net series ("Company net") and derives the leftmost x-tick date from the current game month minus `net.length` quarters (`s.economy.year/.month`), stepping one quarter per column.
+- 4 oracles added (`test/ui/chart.test.ts`, 18 total): `formatChartDate` month-wrap; `xAxisLabels` n+1 quarterly ticks with year roll-over + exact 3-month spacing; default-increment quarterly sequence.
+
+**Gate**: typecheck clean · lint clean · **612 tests** (+3) · determinism byte-identical (3/3; UI-only, no `src/sim` touch) · build green.
+
+**Deferred (UI4 continuation)**: the operating-profit / delivered-cargo / performance-history graphs as their own windows (same widget, different series); dataset highlight/exclude toggles (the GraphLegendWindow click-to-exclude); the company-selection panel as an interactive window.
+
 ### UI4 (slice 3) — Chart y-axis value labels (2026-07-23, tag v0.36.10-ui4c)
 
 Adds the y-axis value scale to the UI4b line chart — the graph now reads quantitatively, not just as a shape.
