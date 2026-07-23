@@ -55,6 +55,7 @@ import { orderLines } from '../ui/order_format';
 import { openVehicleDetails } from '../ui/pix/window_vehicledetails';
 import { vehicleDetailLines, simpleVehicleDetailLines } from '../ui/vehicle_details';
 import { newsHistoryRows, newsItemText, type NewsHistoryItem } from '../ui/news_history';
+import { paymentRateSeries } from '../ui/payment_rates';
 import { engineRunningCost } from '../sim/data/rail_engines';
 import { openIndustryView } from '../ui/pix/window_industryview';
 import { openCompanyStats } from '../ui/pix/window_companystats';
@@ -488,6 +489,8 @@ async function startGame(sim: Simulation, veil: HTMLElement): Promise<void> {
     'win.graphs': () => {
       gwin['__openProfitGraph']!(); gwin['__openIncomeGraph']!(); gwin['__openCargoGraph']!();
       gwin['__openValueGraph']!(); gwin['__openPerformanceGraph']!();
+      // pD4: cargo payment-rates graph (legend click-to-exclude via pD1).
+      openOnce('paymentrates', () => openGraph(pixMgr, 'Cargo Payment Rates', () => ({ series: paymentRateSeries() })));
     },
     'win.subsidies': () => openOnce('w-sub', () => openSubsidies(pixMgr, sim)),
     'win.company': () => openOnce('w-co', () => openCompany(pixMgr, sim, { setTool })),
