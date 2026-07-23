@@ -22,7 +22,7 @@ import { RailType, getRailTileType, RailTileType, getDepotDirection, getTrackBit
 import { RailPathfinder } from './pathfind';
 import {
   hasSignalOnTrackdir, getSignalStateByTrackdir, getSignalType, isPbsSignal,
-  reservePath, unreservePath, BlockSignalUpdater, hasSignals,
+  reservePath, unreservePath, BlockSignalUpdater, hasSignals, presignalPathPenalty,
 } from './signals';
 import { trackdirToTrack as tdToTrack } from './trackdir';
 import {
@@ -455,7 +455,10 @@ export class TrainManager {
     private prices: Prices,
     private accelModel: AccelModel = AccelModel.Realistic,
   ) {
-    this.pf = new RailPathfinder(map);
+    // Pre-signal path penalty (V4 follow-on): a red entry/combo signal costs
+    // extra so the pathfinder routes around it. Returns 0 without pre-signals →
+    // maps that use none (incl. the whole determinism corpus) are byte-identical.
+    this.pf = new RailPathfinder(map, false, (tile, td) => presignalPathPenalty(map, tile, td));
     this.blockUpdater = new BlockSignalUpdater(map, (tile, track) => this.isOccupied(tile, track));
   }
 

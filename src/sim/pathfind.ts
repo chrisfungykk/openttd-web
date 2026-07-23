@@ -54,6 +54,12 @@ export class RailPathfinder {
   constructor(
     private map: GameMap,
     private forbid90Deg = false,
+    /**
+     * Optional per-node path penalty (e.g. a red pre-signal cost). Added to `g`;
+     * absent ⇒ the cost model is unchanged, so a map with no pre-signals is
+     * byte-identical.
+     */
+    private signalCost?: (tile: number, td: Trackdir) => number,
   ) {}
 
   /** Trackdirs followable on `tile` when entering via `enterDir`, on compatible rail. */
@@ -186,7 +192,7 @@ export class RailPathfinder {
 
       for (const ntd of this.followableTrackdirs(nextTile, exitDir, rt)) {
         if (this.forbid90Deg && is90DegTurn(cur.td, ntd)) continue;
-        const g = cur.g + pieceYapfCost(ntd);
+        const g = cur.g + pieceYapfCost(ntd) + (this.signalCost ? this.signalCost(nextTile, ntd) : 0);
         const nkey = (nextTile << 4) | ntd;
         const prevG = seen.get(nkey);
         if (prevG !== undefined && prevG <= g) continue;
