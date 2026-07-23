@@ -6,6 +6,18 @@ Plan `~/.claude/plans/most-of-the-functions-mossy-quokka.md`: Track E (Persisten
 
 ## Track UI — Full window parity (started 2026-07-23)
 
+### UI4 (slice 5) — Standalone economy graph windows (2026-07-23, tag v0.36.13-ui4e)
+
+Adds the standalone graph windows OTTD's "Graphs" menu opens (graph_gui.cpp) — Operating Profit + Delivered Cargo — as their own dated, legended charts, so the UI4 widget now serves multiple economy series, not just the company panel.
+
+- `src/ui/pix/window_graph.ts` (new) — a generic `openGraph(title, series, xLabels?, format?)` window over the shared `drawChart` widget (labels + x-axis date ticks + legend enabled), so every menu graph is the same widget with a different ledger series. Empty series → a "(no data yet)" placeholder (no panel).
+- `src/app/main.ts` — `__openProfitGraph` (quarter net = income + expenses, reversed to a left→right timeline) + `__openCargoGraph` (total delivered units per quarter), each with the same current-month − N-quarters x-axis start as the company chart. `tools/smoke.mjs` opens both in the smoke pass.
+- No new pure logic (reuses the vitest-covered `chart.ts` coord/date model) → gate = typecheck/lint/build + determinism, matching the sibling sim-free window slices.
+
+**Gate**: typecheck clean · lint clean · **616 tests** (unchanged; presentation-only) · determinism byte-identical (3/3; UI-only, no `src/sim` touch) · build green.
+
+**Deferred (UI4 continuation)**: the Income / Company-Value / Performance-History graphs (same widget, ledger series already available); dataset highlight/exclude toggles + the interactive company-selection legend panel.
+
 ### UI2 (slice 3) — Vehicle details pane (2026-07-23, tag v0.36.12-ui2c)
 
 Closes the documented UI2 "details pane" deferral: a window showing a train's age / running cost / weight-power-speed / profit / reliability / per-cargo capacity — the "details" tab of OTTD's vehicle window.

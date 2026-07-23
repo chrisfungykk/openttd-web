@@ -57,6 +57,7 @@ import { vehicleDetailLines } from '../ui/vehicle_details';
 import { engineRunningCost } from '../sim/data/rail_engines';
 import { openIndustryView } from '../ui/pix/window_industryview';
 import { openCompanyStats } from '../ui/pix/window_companystats';
+import { openGraph } from '../ui/pix/window_graph';
 import { openWaterToolbar } from '../ui/pix/toolbar_water';
 import { openAirToolbar } from '../ui/pix/toolbar_air';
 import { openSignList } from '../ui/pix/window_signs';
@@ -483,6 +484,36 @@ async function startGame(sim: Simulation, veil: HTMLElement): Promise<void> {
         ? { month: startMonths - startYear * 12, year: startYear, increment: 3 }
         : undefined;
       openOnce('companystats', () => openCompanyStats(pixMgr, rows, series, xLabels));
+    },
+    // UI4: standalone economy graph windows (Operating Profit / Delivered Cargo)
+    // — the same chart widget over different ledger series (graph_gui.cpp menu).
+    __openProfitGraph: (): void => {
+      const s = sim.state;
+      const net = s.ledger.old.map((e) => e.income + e.expenses).reverse();
+      const series = net.length > 0
+        ? [{ values: net, colour: '#5fd08a', label: 'Operating profit' }]
+        : [];
+      const startMonths = s.economy.year * 12 + s.economy.month - net.length * 3;
+      const startYear = Math.floor(startMonths / 12);
+      const xLabels = net.length > 0
+        ? { month: startMonths - startYear * 12, year: startYear, increment: 3 }
+        : undefined;
+      openOnce('profitgraph', () => openGraph(pixMgr, 'Operating Profit Graph', series, xLabels));
+    },
+    __openCargoGraph: (): void => {
+      const s = sim.state;
+      const cargo = s.ledger.old
+        .map((e) => Object.values(e.delivered).reduce((a, b) => a + b, 0))
+        .reverse();
+      const series = cargo.length > 0
+        ? [{ values: cargo, colour: '#e0b64a', label: 'Delivered cargo' }]
+        : [];
+      const startMonths = s.economy.year * 12 + s.economy.month - cargo.length * 3;
+      const startYear = Math.floor(startMonths / 12);
+      const xLabels = cargo.length > 0
+        ? { month: startMonths - startYear * 12, year: startYear, increment: 3 }
+        : undefined;
+      openOnce('cargograph', () => openGraph(pixMgr, 'Delivered Cargo Graph', series, xLabels));
     },
   });
 
