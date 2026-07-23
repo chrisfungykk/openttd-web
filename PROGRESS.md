@@ -28,6 +28,20 @@ Every pix window used to snapshot sim state at construction and repaint stale le
 
 **Deferred (UI-I2 continuation)**: fleet-row click → details (needs UI-I3 per-row hit-testing, next phase); directory-row click → per-object view + camera centre (same); a proper per-town view window (click-through opens the directory for now).
 
+### UI-I3 — Scroll + list rows (2026-07-23, tag v0.37.2-uii3)
+
+The `scrollbar` widget was decorative — long lists grew the window unbounded, no scroll, no row interaction. Now there's a functional scrollbar (wheel + thumb drag) and per-row hit-testing, closing the UI-I2 fleet-row deferral.
+
+- `src/ui/pix/scroll.ts` (new, pure) — the OTTD Scrollbar model (widget.cpp): `maxScroll`/`clampScroll`/`scrollByRows`, `wheelDeltaToRows`, `visibleRange`, `rowFromY` (GetScrolledRowFromWidget — row = click/rowH + pos, null past count), `thumbMetrics` (slider size ∝ cap/count, position ∝ pos/max, `MIN_THUMB` grip) and `posFromThumbY` (drag inverse).
+- Engine: `PixCanvas` forwards `wheel` over claimed regions (`onWheel`); `PixWindow` gains `onWheel`, `onClickAt(id, localX, localY)` (row hit-test) and `onDrag(id, localY)` (thumb); `PixWindowManager` routes wheel to the hovered window, starts a widget-drag on press over a drag widget, and passes widget-local coords to click handlers.
+- `src/ui/pix/window_list.ts` (new) — generic `openListWindow(provider, {title,rowH,visibleRows,onRowClick})`: a fixed-height matrix panel + scrollbar, `postDraw` clips + draws the visible page and the thumb; wheel/drag move `pos`, a panel click resolves the item via `rowFromY`. Live-refreshed (UI-I1): re-reads rows + re-clamps `pos`, no relayout.
+- `src/app/main.ts` — the Fleet window switches to `openListWindow` (12 visible rows, scrollable); a **row click opens that train's details pane** (the UI-I2 deferral), dispatched via a parallel `{kind,id}` entry list.
+- 9 oracles: `test/ui/scroll.test.ts` (7 — clamp/wheel/visible-range/row-from-click/thumb-geometry/drag-inverse) + `test/ui/window_list.test.ts` (2 — wheel-then-click reports the offset item; a click past the last item is ignored).
+
+**Gate**: typecheck clean · lint clean · **634 tests** (+9) · determinism byte-identical (3/3; UI-only, no `src/sim` touch) · build green.
+
+**Deferred (UI-I3 continuation)**: converting the town / station / industry list windows to `openListWindow` (fleet is the exemplar); directory-row → camera-centre; keyboard paging (Home/End/PgUp/PgDn); horizontal scroll. `window_fleetlist.ts` is now superseded by `window_list.ts` (kept, unreferenced).
+
 ## RUN: Full-Parity Mega-Run (active, started 2026-07-22)
 
 Plan `~/.claude/plans/most-of-the-functions-mossy-quokka.md`: Track E (Persistence/editor) → V (Vehicle-parity sim) → G (SOTA graphics) → UI (window parity). Non-stop within a track; git-tracked at each phase. Determinism byte-identical throughout (all new state opt-in/command-created/guarded-hash).

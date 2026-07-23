@@ -13,10 +13,13 @@ export interface PixPointer {
   button: number;
 }
 
+export type PixWheel = (x: number, y: number, deltaY: number) => void;
+
 export class PixCanvas {
   readonly canvas: HTMLCanvasElement;
   readonly ctx: CanvasRenderingContext2D;
   private handlers: Array<(e: PixPointer) => void> = [];
+  private wheelHandlers: PixWheel[] = [];
   private hitTest: (x: number, y: number) => boolean = () => false;
 
   constructor(parent: HTMLElement) {
@@ -58,6 +61,18 @@ export class PixCanvas {
     this.canvas.addEventListener('mouseup', forward('up'));
     this.canvas.addEventListener('mousemove', forward('move'));
     this.canvas.addEventListener('contextmenu', (e) => e.preventDefault());
+
+    // UI-I3: wheel over a claimed (window) region scrolls that window's list.
+    this.canvas.addEventListener(
+      'wheel',
+      (e) => {
+        if (!this.hitTest(e.clientX, e.clientY)) return;
+        e.preventDefault();
+        e.stopPropagation();
+        for (const h of this.wheelHandlers) h(e.clientX, e.clientY, e.deltaY);
+      },
+      { passive: false },
+    );
   }
 
   /** Predicate deciding whether a screen point belongs to the pixel UI. */
@@ -67,6 +82,10 @@ export class PixCanvas {
 
   onPointer(cb: (e: PixPointer) => void): void {
     this.handlers.push(cb);
+  }
+
+  onWheel(cb: PixWheel): void {
+    this.wheelHandlers.push(cb);
   }
 
   clear(): void {

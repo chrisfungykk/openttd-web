@@ -49,7 +49,7 @@ import { openEditorToolbar } from '../ui/pix/toolbar_editor';
 import { openLandInfo } from '../ui/pix/window_landinfo';
 import { openTownView } from '../ui/pix/window_townview';
 import { openStationView } from '../ui/pix/window_stationview';
-import { openFleetList } from '../ui/pix/window_fleetlist';
+import { openListWindow } from '../ui/pix/window_list';
 import { openOrders } from '../ui/pix/window_orders';
 import { orderLines } from '../ui/order_format';
 import { openVehicleDetails } from '../ui/pix/window_vehicledetails';
@@ -414,17 +414,27 @@ async function startGame(sim: Simulation, veil: HTMLElement): Promise<void> {
     },
     // UI2: Fleet / vehicle list across all vehicle types.
     // UI-I1: provider re-walks every manager (profits/states tick live).
+    // UI-I3: scrollable list; a row click opens that train's details pane.
     __openFleet: (): void => {
+      let entries: { text: string; kind: string; id: number }[] = [];
       const provider = (): string[] => {
         const s = sim.state;
-        const rows: string[] = [];
-        for (const t of s.trainManager.trains.values()) rows.push(`Train #${t.id}: ${t.parts.length} cars · state ${t.state} · £${t.profitThisYear}`);
-        for (const rv of s.roadVehicles.vehicles.values()) rows.push(`Road #${rv.id}: ${rv.spec.name ?? rv.spec.id} · state ${rv.state}${rv.crashed ? ' · CRASHED' : ''}`);
-        for (const sh of s.waterAir.ships.values()) rows.push(`Ship #${sh.id}: ${sh.spec.name ?? sh.spec.id} · state ${sh.state}`);
-        for (const ac of s.waterAir.aircraft.values()) rows.push(`Aircraft #${ac.id}: ${ac.spec.name ?? ac.spec.id} · state ${ac.state}${ac.crashed ? ' · CRASHED' : ''}`);
-        return rows;
+        entries = [];
+        for (const t of s.trainManager.trains.values()) entries.push({ text: `Train #${t.id}: ${t.parts.length} cars · state ${t.state} · £${t.profitThisYear}`, kind: 'train', id: t.id });
+        for (const rv of s.roadVehicles.vehicles.values()) entries.push({ text: `Road #${rv.id}: ${rv.spec.name ?? rv.spec.id} · state ${rv.state}${rv.crashed ? ' · CRASHED' : ''}`, kind: 'road', id: rv.id });
+        for (const sh of s.waterAir.ships.values()) entries.push({ text: `Ship #${sh.id}: ${sh.spec.name ?? sh.spec.id} · state ${sh.state}`, kind: 'ship', id: sh.id });
+        for (const ac of s.waterAir.aircraft.values()) entries.push({ text: `Aircraft #${ac.id}: ${ac.spec.name ?? ac.spec.id} · state ${ac.state}${ac.crashed ? ' · CRASHED' : ''}`, kind: 'aircraft', id: ac.id });
+        return entries.map((e) => e.text);
       };
-      openOnce('fleet', () => openFleetList(pixMgr, provider));
+      openOnce('fleet', () => openListWindow(pixMgr, provider, {
+        title: 'Vehicle List',
+        width: 320,
+        visibleRows: 12,
+        onRowClick: (i): void => {
+          const e = entries[i];
+          if (e?.kind === 'train') gwin['__openVehicleDetails']!(e.id);
+        },
+      }));
     },
     // UI2: Vehicle orders window. Defaults to the first train.
     __openOrders: (id?: number): void => {

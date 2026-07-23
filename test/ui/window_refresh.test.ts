@@ -62,6 +62,7 @@ describe('UI-I1 live windows', () => {
     const mgr = new PixWindowManager({
       setHitTest: () => {},
       onPointer: () => {},
+      onWheel: () => {},
     } as unknown as ConstructorParameters<typeof PixWindowManager>[0]);
     let a = 0;
     let b = 0;
