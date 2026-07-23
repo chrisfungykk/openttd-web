@@ -50,6 +50,9 @@ export function landBand(minH: number, cfg: ClimateBands): RGB {
     base = minH < 4 ? [0.78, 0.68, 0.42] : minH < 9 ? [0.62, 0.58, 0.34] : [0.46, 0.42, 0.34];
   } else if (minH === 0) {
     base = [0.76, 0.7, 0.5]; // beach sand
+  } else if (minH === 1) {
+    // G6c cont: soften the hard beach→grass edge with a sandy-grass band.
+    base = lerpRGB([0.76, 0.7, 0.5], [0.24, 0.42, 0.2], 0.5);
   } else if (minH < 4) {
     base = [0.24, 0.42, 0.2]; // lowland grass
   } else if (minH < 8) {

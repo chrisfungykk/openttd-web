@@ -9,6 +9,7 @@ import * as THREE from 'three/webgpu';
 import { Simulation, DAY_TICKS, MILLISECONDS_PER_TICK } from '../sim';
 import { TileType } from '../sim/map';
 import { TerrainRenderer } from '../render/terrain';
+import { TerrainDetailRenderer } from '../render/terrain_detail';
 import { TreeRenderer } from '../render/trees';
 import { RailRenderer } from '../render/rail';
 import { TrainRenderer } from '../render/trains';
@@ -144,6 +145,8 @@ async function startGame(sim: Simulation, veil: HTMLElement): Promise<void> {
 
   const terrain = new TerrainRenderer(map, sim.state.landscape);
   scene.add(terrain.group);
+  const terrainDetail = new TerrainDetailRenderer(map); // G6c rock/field/river detail
+  scene.add(terrainDetail.group);
   const waterRenderer = new WaterRenderer(map); // G-P5 animated water (TSL)
   scene.add(waterRenderer.group);
   const treeRenderer = new TreeRenderer(map);
@@ -1038,6 +1041,7 @@ async function startGame(sim: Simulation, veil: HTMLElement): Promise<void> {
       seenBuildVersion = buildVersion;
       houseRenderer.rebuild();
       roadRenderer.rebuild();
+      terrainDetail.rebuild(); // G6c rock/field/river detail follows town/terrain edits
     }
     if (!toolbar.controls.paused && now - lastTreeRebuild >= 1000) {
       lastTreeRebuild = now;

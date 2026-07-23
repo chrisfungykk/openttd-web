@@ -40,6 +40,18 @@ describe('G6c snow blend', () => {
     const trop = climateBands('tropic');
     expect(landBand(20, trop)).not.toEqual(SNOW);
   });
+
+  it('softens the beach→grass edge with a sandy-grass band at h1', () => {
+    const temp = climateBands('temperate');
+    const beach = landBand(0, temp);
+    const band = landBand(1, temp);
+    const grass = landBand(2, temp);
+    // the h1 band sits strictly between beach and grass on the red channel
+    expect(band[0]).toBeLessThan(beach[0]);
+    expect(band[0]).toBeGreaterThan(grass[0]);
+    expect(band).not.toEqual(beach);
+    expect(band).not.toEqual(grass);
+  });
 });
 
 describe('G6c distinct water + ground colours', () => {
