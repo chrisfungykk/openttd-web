@@ -12,8 +12,8 @@
 
 import * as THREE from 'three/webgpu';
 import { GameMap, TileType } from '../sim/map';
-import { isHouseTile } from '../sim/town';
-import { getTreeCount } from '../sim/trees';
+import { isHouseTile, getHouseType } from '../sim/town';
+import { getTreeCount, getTreeType } from '../sim/trees';
 import { HEIGHT_STEP } from './terrain';
 import { spriteTexture } from './sprite_billboard';
 import type { GrfAssets } from './grf_assets';
@@ -83,9 +83,14 @@ export class RetroRenderer {
       if (type === TileType.Trees) {
         if (getTreeCount(map, t) === 0) continue;
         if (treeSeen++ % treeStride !== 0) continue;
-        if (this.addSprite(TREE_SPRITES[t % TREE_SPRITES.length]!, x, h, z)) count++;
+        // G5: sprite keyed to the tile's actual tree species (not tile position),
+        // so a given species always renders its own sprite.
+        const spr = TREE_SPRITES[getTreeType(map, t) % TREE_SPRITES.length]!;
+        if (this.addSprite(spr, x, h, z)) count++;
       } else if (isHouseTile(map, t)) {
-        if (this.addSprite(HOUSE_SPRITES[t % HOUSE_SPRITES.length]!, x, h, z)) count++;
+        // G5: sprite keyed to the house spec id.
+        const spr = HOUSE_SPRITES[getHouseType(map, t) % HOUSE_SPRITES.length]!;
+        if (this.addSprite(spr, x, h, z)) count++;
       }
     }
   }

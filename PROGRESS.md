@@ -74,6 +74,19 @@ Opens Track UI with the Land Area Information window (misc_gui.cpp `ShowLandInfo
 
 ## Track G — SOTA graphics (started 2026-07-23)
 
+### G1 (slice 1) — Enable 512² maps (2026-07-23, tag v0.35.4-g1)
+
+Flips `DISABLED_SIZES` to enable **512² maps** — unblocked by the R1 perf pass (per-day full-map scans → buildVersion-gated rebuilds, 0.017 ms/tick sim soak) + a real GPU now being available. `src/ui/landing.ts`: `DISABLED_SIZES` emptied, 512² selectable. Config-only: 585 tests + determinism unchanged, build green. **4096² + CSM cascades stay owner-GPU-gated** (a later G1 budget pass; SwiftShader can't measure fps).
+
+### G5 (slice 1) — Retro per-spec sprite mapping (2026-07-23, tag v0.35.5-g5)
+
+Retro mode now keys each billboard to the tile's **actual spec** — the tree sprite follows the tree species, the house sprite follows the house-spec id — instead of the tile position modulo. A given species always renders its own OpenGFX sprite. Presentation-only.
+
+- `src/render/retro.ts` — `TREE_SPRITES[getTreeType(t) % …]` / `HOUSE_SPRITES[getHouseType(t) % …]` using the G-P4-identified sprite-id tables; no new assets.
+- Gate: typecheck clean · lint clean · **585 tests** (render-only) · determinism byte-identical (no `src/sim` touch) · build green. Visual verified via the retro toggle (`R`) on-device (owner — SwiftShader smoke unreliable).
+
+**Deferred (G5 continuation)**: per-industry sprite ids + vehicle sprite billboards (need the OpenGFX contact-sheet identification run, `tools/contact.ts`); seasonal/climate sprite sets (arctic/tropic/toyland GRFs fetched but their sprite ids not yet mapped); instanced sprite-atlas (per-tile `THREE.Sprite` cap).
+
 ### G4 (slice 1) — GTAO ambient occlusion (2026-07-23, tag v0.35.3-g4)
 
 Adds the GTAO ambient-occlusion node to the post-fx chain — crevices/contacts darken — the AO item deferred from G-P5. Presentation-only.
