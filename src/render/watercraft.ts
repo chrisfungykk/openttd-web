@@ -10,7 +10,7 @@ import * as THREE from 'three/webgpu';
 import { GameMap } from '../sim/map';
 import { WaterAirManager, VState } from '../sim/watervehicles';
 import { InstancePool } from './instances';
-import { box, cyl, merge } from './models';
+import { shipHull } from './vehicle_models';
 
 /** Ships advance PROGRESS toward TILE_COST between path tiles (watervehicles.ts). */
 const TILE_COST = 192 * 16;
@@ -26,14 +26,9 @@ export class ShipRenderer {
     private map: GameMap,
     private wa: WaterAirManager,
   ) {
-    // Hull + white superstructure + funnel — merged, vertex-coloured (G-P3).
-    const hullGeo = merge([
-      box(0.62, 0.12, 0.24, 0x8a3428, 0, 0.02, 0),
-      box(0.24, 0.13, 0.2, 0xe8e8ea, 0.08, 0.14, 0), // bridge
-      cyl(0.045, 0.05, 0.12, 0xc03028, 0.02, 0.27, 0, 6), // funnel
-    ]);
+    // G6d silhouette: hull + tapered bow + bridge + funnel + mast.
     this.hulls = new InstancePool(
-      hullGeo,
+      shipHull(),
       new THREE.MeshStandardNodeMaterial({ vertexColors: true, roughness: 0.55, metalness: 0.2, flatShading: true }),
       this.group,
       64,

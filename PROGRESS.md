@@ -107,6 +107,20 @@ The terrain palette gains a soft snow-line transition (replacing G3b's hard band
 
 **Deferred (G6c continuation)**: distinct river/rock/field *geometry* (colour-only now — river z-flow displacement, raised rock facets, furrowed field rows); sand→snow transition on beaches; desert heat-haze.
 
+### G6d — Vehicle silhouettes (2026-07-23, tag v0.37.8-g6d) — **Track G6 COMPLETE**
+
+Per-type procedural hulls refined over the G-P3 boxes into recognisable shapes. Presentation-only.
+
+- `src/render/vehicle_models.ts` (new) — shared, testable builders: **ship** (hull + tapered bow + bridge + funnel + mast), **plane** (fuselage + nose + swept wings + tailplane + fin + two engines), **bus/truck/tram** (body/cab + detail + wheels). Each exposes its `*Parts()` primitive list (part count testable) and a merged single-draw-call geometry.
+- `src/render/watercraft.ts` / `aircraft.ts` / `road.ts` now build their instanced bodies from the shared builders (dropping the inline box lists).
+- 3 oracles (`test/render/vehicle_models.test.ts`): expected part counts per type; every silhouette is multi-part (not a plain box); the merged geometry preserves the summed part vertex count (one draw call).
+
+**Gate**: typecheck clean · lint clean · **662 tests** (+3) · determinism byte-identical (3/3; render-only) · build green. Visual owner-GPU-verified.
+
+**Track G6 COMPLETE** (G6a water v2 · G6b streetlights/window-bands · G6c landscape richness · G6d vehicle silhouettes). Next track: **V6** (sim depth).
+
+**Deferred (G6d continuation)**: per-engine-spec livery/size (one silhouette per class now); train-car silhouettes (trains still use their P3 model); prop/rotor spin + wake foam.
+
 ## RUN: Full-Parity Mega-Run (active, started 2026-07-22)
 
 Plan `~/.claude/plans/most-of-the-functions-mossy-quokka.md`: Track E (Persistence/editor) → V (Vehicle-parity sim) → G (SOTA graphics) → UI (window parity). Non-stop within a track; git-tracked at each phase. Determinism byte-identical throughout (all new state opt-in/command-created/guarded-hash).

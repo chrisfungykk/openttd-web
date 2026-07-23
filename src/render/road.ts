@@ -11,7 +11,7 @@ import {
 } from '../sim/road';
 import { HEIGHT_STEP } from './terrain';
 import { InstancePool } from './instances';
-import { box, merge } from './models';
+import { busBody, truckBody, tramBody } from './vehicle_models';
 
 /**
  * G6b lamp-post placement (pure): a Normal road tile on the *edge* of the road
@@ -90,25 +90,11 @@ export class RoadRenderer {
     private map: GameMap,
     private rvs: RoadVehicleManager,
   ) {
-    // Bus: long body + window band + roof. Truck: cab + freight box. Tram:
-    // long body + roof + a pantograph stub. Each a merged, vertex-coloured model.
-    const busGeo = merge([
-      box(0.4, 0.15, 0.2, 0xcf3b2f, 0, 0.02, 0),
-      box(0.42, 0.06, 0.22, 0x2a3038, 0, 0.11, 0), // window band
-      box(0.4, 0.05, 0.2, 0xe0c040, 0, 0.17, 0), // roof
-    ]);
-    const truckGeo = merge([
-      box(0.16, 0.14, 0.2, 0x2f6bcf, -0.13, 0.02, 0), // cab
-      box(0.26, 0.18, 0.22, 0xb0b6be, 0.08, 0.02, 0), // freight box
-    ]);
-    const tramGeo = merge([
-      box(0.44, 0.16, 0.18, 0x2f9c4a, 0, 0.02, 0),
-      box(0.44, 0.05, 0.2, 0x1f6c34, 0, 0.18, 0),
-      box(0.03, 0.1, 0.03, 0x303030, 0, 0.23, 0), // pantograph stub
-    ]);
-    this.busPool = new InstancePool(busGeo, this.rvMat, this.group, 128);
-    this.truckPool = new InstancePool(truckGeo, this.rvMat, this.group, 128);
-    this.tramPool = new InstancePool(tramGeo, this.rvMat, this.group, 64);
+    // G6d silhouettes: bus (body+windows+roof+wheels), truck (cab+box+wheels),
+    // tram (body+roof+pantograph+wheels) — shared, testable builders.
+    this.busPool = new InstancePool(busBody(), this.rvMat, this.group, 128);
+    this.truckPool = new InstancePool(truckBody(), this.rvMat, this.group, 128);
+    this.tramPool = new InstancePool(tramBody(), this.rvMat, this.group, 64);
     this.rebuild();
   }
 
