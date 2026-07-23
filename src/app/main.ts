@@ -49,6 +49,7 @@ import { openEditorToolbar } from '../ui/pix/toolbar_editor';
 import { openLandInfo } from '../ui/pix/window_landinfo';
 import { openTownView } from '../ui/pix/window_townview';
 import { openStationView } from '../ui/pix/window_stationview';
+import { openFleetList } from '../ui/pix/window_fleetlist';
 import { openWaterToolbar } from '../ui/pix/toolbar_water';
 import { openAirToolbar } from '../ui/pix/toolbar_air';
 import { openSignList } from '../ui/pix/window_signs';
@@ -383,6 +384,16 @@ async function startGame(sim: Simulation, veil: HTMLElement): Promise<void> {
         .filter(([, g]) => g.waiting > 0 || g.hasRating)
         .map(([cargo, g]) => `${cargo}: ${g.waiting} waiting · rating ${Math.round((g.rating / 255) * 100)}%`);
       openOnce('stationview', () => openStationView(pixMgr, `Station #${st.id}`, rows));
+    },
+    // UI2: Fleet / vehicle list across all vehicle types.
+    __openFleet: (): void => {
+      const s = sim.state;
+      const rows: string[] = [];
+      for (const t of s.trainManager.trains.values()) rows.push(`Train #${t.id}: ${t.parts.length} cars · state ${t.state} · £${t.profitThisYear}`);
+      for (const rv of s.roadVehicles.vehicles.values()) rows.push(`Road #${rv.id}: ${rv.spec.name ?? rv.spec.id} · state ${rv.state}${rv.crashed ? ' · CRASHED' : ''}`);
+      for (const sh of s.waterAir.ships.values()) rows.push(`Ship #${sh.id}: ${sh.spec.name ?? sh.spec.id} · state ${sh.state}`);
+      for (const ac of s.waterAir.aircraft.values()) rows.push(`Aircraft #${ac.id}: ${ac.spec.name ?? ac.spec.id} · state ${ac.state}${ac.crashed ? ' · CRASHED' : ''}`);
+      openOnce('fleet', () => openFleetList(pixMgr, rows));
     },
   });
 

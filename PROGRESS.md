@@ -6,6 +6,18 @@ Plan `~/.claude/plans/most-of-the-functions-mossy-quokka.md`: Track E (Persisten
 
 ## Track UI — Full window parity (started 2026-07-23)
 
+### UI2 (slice 1) — Fleet / vehicle-list window (2026-07-23, tag v0.36.3-ui2)
+
+Opens UI2 (the biggest playability gap) with the cross-type vehicle list (vehicle_gui.cpp): every train / road vehicle / ship / aircraft with id, type, state, profit + a CRASHED flag. Same sim-free pix pattern.
+
+- `src/ui/pix/window_fleetlist.ts` (new) — pure pix window over pre-computed rows.
+- `src/app/main.ts` — `__openFleet` walks all four vehicle managers and builds the rows in the app layer.
+- `tools/smoke.mjs` — opens the fleet list in the smoke pass.
+
+**Gate**: typecheck clean · lint clean · **576 tests** (UI presentation) · determinism byte-identical (no `src/sim` touch) · build green · CDP smoke (see gate note).
+
+**Deferred (UI2 backlog)**: per-type filtering + sort; vehicle **details** pane (cargo/age/reliability/profit graph); the **orders window** (add/remove/reorder stops, full-load/unload/transfer flags, timetable pane) — the largest remaining playability piece; clone/start-stop/send-to-depot actions.
+
 ### UI3 (slice 2) — Station view window (2026-07-23, tag v0.36.2-ui3b)
 
 Station view (station_gui.cpp): waiting cargo + acceptance rating per cargo type. Same sim-free pix pattern.
