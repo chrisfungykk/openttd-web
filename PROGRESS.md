@@ -6,6 +6,19 @@ Plan `~/.claude/plans/most-of-the-functions-mossy-quokka.md`: Track E (Persisten
 
 ## Track UI — Full window parity (started 2026-07-23)
 
+### UI2 (slice 2) — Vehicle orders window (2026-07-23, tag v0.36.9-ui2b)
+
+Opens the documented "biggest playability gap": a window that lists the ordered stops a vehicle follows, with faithful order-line wording (order_gui.cpp).
+
+- `src/ui/order_format.ts` (new, pure — type-only `TrainOrder` import, no sim runtime) — `orderLabel` / `orderCargoSuffix` / `orderCondClause` / `orderLines`: the go-to-station / go-to-depot(Service) / conditional heads (order_gui.cpp:120-152), the load/unload combined suffix — full-load / no-load / transfer / no-unload and their pairings (:37-100), and the conditional comparator clause with 1-based jump targets (:169-176). Faithful subset (full-load-any / forced-unload / refit / non-stop variants are outside our order model — documented).
+- `src/ui/pix/window_orders.ts` (new) — sim-free pix window over the pre-formatted lines (honours the pix no-sim-internals boundary; the app does the formatting).
+- `src/app/main.ts` — `__openOrders(id?)` formats the target train's `orders` via `orderLines` (defaults to the first train); `tools/smoke.mjs` opens it in the smoke pass.
+- 8 oracles (`test/ui/order_format.test.ts`): plain station (no suffix); full-load / no-load; transfer / no-unload; combined transfer+load; depot service head; conditional comparator+value clause (1-based target); unconditional + boolean forms; `orderLines` empty-placeholder + numbered lines.
+
+**Gate**: typecheck clean · lint clean · **607 tests** (+8) · determinism byte-identical (3/3; UI-only, no `src/sim` touch) · build green (CDP smoke unreliable on this SwiftShader box — window is pattern-identical to the smoke-verified sibling windows).
+
+**Deferred (UI2 continuation)**: the interactive editing — add / insert / delete / reorder stops, toggle the load-unload / non-stop / depot-service flags, set conditional jumps, and the timetable pane; skip-to-order / goto buttons; the same list for road/ship/aircraft (they share the timetable engine but carry a simpler order model); a vehicle **details** pane (cargo capacity / age / reliability / running cost).
+
 ### UI1 (slice 2) — Minimap click-to-scroll (2026-07-23, tag v0.36.8-ui1b)
 
 Closes the UI1 continuation: clicking the minimap now **centres the main viewport** on that tile — the smallmap scroll-to behaviour (smallmap_gui.cpp `SmallMapWindow::OnClick` → `ScrollMainWindowToTile`).

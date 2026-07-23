@@ -50,6 +50,8 @@ import { openLandInfo } from '../ui/pix/window_landinfo';
 import { openTownView } from '../ui/pix/window_townview';
 import { openStationView } from '../ui/pix/window_stationview';
 import { openFleetList } from '../ui/pix/window_fleetlist';
+import { openOrders } from '../ui/pix/window_orders';
+import { orderLines } from '../ui/order_format';
 import { openIndustryView } from '../ui/pix/window_industryview';
 import { openCompanyStats } from '../ui/pix/window_companystats';
 import { openWaterToolbar } from '../ui/pix/toolbar_water';
@@ -398,6 +400,16 @@ async function startGame(sim: Simulation, veil: HTMLElement): Promise<void> {
       for (const sh of s.waterAir.ships.values()) rows.push(`Ship #${sh.id}: ${sh.spec.name ?? sh.spec.id} · state ${sh.state}`);
       for (const ac of s.waterAir.aircraft.values()) rows.push(`Aircraft #${ac.id}: ${ac.spec.name ?? ac.spec.id} · state ${ac.state}${ac.crashed ? ' · CRASHED' : ''}`);
       openOnce('fleet', () => openFleetList(pixMgr, rows));
+    },
+    // UI2: Vehicle orders window. Defaults to the first train.
+    __openOrders: (id?: number): void => {
+      const s = sim.state;
+      const t = typeof id === 'number'
+        ? s.trainManager.trains.get(id)
+        : [...s.trainManager.trains.values()][0];
+      const title = t ? `Orders — Train #${t.id}` : 'Orders';
+      const lines = t ? orderLines(t.orders) : [];
+      openOnce('orders', () => openOrders(pixMgr, title, lines));
     },
     // UI3: Industry view (production + accepted cargo). Defaults to first industry.
     __openIndustryView: (id?: number): void => {
