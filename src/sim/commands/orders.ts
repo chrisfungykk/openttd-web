@@ -17,14 +17,19 @@ import {
 } from '../orders_edit';
 
 export function registerOrderCommands(): void {
-  // order_insert {train, at, otype: 's'|'d', tile}
+  // order_insert {train, at, otype: 's'|'d'|'c', tile}
   registerCommand('order_insert', (state, cmd) => {
     const t = state.trainManager.trains.get(Number(cmd.payload['train']));
     if (!t) return;
     const otype = String(cmd.payload['otype'] ?? 's');
     const tile = Number(cmd.payload['tile']);
-    const order: TrainOrder =
-      otype === 'd' ? { type: 'goto_depot', tile } : { type: 'goto_station', tile };
+    let order: TrainOrder;
+    if (otype === 'd') order = { type: 'goto_depot', tile };
+    else if (otype === 'c') {
+      // Conditional order (unconditional jump to order 0 by default; the
+      // in-window comparator editor refines it — CmdInsertOrder OT_CONDITIONAL).
+      order = { type: 'conditional', tile: 0, condVariable: 'unconditionally', condOp: 'is_true', condValue: 0, skipTo: 0 };
+    } else order = { type: 'goto_station', tile };
     insertOrder(t, Number(cmd.payload['at'] ?? t.orders.length), order);
   });
 

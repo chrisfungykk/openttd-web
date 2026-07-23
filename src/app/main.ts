@@ -543,6 +543,9 @@ async function startGame(sim: Simulation, veil: HTMLElement): Promise<void> {
               const cur = o?.[flag] === true ? 1 : 0;
               submitCmd('order_set_flags', { train: t0.id, at: sel, flag, value: cur ? 0 : 1 });
             },
+            // UI-I4 cont: arm a viewport station pick that inserts a stop here.
+            onInsertMode: (sel: number): void => { pendingInsert = { train: t0.id, at: sel }; },
+            onInsertCond: (sel: number): void => submitCmd('order_insert', { train: t0.id, at: sel, otype: 'c', tile: 0 }),
           }
         : undefined;
       openOnce(`orders:${t0?.id ?? '-'}`, () => openOrders(pixMgr, title, provider, actions, edit));
@@ -718,6 +721,10 @@ async function startGame(sim: Simulation, veil: HTMLElement): Promise<void> {
     },
   });
 
+  // UI-I4 cont: armed order insert-stop — the next viewport station-tile click
+  // inserts a goto_station order for that station at the recorded position.
+  let pendingInsert: { train: number; at: number } | null = null;
+
   // QA hook: drive a tool programmatically over a tile (bypasses raycast).
   (window as unknown as Record<string, unknown>)['__toolTest'] = (
     kind: string,
@@ -753,10 +760,16 @@ async function startGame(sim: Simulation, veil: HTMLElement): Promise<void> {
       toolController.onPointerDown(picked);
       return;
     }
-    // UI-I2 click-object→window: with no tool active, a left-click on a
-    // station / house / industry tile opens that object's view window.
+    // UI-I2 click-object→window / UI-I4 insert-stop: with no tool active, a
+    // left-click resolves the picked object.
     if (e.button === 0 && !e.ctrlKey && picked && !toolController.activeKind) {
       const obj = objectAtTile(map, map.tileXY(picked.x, picked.y));
+      // Armed insert-stop: a station pick inserts a goto_station order.
+      if (pendingInsert && obj?.kind === 'station') {
+        submitCmd('order_insert', { train: pendingInsert.train, at: pendingInsert.at, otype: 's', tile: obj.id });
+        pendingInsert = null;
+        return;
+      }
       if (obj?.kind === 'station') gwin['__openStationView']!(obj.id);
       else if (obj?.kind === 'town') gwin['__openTownView']!();
       else if (obj?.kind === 'industry') gwin['__openIndustryView']!(obj.id);

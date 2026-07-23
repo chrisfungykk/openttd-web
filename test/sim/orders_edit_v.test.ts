@@ -116,6 +116,17 @@ describe('UI-I4 order commands (replay-deterministic)', () => {
     expect(a.orders.length).toBe(4); // 4 + insert - delete
   });
 
+  it('order_insert otype=c inserts an (unconditional-jump) conditional order', () => {
+    resetTrainIds();
+    const sim = withTrain();
+    sim.commands.submit({ tick: 0, type: 'order_insert', payload: { train: 1, at: 0, otype: 'c', tile: 0 } });
+    sim.commands.runTick(sim.state, 0);
+    const o = sim.state.trainManager.trains.get(1)!.orders[0]!;
+    expect(o.type).toBe('conditional');
+    expect(o.condVariable).toBe('unconditionally');
+    expect(o.skipTo).toBe(0);
+  });
+
   it('an out-of-range edit command is a safe no-op', () => {
     resetTrainIds();
     const sim = withTrain();

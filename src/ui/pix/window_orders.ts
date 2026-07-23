@@ -26,6 +26,10 @@ export interface OrderEditHooks {
   onMoveDown: (sel: number) => void;
   onSkip: (sel: number) => void;
   onToggle: (sel: number, flag: string) => void;
+  /** UI-I4 cont: arm viewport insert-stop at `sel` (a station pick inserts here). */
+  onInsertMode: (sel: number) => void;
+  /** UI-I4 cont: insert an (unconditional-jump) conditional order at `sel`. */
+  onInsertCond: (sel: number) => void;
 }
 
 const PANEL_ID = 800;
@@ -38,6 +42,8 @@ const B_DELETE = 20;
 const B_UP = 21;
 const B_DOWN = 22;
 const B_SKIP = 23;
+const B_INSERT = 28;
+const B_COND = 29;
 const FLAG_BTNS: { id: number; text: string; flag: string }[] = [
   { id: 24, text: 'Full', flag: 'fullLoad' },
   { id: 25, text: 'NoLoad', flag: 'noLoad' },
@@ -70,7 +76,8 @@ export function openOrders(
     if (edit) {
       const eb = (id: number, t: string): NWidgetPart => textBtn(id, t, { minWidth: 62, minHeight: 18 });
       children.push(
-        hbox([eb(B_DELETE, 'Delete'), eb(B_UP, 'Up'), eb(B_DOWN, 'Down'), eb(B_SKIP, 'Skip')], { space: 2 }),
+        hbox([eb(B_INSERT, 'Insert'), eb(B_COND, 'Cond'), eb(B_DELETE, 'Delete'), eb(B_SKIP, 'Skip')], { space: 2 }),
+        hbox([eb(B_UP, 'Up'), eb(B_DOWN, 'Down')], { space: 2 }),
         hbox(FLAG_BTNS.map((f) => eb(f.id, f.text)), { space: 2 }),
       );
     }
@@ -99,6 +106,8 @@ export function openOrders(
     win.onClick(B_UP, () => edit.onMoveUp(sel));
     win.onClick(B_DOWN, () => edit.onMoveDown(sel));
     win.onClick(B_SKIP, () => edit.onSkip(sel));
+    win.onClick(B_INSERT, () => edit.onInsertMode(sel));
+    win.onClick(B_COND, () => edit.onInsertCond(sel));
     for (const f of FLAG_BTNS) win.onClick(f.id, () => edit.onToggle(sel, f.flag));
   }
 
