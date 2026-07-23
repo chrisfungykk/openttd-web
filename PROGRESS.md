@@ -96,6 +96,17 @@ Real instanced lamp posts along town road edges + house windows that glow as ban
 
 **Deferred (G6b continuation)**: per-lamp orientation toward the road (upright now); warm point-light halos (emissive-only now); seasonal/per-house-type window density.
 
+### G6c — Landscape richness: snow blend + distinct river/rocks/fields (2026-07-23, tag v0.37.7-g6c)
+
+The terrain palette gains a soft snow-line transition (replacing G3b's hard band) and distinct colours for river water and rocks/fields ground. Presentation-only.
+
+- `src/render/terrain.ts` — `landBand` now **lerps** rock→snow over the `SNOW_BLEND`(=3) height levels below the snow line (`lerpRGB`) instead of a hard cut; desert never snows. New pure `waterColor(WaterClass)` — **river reads green-teal**, distinct from canal (dull teal) and sea (blue) — and `clearGroundColor(ClearGround)` — bare-grey **rocks**, tan **fields**, olive **rough**, grass falls through to the height band. `tileColor` routes water via `getWaterClass` and Clear tiles via `getClearGround`.
+- 5 oracles (`test/render/terrain_richness.test.ts`): snow full at/above the line + base at the blend start; monotone blend across the band; tropic never snows; river/canal/sea three distinct colours (river greener than sea); rocks/fields/rough distinct + grass null.
+
+**Gate**: typecheck clean · lint clean · **659 tests** (+5) · determinism byte-identical (3/3; render-only) · build green. Visual owner-GPU-verified.
+
+**Deferred (G6c continuation)**: distinct river/rock/field *geometry* (colour-only now — river z-flow displacement, raised rock facets, furrowed field rows); sand→snow transition on beaches; desert heat-haze.
+
 ## RUN: Full-Parity Mega-Run (active, started 2026-07-22)
 
 Plan `~/.claude/plans/most-of-the-functions-mossy-quokka.md`: Track E (Persistence/editor) → V (Vehicle-parity sim) → G (SOTA graphics) → UI (window parity). Non-stop within a track; git-tracked at each phase. Determinism byte-identical throughout (all new state opt-in/command-created/guarded-hash).

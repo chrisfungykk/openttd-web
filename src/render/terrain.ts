@@ -12,7 +12,8 @@
 
 import * as THREE from 'three/webgpu';
 import { GameMap, TileType } from '../sim/map';
-import { isCanal, isLock } from '../sim/water';
+import { isLock, getWaterClass, WaterClass } from '../sim/water';
+import { ClearGround, getClearGround } from '../sim/clear';
 
 export const HEIGHT_STEP = 0.5;
 export const CHUNK_SIZE = 64;
@@ -27,29 +28,69 @@ export function climateBands(landscape: string): ClimateBands {
   return { snowLine: 12, desert: false }; // temperate / toyland
 }
 
-/** Pure height→land colour with the climate bands (snow-line + desert). */
-export function landBand(minH: number, cfg: ClimateBands): RGB {
-  if (minH >= cfg.snowLine) return [0.88, 0.9, 0.92]; // snow cap
-  if (cfg.desert) {
-    // Tropic: sand lowlands → scrub → rock as height rises.
-    if (minH < 4) return [0.78, 0.68, 0.42];
-    if (minH < 9) return [0.62, 0.58, 0.34];
-    return [0.46, 0.42, 0.34];
-  }
-  if (minH === 0) return [0.76, 0.7, 0.5]; // beach sand
-  if (minH < 4) return [0.24, 0.42, 0.2]; // lowland grass
-  if (minH < 8) return [0.3, 0.44, 0.22]; // upland
-  return [0.42, 0.4, 0.32]; // rocky
+const SNOW: RGB = [0.88, 0.9, 0.92];
+/** G6c: linear channel-wise lerp between two colours (t ∈ [0,1]). */
+function lerpRGB(a: RGB, b: RGB, t: number): RGB {
+  const k = t < 0 ? 0 : t > 1 ? 1 : t;
+  return [a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k, a[2] + (b[2] - a[2]) * k];
 }
 
-/** Per-climate palette — water/void handled here, land via `landBand`. */
+/**
+ * G6c snow blend width: the snow cap fades in over the `SNOW_BLEND` height levels
+ * below the snow line (a soft transition, replacing G3b's hard band).
+ */
+export const SNOW_BLEND = 3;
+
+/** Pure height→land colour with the climate bands (snow-line + desert). */
+export function landBand(minH: number, cfg: ClimateBands): RGB {
+  if (minH >= cfg.snowLine) return SNOW; // full snow cap
+  let base: RGB;
+  if (cfg.desert) {
+    // Tropic: sand lowlands → scrub → rock as height rises.
+    base = minH < 4 ? [0.78, 0.68, 0.42] : minH < 9 ? [0.62, 0.58, 0.34] : [0.46, 0.42, 0.34];
+  } else if (minH === 0) {
+    base = [0.76, 0.7, 0.5]; // beach sand
+  } else if (minH < 4) {
+    base = [0.24, 0.42, 0.2]; // lowland grass
+  } else if (minH < 8) {
+    base = [0.3, 0.44, 0.22]; // upland
+  } else {
+    base = [0.42, 0.4, 0.32]; // rocky
+  }
+  // G6c: soft snow blend over the SNOW_BLEND levels below the line (arctic/temperate).
+  if (!cfg.desert && minH >= cfg.snowLine - SNOW_BLEND) {
+    return lerpRGB(base, SNOW, (minH - (cfg.snowLine - SNOW_BLEND)) / SNOW_BLEND);
+  }
+  return base;
+}
+
+/** G6c: distinct water colour per WaterClass — river reads greener than sea/canal. */
+export function waterColor(cls: WaterClass): RGB {
+  if (cls === WaterClass.River) return [0.2, 0.44, 0.4]; // river — green-teal
+  if (cls === WaterClass.Canal) return [0.16, 0.36, 0.36]; // canal — dull teal
+  return [0.13, 0.3, 0.42]; // sea
+}
+
+/** G6c: distinct Clear-ground colour (rocks / fields / rough), or null for grass. */
+export function clearGroundColor(ground: ClearGround): RGB | null {
+  if (ground === ClearGround.Rocks) return [0.5, 0.48, 0.45]; // bare grey rock
+  if (ground === ClearGround.Fields) return [0.72, 0.6, 0.3]; // farmland
+  if (ground === ClearGround.Rough) return [0.4, 0.44, 0.26]; // scrub
+  return null; // grass / snow / desert → height/climate band
+}
+
+/** Per-climate palette — water/void here, clear-ground override, else `landBand`. */
 function tileColor(map: GameMap, t: number, minH: number, cfg: ClimateBands): RGB {
   const type = map.getTileType(t);
   if (type === TileType.Water) {
-    if (isCanal(map, t) || isLock(map, t)) return [0.16, 0.36, 0.36];
-    return [0.13, 0.3, 0.42];
+    if (isLock(map, t)) return [0.16, 0.36, 0.36];
+    return waterColor(getWaterClass(map, t));
   }
   if (type === TileType.Void) return [0.05, 0.06, 0.07];
+  if (type === TileType.Clear) {
+    const g = clearGroundColor(getClearGround(map, t));
+    if (g) return g;
+  }
   return landBand(minH, cfg);
 }
 
