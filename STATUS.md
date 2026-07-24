@@ -51,3 +51,96 @@ Goal achieved (30m · 1 turn · 55.5k tokens)
 ※ recap: Continuing the openttd-web UI-parity run. Shipped three Track-UI phases this session (chart x-axis+legend, vehicle details pane, standalone graph windows), all gated at 616 tests and pushed. Next: UI2
   interactive order editing. (disable recaps in /config)
 
+
+## 2nd check:
+
+Compiled. Here's comprehensive audit — verified against PROGRESS.md (2542 lines) + ROADMAP.md, not memory alone.
+
+  OpenTTD web reimplementation — status audit
+
+  Bottom line: Core game feature-complete. All 19 planned phases (P0–P18) shipped. 616 tests CI-green, determinism byte-identical. Every named simulation mechanic is done. What remains = (1) owner/asset/GPU-gated polish (can't do without you), (2) UI window-parity
+  residuals, (3) one real sim gap (airport taxi FSM not wired to aircraft tick), (4) minor sim refinements.
+
+  Done — all 19 phases (P0–P18)
+
+  ┌──────────────────────────────────────────────────────────────────────────────────────────────────────────────┬─────────┐
+  │                                                  Subsystem                                                   │  State  │
+  ├──────────────────────────────────────────────────────────────────────────────────────────────────────────────┼─────────┤
+  │ Terrain/TGP/heightmap, landscape tools                                                                       │ ✅      │
+  ├──────────────────────────────────────────────────────────────────────────────────────────────────────────────┼─────────┤
+  │ Rail (all pieces, 4 railtypes, bridges/tunnels, depots)                                                      │ ✅      │
+  ├──────────────────────────────────────────────────────────────────────────────────────────────────────────────┼─────────┤
+  │ Trains (rosters, YAPF, both accel models, breakdowns, crashes, autoreplace/renew)                            │ ✅      │
+  ├──────────────────────────────────────────────────────────────────────────────────────────────────────────────┼─────────┤
+  │ Signals (block + pre/entry/exit/combo + PBS reservations)                                                    │ ✅      │
+  ├──────────────────────────────────────────────────────────────────────────────────────────────────────────────┼─────────┤
+  │ Stations/cargo/money (exact payment, ratings, order flags, transfer/feeder)                                  │ ✅      │
+  ├──────────────────────────────────────────────────────────────────────────────────────────────────────────────┼─────────┤
+  │ Roads/RVs (+ trams infra, canals/locks, level crossings, RV crashes)                                         │ ✅      │
+  ├──────────────────────────────────────────────────────────────────────────────────────────────────────────────┼─────────┤
+  │ Towns (gen/growth/4 layouts/houses/authority incl. bribe, town road+bridge builds)                           │ ✅      │
+  ├──────────────────────────────────────────────────────────────────────────────────────────────────────────────┼─────────┤
+  │ Industries/economy (chains, subsidies, quarterly ledger, company value, rating)                              │ ✅      │
+  ├──────────────────────────────────────────────────────────────────────────────────────────────────────────────┼─────────┤
+  │ Ships/aircraft (water+air vehicles, all 7 airport FTA graphs transcribed)                                    │ ✅ data │
+  ├──────────────────────────────────────────────────────────────────────────────────────────────────────────────┼─────────┤
+  │ Fleet/cargodist (timetables all 4 types, conditional/shared orders, link graph MCF)                          │ ✅      │
+  ├──────────────────────────────────────────────────────────────────────────────────────────────────────────────┼─────────┤
+  │ Persistence (save v6 hash-identical round-trip, scenario editor, .sav importer slice 1)                      │ ✅      │
+  ├──────────────────────────────────────────────────────────────────────────────────────────────────────────────┼─────────┤
+  │ NewGRF (container/actions/VarAction2/resolver/sprite/save)                                                   │ ✅      │
+  ├──────────────────────────────────────────────────────────────────────────────────────────────────────────────┼─────────┤
+  │ Script API (quickjs sandbox, AI+GS surface, reference AI)                                                    │ ✅      │
+  ├──────────────────────────────────────────────────────────────────────────────────────────────────────────────┼─────────┤
+  │ Multiplayer (lockstep client + dedicated server + desync detect)                                             │ ✅      │
+  ├──────────────────────────────────────────────────────────────────────────────────────────────────────────────┼─────────┤
+  │ Audio (.cat SFX + WebAudio), disasters, cheats, console, news log                                            │ ✅      │
+  ├──────────────────────────────────────────────────────────────────────────────────────────────────────────────┼─────────┤
+  │ Graphics: WebGL2 solid, day-night, catenary, climate bands, GTAO, retro sprites                              │ ✅      │
+  ├──────────────────────────────────────────────────────────────────────────────────────────────────────────────┼─────────┤
+  │ UI: transit-console theme + ~15 pix windows (land/town/station/industry/fleet/orders/details/graphs/minimap) │ ✅      │
+  └──────────────────────────────────────────────────────────────────────────────────────────────────────────────┴─────────┘
+
+  Remaining — categorized
+
+  A. Owner/external-gated (you must act, not code):
+  - Real base-set .grf graphics + OpenMSX soundfont MIDI (licensed assets)
+  - Real low-poly GLB model packs per climate (replace G0 boxes)
+  - GitHub Pages deploy (deploy.yml ready — needs repo public)
+  - Real-GPU work: 4096² maps + CSM shadow cascades, full three/webgpu TSL node-material migration, GTAO strength/radius tuning, SSAO WebGL2 fallback, TSL water reflections/refraction. All blocked — SwiftShader headless can't measure fps.
+
+  B. Unblocked sim gap (biggest real code residual):
+  - V3 airport-tick integration. All 7 FTA graphs + contention engine done + tested, but NOT wired into aircraft tick. Aircraft still use parked→cruise stand-in FSM. Needs: node-by-node taxiing + per-terminal block reservation + movement-position tables → renderer.
+  Documented Large phase, spec 32 §V3.
+
+  C. UI window-parity residuals (largest tractable bucket, browser-tier):
+  - UI2 interactive order editing — add/insert/delete/reorder stops, toggle load-unload/non-stop/depot flags, conditional jumps, timetable pane. Called the "biggest remaining playability piece." Order display done; editing not.
+  - UI2 vehicle actions: clone / start-stop / send-to-depot; per-type filter+sort; road/ship/aircraft detail variants
+  - UI3 per-town authority-action window (fund/advertise/bribe + rating bars) + click-through
+  - UI4 more graph windows (income / company-value / performance-history — widget+series exist); dataset exclude toggles; interactive company-selection legend
+  - UI1 minimap: viewport-rectangle overlay, drag-to-scroll, extra detached viewports, real linkstats cargo-flow lines
+  - UI5: transparency options, message/news settings UI, window snap, localization skeleton
+
+  D. Minor sim refinements (unblocked, small):
+  - Per-station-type catchment radii (bus 3 / dock 5 — needs opt-in guard, touches hashed path)
+  - Ship lock z-transit; ship/aircraft depot-service routing
+  - Ship crashes + ship/aircraft breakdowns (train + RV done)
+  - Trains traverse crossing tile + live auto-barring over RVs
+  - Construction-driven town rating deltas for tree/station/bridge build+clear (road-removal done)
+  - .sav importer slice 2 (OTTX/lzma, station/vehicle/order chunks, industry+company placement)
+  - G5 per-industry + vehicle sprite billboards (need OpenGFX contact-sheet run); G3 rivers/rocks/fields geometry + sand→snow blend
+  - MP resync-from-snapshot + mid-game join-in-progress
+  - Autofill timetable; more conditional-order variables
+
+  Note on memory vs reality
+
+  Memory said "backlog cleared." True for named mechanics (P0–P18 done). But the active Full-Parity Mega-Run (Track E→V→G→UI) added new work, mostly presentation deferrals. Honest tractable-remaining ranking:
+  1. UI2 order editing (playability)
+  2. V3 airport-tick wiring (sim depth)
+  3. UI3/UI4 interactive windows
+  4. Sim refinements (D)
+
+  Everything else is owner-gated (A).
+
+  Want me to plan one of these — most likely UI2 order editing or V3 airport-tick — or produce a written prioritized backlog doc?
+
