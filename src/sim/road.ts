@@ -27,6 +27,7 @@ import { isRoadTunnelBridge, getOtherTunnelBridgeEnd } from './tunnelbridge';
 import {
   changeServiceInterval, isValidVehicleName, refitCost, refitCostFactor, refitMask,
 } from './vehicle_manage';
+import { DEFAULT_GROUP } from './groups';
 import { ttUpdate, ttWaitRemaining, ttSetStart } from './timetable';
 
 export enum RoadBits {
@@ -421,6 +422,8 @@ export class RoadVehicle {
   reverseCtr = 0;
   /** Refitted cargo (pV; CmdRefitVehicle). Null = the spec's default cargo. */
   refitCargo: string | null = null;
+  /** Vehicle group (pX; group_cmd.cpp:524-551). DEFAULT_GROUP = ungrouped. */
+  groupId: number = DEFAULT_GROUP;
 
   /** The cargo this RV actually carries — the refit override, else the spec's. */
   get cargoType(): string {

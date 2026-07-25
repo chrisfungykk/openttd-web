@@ -61,3 +61,10 @@ export {
   MIN_SERVINT_DAYS, MAX_SERVINT_DAYS, MIN_SERVINT_PERCENT, MAX_SERVINT_PERCENT,
   MAX_LENGTH_VEHICLE_NAME_CHARS, type VehicleKind, type RefitEngineKind,
 } from './vehicle_manage';
+export {
+  Group, GroupManager, GroupFlag, FreeNumberGenerator,
+  ALL_GROUP, DEFAULT_GROUP, NEW_GROUP, INVALID_GROUP, INVALID_COLOUR, COLOUR_END,
+  MAX_LENGTH_GROUP_NAME_CHARS, VEHICLE_PROFIT_MIN_AGE,
+  isAllGroupId, isDefaultGroupId, isRealGroupId,
+  type GroupVehicle, type GroupVehicleType, type GroupStatistics, type GroupManagerState,
+} from './groups';

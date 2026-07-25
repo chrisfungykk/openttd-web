@@ -31,6 +31,7 @@ import {
 import {
   changeServiceInterval, isValidVehicleName, refitCost, refitCostFactor, refitMask,
 } from './vehicle_manage';
+import { DEFAULT_GROUP } from './groups';
 import { AIRPORT_SPECS, airportCapacity, airportCatchment } from './data/airports';
 import { AirportBlocks, BLOCK_AIRPORT_BUSY, BLOCK_NONE } from './data/airport_fta';
 
@@ -117,6 +118,8 @@ export class Ship {
   servintIsPercent = false;
   /** Refitted cargo (pV; CmdRefitVehicle). Null = the spec's default cargo. */
   refitCargo: string | null = null;
+  /** Vehicle group (pX; group_cmd.cpp:524-551). DEFAULT_GROUP = ungrouped. */
+  groupId: number = DEFAULT_GROUP;
 
   /** The cargo this ship actually carries — the refit override, else the spec's. */
   get cargoType(): string {
@@ -169,6 +172,8 @@ export class Aircraft {
   serviceInterval = 0;
   servintIsCustom = false;
   servintIsPercent = false;
+  /** Vehicle group (pX; group_cmd.cpp:524-551). DEFAULT_GROUP = ungrouped. */
+  groupId: number = DEFAULT_GROUP;
   /**
    * V6a: the airport block this plane currently holds (BLOCK_NONE = none). Only
    * meaningful under `airportFtaEnabled`; the runway (AIRPORT_BUSY) reservation

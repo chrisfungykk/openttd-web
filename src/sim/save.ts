@@ -23,6 +23,7 @@ import { RoadVehicle, bumpRvIds, type RoadVehManagerState } from './road';
 import { Ship, Aircraft, bumpWaterAirIds, type WaterAirManagerState } from './watervehicles';
 import { ROAD_ENGINES } from './data/road_engines';
 import { SHIP_ENGINES, AIRCRAFT_ENGINES } from './data/water_air_engines';
+import { DEFAULT_GROUP, type GroupManagerState } from './groups';
 
 // Version 4 (P13c) persists road vehicles / ships / aircraft, which were hashed
 // but not saved (save→load previously lost every non-train vehicle).
@@ -36,9 +37,43 @@ import { SHIP_ENGINES, AIRCRAFT_ENGINES } from './data/water_air_engines';
 // v6 (E1): save-completeness sweep — signs, owned land, hqTile, airport layout
 // types + FSM flag, town layout + townBuildsEnabled. Pre-v6 saves load with
 // ?? defaults (empty signs/land, hqTile null, airportType {}, layout 0).
-export const SAVE_VERSION = 6;
+// v7 (pV/pX): per-vehicle management state (custom name, service interval +
+// flags, refit cargo, reverse/turn counters) and vehicle groups (the group table
+// + each vehicle's groupId). Pre-v7 saves load with ?? defaults — empty name,
+// interval 0/non-custom, no refit, no groups, every vehicle at DEFAULT_GROUP.
+export const SAVE_VERSION = 7;
 /** Oldest save version this build can load. */
 const MIN_SAVE_VERSION = 4;
+
+/**
+ * The vehicle-management + group fields every vehicle kind shares (pV spec 35,
+ * pX spec 37). Emitted for all four kinds so the load path is uniform.
+ */
+function manageFields(v: {
+  name: string; serviceInterval: number; servintIsCustom: boolean;
+  servintIsPercent: boolean; groupId: number;
+}): Record<string, unknown> {
+  return {
+    name: v.name,
+    serviceInterval: v.serviceInterval,
+    servintIsCustom: v.servintIsCustom,
+    servintIsPercent: v.servintIsPercent,
+    groupId: v.groupId,
+  };
+}
+
+/** Restore the shared management + group fields (the manageFields inverse). */
+function loadManageFields(
+  v: { name: string; serviceInterval: number; servintIsCustom: boolean;
+       servintIsPercent: boolean; groupId: number },
+  d: Record<string, unknown>,
+): void {
+  v.name = (d['name'] as string) ?? '';
+  v.serviceInterval = (d['serviceInterval'] as number) ?? 0;
+  v.servintIsCustom = (d['servintIsCustom'] as boolean) ?? false;
+  v.servintIsPercent = (d['servintIsPercent'] as boolean) ?? false;
+  v.groupId = (d['groupId'] as number) ?? DEFAULT_GROUP;
+}
 
 function b64(arr: Uint8Array): string {
   let s = '';
@@ -106,6 +141,8 @@ interface SaveData {
   perTypeCatchmentEnabled?: boolean | undefined;
   /** Dynamic industry-open opt-in state; present only when on. */
   industryDynamicOpen?: { seed: number; rng: [number, number] | null } | undefined;
+  /** pX: the vehicle-group table; omitted while no group exists (spec 37 §7). */
+  groups?: GroupManagerState | undefined;
 }
 
 export function saveGame(sim: Simulation): Uint8Array {
@@ -177,6 +214,10 @@ export function saveGame(sim: Simulation): Uint8Array {
       breakdownFlag: t.breakdownFlag,
       crashCtr: t.crashCtr,
       victims: t.victims,
+      // Vehicle-management state (pV) + group membership (pX).
+      ...manageFields(t),
+      reversing: t.reversing,
+      refitCargoes: t.parts.map((p) => p.refitCargo),
     })),
     roadVehicles: [...s.roadVehicles.vehicles.values()].map((rv) => ({
       id: rv.id,
@@ -207,6 +248,9 @@ export function saveGame(sim: Simulation): Uint8Array {
       crashCtr: rv.crashCtr,
       victims: rv.victims,
       stopped: rv.stopped,
+      ...manageFields(rv),
+      reverseCtr: rv.reverseCtr,
+      refitCargo: rv.refitCargo,
     })),
     ships: [...s.waterAir.ships.values()].map((sh) => ({
       id: sh.id,
@@ -232,6 +276,8 @@ export function saveGame(sim: Simulation): Uint8Array {
       timetableStart: sh.timetableStart,
       timetableStarted: sh.timetableStarted,
       stopped: sh.stopped,
+      ...manageFields(sh),
+      refitCargo: sh.refitCargo,
     })),
     aircraft: [...s.waterAir.aircraft.values()].map((ac) => ({
       id: ac.id,
@@ -261,6 +307,7 @@ export function saveGame(sim: Simulation): Uint8Array {
       latenessCounter: ac.latenessCounter,
       timetableStart: ac.timetableStart,
       timetableStarted: ac.timetableStarted,
+      ...manageFields(ac),
     })),
     stations: [...s.stationManager.stations.values()].map((st) => ({
       id: st.id,
@@ -324,6 +371,8 @@ export function saveGame(sim: Simulation): Uint8Array {
     waterAirMeta: s.waterAir.serializeState(),
     ledger: { cur: s.ledger.cur, old: s.ledger.old, numValid: s.ledger.numValid, valueHistory: s.ledger.valueHistory, perfHistory: s.ledger.perfHistory },
     subsidies: s.subsidyManager ? s.subsidyManager.serialize() : undefined,
+    // pX: only written once a group exists, so untouched games keep the v6 shape.
+    groups: s.groups.groups.size > 0 ? s.groups.toJSON() : undefined,
   };
 
   return deflateSync(strToU8(JSON.stringify(data)));
@@ -414,6 +463,12 @@ export function loadGame(bytes: Uint8Array): Simulation {
     train.breakdownFlag = (td['breakdownFlag'] as boolean) ?? false;
     train.crashCtr = (td['crashCtr'] as number) ?? 0;
     train.victims = (td['victims'] as number) ?? 0;
+    // Management (pV) + group (pX) state; pre-v7 saves fall back to defaults.
+    loadManageFields(train, td);
+    train.reversing = (td['reversing'] as boolean) ?? false;
+    const refits = (td['refitCargoes'] as Array<string | null>) ?? [];
+    for (let i = 0; i < train.parts.length; i++) train.parts[i]!.refitCargo = refits[i] ?? null;
+    if (refits.some((c) => c !== null)) train.recache();
     s.trainManager.trains.set(train.id, train);
   }
 
@@ -448,6 +503,9 @@ export function loadGame(bytes: Uint8Array): Simulation {
     rv.stopped = (rd['stopped'] as boolean) ?? false;
     rv.crashCtr = (rd['crashCtr'] as number) ?? 0;
     rv.victims = (rd['victims'] as number) ?? 0;
+    loadManageFields(rv, rd);
+    rv.reverseCtr = (rd['reverseCtr'] as number) ?? 0;
+    rv.refitCargo = (rd['refitCargo'] as string | null) ?? null;
     s.roadVehicles.vehicles.set(rv.id, rv);
   }
 
@@ -479,6 +537,8 @@ export function loadGame(bytes: Uint8Array): Simulation {
     sh.timetableStart = (shd['timetableStart'] as number) ?? 0;
     sh.timetableStarted = (shd['timetableStarted'] as boolean) ?? false;
     sh.stopped = (shd['stopped'] as boolean) ?? false;
+    loadManageFields(sh, shd);
+    sh.refitCargo = (shd['refitCargo'] as string | null) ?? null;
     s.waterAir.ships.set(sh.id, sh);
   }
 
@@ -512,7 +572,16 @@ export function loadGame(bytes: Uint8Array): Simulation {
     ac.timetableStarted = (acd['timetableStarted'] as boolean) ?? false;
     ac.ftaHeld = (acd['ftaHeld'] as number) ?? -1; // V6a (BLOCK_NONE default pre-save)
     ac.stopped = (acd['stopped'] as boolean) ?? false;
+    loadManageFields(ac, acd);
     s.waterAir.aircraft.set(ac.id, ac);
+  }
+
+  // pX: the group table, then a full statistics recount from the loaded fleet
+  // (GroupStatistics::UpdateAfterLoad, group_cmd.cpp:112-145). Absent in pre-v7
+  // saves ⇒ no groups and every vehicle already at DEFAULT_GROUP.
+  if (data.groups) {
+    s.groups.load(data.groups);
+    s.groups.recountAfterLoad(s.groupFleet());
   }
   // V6a: rebuild the airport runway reservations from the loaded planes.
   s.waterAir.rebuildAirportReservations();

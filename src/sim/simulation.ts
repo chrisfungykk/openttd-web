@@ -14,6 +14,8 @@ import { registerLandscapeCommands } from './commands/landscape';
 import { registerRailCommands } from './commands/rail';
 import { registerTrainCommands } from './commands/train';
 import { registerVehicleManageCommands } from './commands/vehicle_manage';
+import { registerGroupCommands } from './commands/groups';
+import { DEFAULT_GROUP, type GroupManager } from './groups';
 import { registerSignalCommands } from './commands/signal';
 import { registerStationCommands } from './commands/station';
 import { registerOrderCommands } from './commands/orders';
@@ -52,7 +54,7 @@ function hashString(s: string): number {
 function hashVehicleManage(
   h: StateHasher,
   v: { name: string; serviceInterval: number; servintIsCustom: boolean; servintIsPercent: boolean;
-       refitCargo?: string | null },
+       refitCargo?: string | null; groupId?: number },
 ): void {
   if (v.name !== '') h.u32(hashString(v.name));
   if (v.servintIsCustom) {
@@ -60,6 +62,28 @@ function hashVehicleManage(
     h.u32(v.servintIsPercent ? 1 : 0);
   }
   if (v.refitCargo !== null && v.refitCargo !== undefined) h.u32(hashString(v.refitCargo));
+  // Group membership (pX) — every vehicle starts at DEFAULT_GROUP, so this only
+  // contributes once a group command has moved one (spec 37 §7).
+  if (v.groupId !== undefined && v.groupId !== DEFAULT_GROUP) h.u32(v.groupId >>> 0);
+}
+
+/**
+ * Group table (pX, spec 37 §7). Skipped entirely while no group exists, so a
+ * run that never issues a group command hashes exactly as it did before pX.
+ * Groups are walked in ascending id (= insertion) order.
+ */
+function hashGroups(h: StateHasher, groups: GroupManager): void {
+  if (groups.groups.size === 0) return;
+  for (const g of groups.groups.values()) {
+    h.u32(g.id);
+    h.u32(g.number >>> 0);
+    h.u32(g.parent >>> 0);
+    h.u32(g.flags >>> 0);
+    h.u32(g.livery.colour1 >>> 0);
+    h.u32(g.livery.colour2 >>> 0);
+    h.u32((g.livery.primaryInUse ? 1 : 0) | (g.livery.secondaryInUse ? 2 : 0));
+    if (g.name !== '') h.u32(hashString(g.name));
+  }
 }
 
 export interface SimulationOptions extends GameStateOptions {
@@ -92,6 +116,7 @@ export class Simulation {
       registerOrderCommands();
       registerSettingsCommands();
       registerVehicleManageCommands();
+      registerGroupCommands();
       commandsRegistered = true;
     }
     this.state = new GameState(seed, opts);
@@ -406,6 +431,7 @@ export class Simulation {
         if (p.refitCargo !== null && p.refitCargo !== undefined) h.u32(hashString(p.refitCargo));
       }
     }
+    hashGroups(h, s.groups);
     h.array(s.map.type);
     h.array(s.map.height);
     h.array(s.map.m1);

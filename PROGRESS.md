@@ -2946,3 +2946,54 @@ live wiring of overrides into GameState boot (needs GRF-selection config/UI).
 ## Next
 
 **P1 — World & terrain**: tile array (exact upstream bit layout from `docs/landscape_grid.html`), heights/slopes/water class, TGP terrain generator port, map sizes 64²–4096², chunked 3D terrain mesh, orbit/iso camera, tile picking. Gate: 1024² gen <5 s, 60 fps pan, gen hash stable across runs.
+
+## RUN: v2 backlog next tier — X / Y / Z (active, started 2026-07-25)
+
+Fed by the same v2 gap docs after RUN v0.40 struck both top tiers.
+`docs/GAP_CODE.md` backlog **rows 4 → 5** (vehicle groups → autoreplace, the
+chain that also unblocks `docs/GAP_SCREENS.md` row 18). Per-phase 5-gate +
+commit + tag `v0.41.x`.
+
+### X — Vehicle groups (2026-07-25, tag v0.41.0-pX)
+
+GAP_CODE v2 backlog **row 4** delivered: the 8-command `group_cmd.cpp` cluster,
+ported into a new spec + pure manager + per-vehicle field + commands.
+
+- `docs/spec/37-vehicle-groups.md` (new) — full port spec with `file:line`
+  citations: the sentinels (`group_type.h:15-22`), `Group`/`GroupStatistics`/
+  `GroupFlag` (`group.h:24-90`), the whole of `group_cmd.cpp` (create `:348`,
+  delete `:393`, alter `:449`, add-vehicle `:561`, add-shared `:626`,
+  remove-all `:657`, set-livery `:687`, set-flag `:742`, plus the statistics
+  machinery `:152-263`, the recursive queries `:819-889` and `GroupIsInGroup`
+  `:909`), the `FreeUnitIDGenerator` group-number allocator
+  (`vehicle.cpp:1829-1868`), `VEHICLE_PROFIT_MIN_AGE` (`vehicle_func.h:37`) and
+  the `Colours`/`Livery` tables. §Single-company note records every
+  `_current_company` guard that is trivially satisfied here, so a later
+  multi-company phase knows where they belong.
+- `src/sim/groups.ts` (new, pure + integer-only) — `FreeNumberGenerator` (the
+  1-based lowest-free scan **with reuse after release**), `GroupStatistics` +
+  `CountVehicle`/`CountEngine`/`UpdateNumEngineGroup`/`UpdateProfits`/
+  `UpdateAutoreplace`, the four recursive queries, `GroupIsInGroup`, livery
+  inheritance (`GetParentLivery` + `PropagateChildLivery`) and all eight
+  command bodies, incl. the `:483` cycle guard and the `:369` "child inherits
+  the parent's whole flag set" rule. Vehicles enter through a structural
+  `GroupVehicle` view, so the manager imports no vehicle module.
+- **GameState**: `groups` manager, `groupFleet()` (all four kinds; trains
+  contribute each non-wagon part as an engine-countable unit) and `assignGroup`.
+- Every vehicle class gained `groupId = DEFAULT_GROUP`.
+- `src/sim/commands/groups.ts` (new) — 8 commands: `group_create`,
+  `group_delete`, `group_alter`, `group_add_vehicle`, `group_add_shared`,
+  `group_remove_all`, `group_set_flag`, `group_set_livery`. Command surface
+  73 → **81**.
+- **Save v6 → v7**: the group table (written only when a group exists) plus the
+  per-vehicle management fields pV had left unpersisted (name, service interval
+  + flags, refit cargo, reverse/turn counters) and `groupId`. Pre-v7 saves load
+  on `??` defaults; the group load rebuilds `children` from parents and recounts
+  every statistic (`UpdateAfterLoad`, `:112-145`).
+- **Determinism**: the group table is skipped while empty and `groupId` is
+  hashed only when it differs from `DEFAULT_GROUP`, so the pinned corpus is
+  byte-identical — proven by a replay test where two sims diverge only after a
+  `group_create` and re-converge once both issue one.
+
+**Gate**: typecheck · lint · **884 tests** (+53 pX oracles) · determinism 3/3
+byte-identical · build green.

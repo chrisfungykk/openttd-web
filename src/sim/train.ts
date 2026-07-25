@@ -46,6 +46,7 @@ import {
   changeServiceInterval, isValidVehicleName, refitCost, refitCostFactor, refitMask,
   type ServiceIntervalState,
 } from './vehicle_manage';
+import { DEFAULT_GROUP } from './groups';
 import {
   checkVehicleBreakdown, engineReliability, handleBreakdown, newBreakdownState,
   serviceVehicle, startupEngineReliability, type EngineReliability, type VehicleBreakdown,
@@ -183,6 +184,12 @@ export class Train {
    * direction flip happens once cur_speed reaches 0.
    */
   reversing = false;
+
+  /**
+   * Vehicle group (pX; group_cmd.cpp:524-551). DEFAULT_GROUP = ungrouped, which
+   * is what every vehicle stays at until a group command moves it.
+   */
+  groupId: number = DEFAULT_GROUP;
 
   constructor(depotTile: number) {
     this.id = nextTrainId++;
