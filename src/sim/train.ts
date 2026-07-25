@@ -43,6 +43,10 @@ import { Randomizer } from './random';
 import { DAY_TICKS } from './tick';
 import { insertOrder } from './orders_edit';
 import {
+  changeServiceInterval, isValidVehicleName, refitCost, refitCostFactor, refitMask,
+  type ServiceIntervalState,
+} from './vehicle_manage';
+import {
   checkVehicleBreakdown, engineReliability, handleBreakdown, newBreakdownState,
   serviceVehicle, startupEngineReliability, type EngineReliability, type VehicleBreakdown,
 } from './breakdown';
@@ -163,6 +167,22 @@ export class Train {
   timetableStart = 0;
   /** VehicleFlag::TimetableStarted (base_consist.h:22). */
   timetableStarted = false;
+
+  /**
+   * Custom name (pV; CmdRenameVehicle, vehicle_cmd.cpp:1078). Empty = the
+   * default engine name, so the hash only picks it up once one is set.
+   */
+  name = '';
+  /** Service interval + its custom/percent flags (CmdChangeServiceInt, :1116). */
+  serviceInterval = 0;
+  servintIsCustom = false;
+  servintIsPercent = false;
+  /**
+   * VehicleRailFlag::Reversing (train_cmd.cpp:2129) — set when a moving train is
+   * told to reverse under the realistic accel model: it brakes first, and the
+   * direction flip happens once cur_speed reaches 0.
+   */
+  reversing = false;
 
   constructor(depotTile: number) {
     this.id = nextTrainId++;
@@ -636,6 +656,146 @@ export class TrainManager {
     return { ok: true, cost, trainId: newId };
   }
 
+  /* ------------------------------------------------ pV vehicle management */
+
+  /**
+   * CmdRenameVehicle (vehicle_cmd.cpp:1078-1101). Empty name resets to default;
+   * otherwise the name must pass the length cap + be unique among our trains.
+   * Spec docs/spec/35-vehicle-management.md §1.
+   */
+  renameTrain(trainId: number, name: string): boolean {
+    const train = this.trains.get(trainId);
+    if (!train || train.parts.length === 0) return false;
+    const others: string[] = [];
+    for (const t of this.trains.values()) if (t !== train && t.name !== '') others.push(t.name);
+    if (!isValidVehicleName(name, others)) return false;
+    train.name = name;
+    return true;
+  }
+
+  /**
+   * CmdChangeServiceInt (vehicle_cmd.cpp:1116-1140) — spec §2. Non-custom calls
+   * always succeed and install the company default; custom values outside the
+   * clamp range are rejected (upstream rejects rather than clamps).
+   */
+  setServiceInterval(trainId: number, interval: number, isCustom: boolean, isPercent: boolean): boolean {
+    const train = this.trains.get(trainId);
+    if (!train || train.parts.length === 0) return false;
+    const st: ServiceIntervalState | null = changeServiceInterval('train', interval, isCustom, isPercent);
+    if (!st) return false;
+    train.serviceInterval = st.interval;
+    train.servintIsCustom = st.isCustom;
+    train.servintIsPercent = st.isPercent;
+    return true;
+  }
+
+  /**
+   * CmdRefitVehicle (vehicle_cmd.cpp:493-560) — spec §7. The whole consist is
+   * refitted (`only_this` false, the depot-refit case); each part that can carry
+   * cargo and whose engine's refit mask contains the cargo is switched, and the
+   * per-part refit cost is summed. Legal only stopped in a depot; a crashed
+   * train is rejected. Cargo aboard is dumped (upstream empties on refit).
+   */
+  refitTrain(trainId: number, cargo: string): { ok: boolean; cost: number; capacity: number } {
+    const train = this.trains.get(trainId);
+    if (!train || train.parts.length === 0) return { ok: false, cost: 0, capacity: 0 };
+    // :516-521 — refit only when stopped in a depot; :523 crashed is destroyed.
+    if (train.state !== TrainState.InDepot) return { ok: false, cost: 0, capacity: 0 };
+    if (train.crashCtr > 0) return { ok: false, cost: 0, capacity: 0 };
+
+    let cost = 0;
+    let capacity = 0;
+    let anyRefit = false;
+    for (const part of train.parts) {
+      // :388 — engines that can't carry cargo are skipped entirely.
+      if (part.spec.capacity === 0) continue;
+      const isWagon = part.spec.vehType === RailVehType.Wagon;
+      const mask = refitMask(
+        isWagon
+          ? { kind: 'wagonOrRoad', defaultCargo: part.spec.cargo ?? '' }
+          : { kind: 'trainEngine' },
+      );
+      const current = part.refitCargo ?? part.spec.cargo;
+      if (!mask.includes(cargo)) {
+        // :393-397 — not refittable: its capacity still counts if the cargo matches.
+        if (current === cargo) capacity += part.spec.capacity;
+        continue;
+      }
+      // :429 GetRefitCost — refit_cost is 0 for every original engine (spec §7).
+      const base = this.prices.computeBase(
+        isWagon ? PR_BUILD_VEHICLE_WAGON : PR_BUILD_VEHICLE_TRAIN,
+      );
+      cost += refitCost(base, refitCostFactor(0, current, cargo), true);
+      part.refitCargo = cargo;
+      capacity += part.spec.capacity;
+      anyRefit = true;
+    }
+    if (!anyRefit) return { ok: false, cost: 0, capacity: 0 };
+    train.cargo = []; // refitting empties the vehicle
+    train.recache();
+    return { ok: true, cost, capacity };
+  }
+
+  /**
+   * CmdReverseTrainDirection, whole-train branch (train_cmd.cpp:2076,2106-2138)
+   * — spec §5. Rejects crashed / broken-down trains. Under the realistic accel
+   * model a moving train sets the Reversing flag and flips once it has braked to
+   * a stop (handled in the tick); otherwise it flips immediately.
+   */
+  reverseTrain(trainId: number): boolean {
+    const train = this.trains.get(trainId);
+    if (!train || train.parts.length === 0) return false;
+    // :2108 — crashed or broken down cannot be reversed.
+    if (train.state === TrainState.Crashed || train.crashCtr > 0) return false;
+    if (train.breakdown && train.breakdown.breakdownCtr !== 0) return false;
+
+    if (this.accelModel !== AccelModel.Original && train.speed.curSpeed !== 0) {
+      train.reversing = true; // :2129 flip once stopped
+      return true;
+    }
+    train.speed.curSpeed = 0;
+    train.speed.subspeed = 0;
+    this.reverse(train);
+    return true;
+  }
+
+  /**
+   * CmdMassStartStopVehicle (vehicle_cmd.cpp:666-690) — spec §3. `depotTile`
+   * undefined = list-window mode (every train); otherwise only trains whose
+   * chain sits in that depot. Trains already in the target state are skipped.
+   * Returns how many were toggled.
+   */
+  massStartStop(start: boolean, depotTile?: number): number {
+    let n = 0;
+    for (const train of this.trains.values()) {
+      if (train.parts.length === 0) continue;
+      // :681 — `Stopped != do_start` ⇒ only act on trains not already there.
+      const stopped = train.state === TrainState.Stopped || train.state === TrainState.InDepot;
+      if (stopped !== start) continue;
+      // :683 — depot mode requires the whole chain to be in this depot.
+      if (depotTile !== undefined &&
+          !(train.state === TrainState.InDepot && train.depotTile === depotTile)) continue;
+      if (this.startStop(train.id)) n++;
+    }
+    return n;
+  }
+
+  /**
+   * CmdDepotSellAllVehicles (vehicle_cmd.cpp:700-730) — spec §4. Sells every
+   * train sitting in `depotTile`; returns the summed refund and the count.
+   */
+  depotSellAll(depotTile: number): { refund: number; sold: number } {
+    if (getRailTileType(this.map, depotTile) !== RailTileType.Depot) return { refund: 0, sold: 0 };
+    let refund = 0;
+    let sold = 0;
+    for (const train of [...this.trains.values()]) {
+      if (train.state !== TrainState.InDepot || train.depotTile !== depotTile) continue;
+      const res = this.sellTrain(train.id);
+      if (res.ok) { refund += res.refund; sold++; }
+    }
+    return { refund, sold };
+  }
+
   /** Order train to a depot tile and start it. */
   startTrain(trainId: number, destDepot: number): boolean {
     const train = this.trains.get(trainId);
@@ -925,6 +1085,22 @@ export class TrainManager {
 
   private moveTrain(train: Train): void {
     this.updateSlopes(train);
+
+    // pV: a train told to reverse under realistic accel brakes first, then flips
+    // once stopped (VehicleRailFlag::Reversing, train_cmd.cpp:2129 + :4059).
+    if (train.reversing) {
+      if (train.speed.curSpeed !== 0) {
+        updateTrainSpeed(
+          train.speed, train.cache, train.parts, this.accelModel,
+          AccelStatus.Brake, train.engClass, 0,
+        );
+        return;
+      }
+      train.reversing = false;
+      train.speed.subspeed = 0;
+      this.reverse(train);
+      return;
+    }
 
     const canGo = this.mayAdvance(train);
     const maxSpeed = this.currentMaxSpeed(train);

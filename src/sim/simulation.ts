@@ -13,6 +13,7 @@ import { clearTileLoop } from './tileloop';
 import { registerLandscapeCommands } from './commands/landscape';
 import { registerRailCommands } from './commands/rail';
 import { registerTrainCommands } from './commands/train';
+import { registerVehicleManageCommands } from './commands/vehicle_manage';
 import { registerSignalCommands } from './commands/signal';
 import { registerStationCommands } from './commands/station';
 import { registerOrderCommands } from './commands/orders';
@@ -31,6 +32,35 @@ import { TgpGenerator, DEFAULT_TGP, TgpSettings } from './tgp';
 import { applyHeightmap, type HeightmapOptions } from './heightmap';
 
 let commandsRegistered = false;
+
+/** FNV-1a over a string's code units — for hashing the few string-valued fields. */
+function hashString(s: string): number {
+  let h = 0x811c9dc5;
+  for (let i = 0; i < s.length; i++) {
+    h = (h ^ (s.charCodeAt(i) & 0xff)) >>> 0;
+    h = Math.imul(h, 0x01000193) >>> 0;
+  }
+  return h >>> 0;
+}
+
+/**
+ * Vehicle-management state (pV) common to every vehicle kind. Each field is
+ * hashed only when it differs from its default, so a game that never issues a
+ * management command hashes exactly as it did before pV — the pinned corpus
+ * snapshots are untouched (spec docs/spec/35-vehicle-management.md §9).
+ */
+function hashVehicleManage(
+  h: StateHasher,
+  v: { name: string; serviceInterval: number; servintIsCustom: boolean; servintIsPercent: boolean;
+       refitCargo?: string | null },
+): void {
+  if (v.name !== '') h.u32(hashString(v.name));
+  if (v.servintIsCustom) {
+    h.u32(v.serviceInterval >>> 0);
+    h.u32(v.servintIsPercent ? 1 : 0);
+  }
+  if (v.refitCargo !== null && v.refitCargo !== undefined) h.u32(hashString(v.refitCargo));
+}
 
 export interface SimulationOptions extends GameStateOptions {
   /** NewGRFs to apply at boot, in load order (P14h wiring — GRF-selection config). */
@@ -61,6 +91,7 @@ export class Simulation {
       registerEditorCommands();
       registerOrderCommands();
       registerSettingsCommands();
+      registerVehicleManageCommands();
       commandsRegistered = true;
     }
     this.state = new GameState(seed, opts);
@@ -217,6 +248,10 @@ export class Simulation {
         h.u32(rv.crashCtr >>> 0);
         h.u32(rv.victims >>> 0);
       }
+      // RV management state (pV) — hashed only once a management command has
+      // actually set something, so default runs stay byte-identical.
+      hashVehicleManage(h, rv);
+      if (rv.reverseCtr > 0) h.u32(rv.reverseCtr >>> 0);
     }
     h.u32(s.economy.inflationPrices >>> 0);
     h.u32(s.economy.year);
@@ -246,6 +281,8 @@ export class Simulation {
         h.u32(ship.timetableStart >>> 0);
         h.u32(ship.timetableStarted ? 1 : 0);
       }
+      // Ship management state (pV) — guarded on "differs from default".
+      hashVehicleManage(h, ship);
     }
     for (const plane of s.waterAir.aircraft.values()) {
       h.u32(plane.id);
@@ -279,6 +316,8 @@ export class Simulation {
       if (s.waterAir.airportFtaEnabled) {
         h.u32(plane.ftaHeld | 0);
       }
+      // Aircraft management state (pV) — guarded on "differs from default".
+      hashVehicleManage(h, plane);
     }
     for (const t of s.townManager.towns.values()) {
       h.u32(t.id);
@@ -359,6 +398,12 @@ export class Simulation {
       if (s.trainManager.crashesEnabled) {
         h.u32(train.crashCtr >>> 0);
         h.u32(train.victims >>> 0);
+      }
+      // Train management state (pV) — guarded on "differs from default".
+      hashVehicleManage(h, train);
+      if (train.reversing) h.u32(1);
+      for (const p of train.parts) {
+        if (p.refitCargo !== null && p.refitCargo !== undefined) h.u32(hashString(p.refitCargo));
       }
     }
     h.array(s.map.type);

@@ -1,6 +1,58 @@
 # Progress
 
-## RUN: Menubar redesign (M) → Deep screen gap (S) → Deep code gap (F) (active, started 2026-07-25)
+## RUN: Implement the v0.39 gap backlogs — V / U / W (active, started 2026-07-25)
+
+Fed by the v2 gap docs from RUN v0.39: `docs/GAP_CODE.md` backlog row 2
+(vehicle-management commands — "densest individually-shippable cluster") and
+`docs/GAP_SCREENS.md` backlog rows 1–5 + 6/9/10 (the secondary features on
+done-at-core-only windows). Per-phase 5-gate + commit + tag `v0.40.x`.
+
+### V — Vehicle-management commands (2026-07-25, tag v0.40.0-pV)
+
+GAP_CODE v2 backlog **row 2** delivered: the ~10-command management cluster, ported
+from upstream bodies into a new spec + pure module + per-manager methods + commands.
+
+- `docs/spec/35-vehicle-management.md` (new) — full port spec with `file:line`
+  citations: CmdRenameVehicle (`vehicle_cmd.cpp:1078`), CmdChangeServiceInt (`:1116`)
+  + `GetServiceIntervalClamped` (`order_cmd.cpp:1865`) + `CompanyServiceInterval`
+  (`company_cmd.cpp:1280`) + the DEF/MIN/MAX servint constants (`order_func.h:29-45`),
+  CmdMassStartStopVehicle (`:666`), CmdDepotSellAllVehicles (`:700`),
+  CmdReverseTrainDirection (`train_cmd.cpp:2076`), CmdTurnRoadVeh (`roadveh_cmd.cpp:362`),
+  CmdRefitVehicle (`:493`) + `RefitVehicle` (`:362`) + `GetRefitCost` (`:305`) +
+  the `CalculateRefitMasks` default class tables (`newgrf.cpp:647-770`) + cargo
+  classes (`cargo_const.h:57-86`).
+- `src/sim/vehicle_manage.ts` (new, pure + integer-only) — `isValidVehicleName`
+  (code-point length cap 32 + uniqueness), `serviceIntervalClamped` /
+  `changeServiceInterval` (custom values **rejected** not clamped; non-custom
+  installs the per-type company default 150/150/360/100 d), `refitMask` (the full
+  aircraft / ferry / tanker / cargo-ship / train-engine / wagon-or-road class
+  tables incl. the `ctt_exclude_mask` rule that leaves original wagons+RVs
+  refittable only to their own default cargo), `refitCost` / `refitCostFactor`
+  (`(price*factor)>>10`, train factor doubled; stock roster `refit_cost` 0 ⇒ free).
+- **TrainManager**: `renameTrain` · `setServiceInterval` · `refitTrain` (whole
+  consist, depot-only, empties cargo) · `reverseTrain` (crashed/broken-down
+  guards + the realistic-accel deferred flip via a new `reversing` flag applied in
+  `moveTrain`) · `massStartStop` (depot + list modes) · `depotSellAll`.
+- **RoadVehicleManager**: `renameRv` · `setServiceInterval` · `refitRv` ·
+  `turnRv` (all upstream reject conditions incl. one-way tiles + wormholes; arms
+  `reverseCtr = 180`, applied by a new tick countdown → `applyTurn`) ·
+  `massStartStop` · `depotSellAll`. `RoadVehicle.cargoType` getter routes
+  load/unload through the refit override.
+- **WaterAirManager**: `renameShip` / `renameAircraft` · ship + aircraft
+  `setServiceInterval` · `refitShip` · `massStartStopShips` / `…Aircraft`.
+- `src/sim/commands/vehicle_manage.ts` (new) — 7 commands, kind-routed:
+  `vehicle_rename`, `vehicle_service_int`, `vehicle_mass_start_stop`,
+  `depot_sell_all`, `train_reverse`, `rv_turn`, `vehicle_refit`. Command surface
+  66 → **73**.
+- **Determinism**: every new field is hashed only when it differs from default
+  (`hashVehicleManage` + the `reversing` / `reverseCtr` / per-part `refitCargo`
+  guards), so the pinned corpus is byte-identical — proven by a replay test that
+  shows two sims diverge only *after* a rename and re-converge when both issue it.
+
+**Gate**: typecheck · lint · **748 tests** (+35 pV oracles) · determinism 3/3
+byte-identical · build green.
+
+## RUN: Menubar redesign (M) → Deep screen gap (S) → Deep code gap (F) (done 2026-07-25)
 
 Plan `~/.claude/plans/i-had-a-initial-magical-willow.md`: modern graphical redesign of the Phase-C menubar, then rewrite both gap docs from real upstream body evidence (screen = per-window WID feature inventory; code = function-level). Per-phase 5-gate + commit + tag `v0.39.x`; final STOP (no auto-continue into implementing found gaps).
 

@@ -55,3 +55,9 @@ export { WaterAirManager, Ship, Aircraft, VState, resetWaterAirIds, stationTypeA
 export { SHIP_ENGINES, AIRCRAFT_ENGINES } from './data/water_air_engines';
 export { LinkGraph, FleetManager, DistributionMode } from './linkgraph';
 export { CARGO_SPECS, transportedGoodsIncome, CARGO_AGING_TICKS } from './data/cargo';
+export {
+  isValidVehicleName, serviceIntervalClamped, changeServiceInterval, refitMask,
+  refitCost, refitCostFactor, CargoClass, CARGO_CLASSES, DEF_SERVINT_DAYS,
+  MIN_SERVINT_DAYS, MAX_SERVINT_DAYS, MIN_SERVINT_PERCENT, MAX_SERVINT_PERCENT,
+  MAX_LENGTH_VEHICLE_NAME_CHARS, type VehicleKind, type RefitEngineKind,
+} from './vehicle_manage';
