@@ -2997,3 +2997,45 @@ ported into a new spec + pure manager + per-vehicle field + commands.
 
 **Gate**: typecheck · lint · **884 tests** (+53 pX oracles) · determinism 3/3
 byte-identical · build green.
+
+### Y — Autoreplace / autorenew (2026-07-25, tag v0.41.1-pY)
+
+GAP_CODE v2 backlog **row 5** delivered, on top of pX's groups — the renew list
+is keyed by (from-engine, **group**), so it could not exist before them.
+
+- `docs/spec/38-autoreplace.md` (new) — full port spec with `file:line`
+  citations: the renew list (`autoreplace.cpp:26-150` — `GetEngineReplacement`,
+  the `ALL_GROUP` fallback that `ReplaceProtection` opts out of, the
+  `replace_when_old` resolution incl. the "same model ⇒ forced when-old" rule,
+  head-insertion `Add`, exact-group `Remove`), `CheckAutoreplaceValidity`
+  (`autoreplace_cmd.cpp:60-101`) + `EnginesHaveCargoInCommon` (`:46`),
+  `GetNewCargoTypeForReplace` (`:231`), `GetNewEngineType` (`:281`),
+  `BuildReplacementVehicle` (`:320`), `CmdAutoreplaceVehicle` (`:739`),
+  `CmdSetAutoReplace` (`:827`), `NeedsAutorenewing` (`vehicle.cpp:156`),
+  `IsEngineBuildable` (`engine.cpp:1246`) and the four company settings
+  (`company_settings.ini:51-88`).
+- `src/sim/autoreplace.ts` (new, pure + integer-only) — `RenewList` (all four
+  list operations + `removeGroup` for the group-delete hook), the validity
+  guards per vehicle type (rail compat + wagon-ness, tram flag, `AIR_CTOL`),
+  `newCargoTypeForReplace`, `needsAutorenewing` (signed `engine_renew_months`,
+  wagons excluded), `newEngineType` (explicit rule > when-old wait > autorenew).
+- **TrainManager**: the P11d engine→engine map is **gone** — `setAutoreplace`
+  now writes an `ALL_GROUP` rule, so there is one code path. Depot-visit
+  autoreplace runs the real `GetNewEngineType` + validity check; new
+  `autoreplaceVehicle` is `CmdAutoreplaceVehicle` (in-depot, not-crashed,
+  NOTHING_TO_DO). `dateDays` (days since 1920-01-01) drives engine availability,
+  set at construction and each new day.
+- **GameState**: the renew list resolves through the real group tree
+  (`isInGroup`/`hasFlag`), a group delete drops its rules, and the group
+  statistics probe reads the rule list.
+- `src/sim/commands/autoreplace.ts` (new) — `autoreplace_set` (omitted `to`
+  removes, as the GUI does), `autoreplace_vehicle`, `autoreplace_settings`
+  (clamped −12..12 / 0..2000000). Command surface 81 → **84**.
+- **Save**: the renew list + settings ride v7, written only once a rule exists
+  or `engine_renew` is on.
+- **Determinism**: rules are hashed only when the list is non-empty and settings
+  only when they differ from the (renew-off) defaults ⇒ the pinned corpus is
+  byte-identical, proven by the same diverge/re-converge replay test.
+
+**Gate**: typecheck · lint · **928 tests** (+44 pY oracles) · determinism 3/3
+byte-identical · build green.

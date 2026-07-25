@@ -68,3 +68,9 @@ export {
   isAllGroupId, isDefaultGroupId, isRealGroupId,
   type GroupVehicle, type GroupVehicleType, type GroupStatistics, type GroupManagerState,
 } from './groups';
+export {
+  RenewList, checkAutoreplaceValidity, defaultAutoreplaceSettings, enginesHaveCargoInCommon,
+  isEngineBuildable, needsAutorenewing, newCargoTypeForReplace, newEngineType,
+  NO_REFIT, CARGO_IMPOSSIBLE,
+  type AutoreplaceSettings, type EngineRenew, type RenewEngine, type RenewVehicle,
+} from './autoreplace';

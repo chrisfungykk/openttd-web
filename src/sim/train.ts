@@ -46,7 +46,11 @@ import {
   changeServiceInterval, isValidVehicleName, refitCost, refitCostFactor, refitMask,
   type ServiceIntervalState,
 } from './vehicle_manage';
-import { DEFAULT_GROUP } from './groups';
+import { ALL_GROUP, DEFAULT_GROUP, type GroupFlag } from './groups';
+import {
+  RenewList, checkAutoreplaceValidity, defaultAutoreplaceSettings, isEngineBuildable,
+  newEngineType, type RenewEngine, type RenewVehicle,
+} from './autoreplace';
 import {
   checkVehicleBreakdown, engineReliability, handleBreakdown, newBreakdownState,
   serviceVehicle, startupEngineReliability, type EngineReliability, type VehicleBreakdown,
@@ -283,12 +287,33 @@ export class TrainManager {
   gameMonths = 0;
 
   /**
-   * Autoreplace rules: old engine id → new engine id. Applied when a train visits a
-   * depot (autoreplace.cpp). Empty by default → no replacement, behaviour unchanged.
+   * Autoreplace rules (pY, spec 38): the per-company renew list, keyed by
+   * (from-engine, group). Applied when a train visits a depot. Empty by default
+   * → no replacement, behaviour unchanged.
    */
-  autoreplace = new Map<number, number>();
+  readonly renewList = new RenewList();
+  /** Company autoreplace settings (company_settings.ini:51-88). */
+  autoreplaceSettings = defaultAutoreplaceSettings();
+  /**
+   * Group lookups the renew list needs (spec 38 §1). Defaulted to the
+   * no-groups answers so TrainManager still works standalone in tests;
+   * GameState points them at the real GroupManager.
+   */
+  groupDeps = {
+    inGroup: (search: number, g: number): boolean => search === g,
+    hasFlag: (_g: number, _f: GroupFlag): boolean => false,
+    isRealGroup: (_g: number): boolean => false,
+  };
+  /** Days since 1920-01-01, for IsEngineBuildable. Set by Simulation. */
+  dateDays = 0;
+
+  /**
+   * P11d compatibility: a bare engine→engine swap is an ALL_GROUP rule with no
+   * "when old" condition (spec 38 §8), so the old API and its tests keep working
+   * over the one renew-list code path.
+   */
   setAutoreplace(fromEngineId: number, toEngineId: number): void {
-    this.autoreplace.set(fromEngineId, toEngineId);
+    this.renewList.add(fromEngineId, toEngineId, ALL_GROUP, false);
   }
   /** Breakdown tick counter (own; drives daily rolls + the delay countdown). */
   private bdTick = 0;
@@ -316,6 +341,10 @@ export class TrainManager {
   enableAutorenew(months = 0): void {
     this.autorenewEnabled = true;
     this.autorenewMonths = months;
+    // pY: the same two settings under their upstream names, so the renew list
+    // and the P11f depot-visit path read one truth (spec 38 §3).
+    this.autoreplaceSettings.engineRenew = true;
+    this.autoreplaceSettings.engineRenewMonths = months;
   }
 
   /** Vehicle age in days from build tick (vehicle.cpp:1412 daily age++). */
@@ -1216,20 +1245,89 @@ export class TrainManager {
   private static readonly LOAD_CYCLE_TICKS = 40;
 
   /** Loading at a station: unload+pay, then load per cycle; depart when done. */
+  /** A roster spec as the autoreplace validity check sees it (spec 38 §2). */
+  private renewEngine(spec: RailEngineSpec): RenewEngine {
+    return {
+      id: spec.id, type: 'train', introDate: spec.introDate,
+      railType: spec.railType, isWagon: spec.vehType === RailVehType.Wagon,
+      refitMask: spec.cargo === null ? [] : [spec.cargo],
+      defaultCargo: spec.cargo,
+    };
+  }
+
+  /**
+   * GetNewEngineType for one consist part (autoreplace_cmd.cpp:281-317).
+   * `alwaysReplace` is the CmdAutoreplaceVehicle execute pass (spec 38 §3).
+   */
+  private replacementEngineFor(train: Train, spec: RailEngineSpec, alwaysReplace: boolean): number | null {
+    const v: RenewVehicle = {
+      engineId: spec.id, type: 'train', groupId: train.groupId,
+      ageDays: this.ageDays(train), maxAgeDays: this.maxAgeDays(train),
+      cargoes: train.cargo.map((c) => c.type),
+      isEngine: spec.vehType !== RailVehType.Wagon,
+    };
+    return newEngineType(v, this.renewList, this.autoreplaceSettings, alwaysReplace, {
+      ...this.groupDeps,
+      available: (id) => {
+        const s = this.roster[id];
+        return s !== undefined && isEngineBuildable(this.renewEngine(s), 'train', this.dateDays);
+      },
+    });
+  }
+
+  /**
+   * CmdAutoreplaceVehicle (autoreplace_cmd.cpp:739-822) — the manual "replace
+   * now" from the depot window. The chain must be stopped in a depot and not
+   * crashed; the replacement itself is the same in-depot path the automatic
+   * trigger uses, run with `alwaysReplace` so a "when old" rule fires too.
+   * Returns false for upstream's NOTHING_TO_DO / precondition errors.
+   */
+  autoreplaceVehicle(trainId: number): boolean {
+    const train = this.trains.get(trainId);
+    if (!train || train.parts.length === 0) return false;
+    if (train.crashCtr > 0) return false; // :747 crashed
+    if (train.state !== TrainState.InDepot) return false; // :759 IsChainInDepot
+    if (this.renewList.size === 0) return false;
+
+    // :770 — the group's ReplaceWagonRemoval overrides the company setting. We
+    // replace parts in place (spec 38 §9), so this is reported, not applied.
+    let changed = false;
+    let cost = 0;
+    for (const part of train.parts) {
+      const toId = this.replacementEngineFor(train, part.spec, true);
+      if (toId === null) continue;
+      const newSpec = this.roster[toId];
+      if (!newSpec || newSpec.id === part.spec.id) continue;
+      if (!checkAutoreplaceValidity(this.renewEngine(part.spec), this.renewEngine(newSpec), this.dateDays)) continue;
+      cost += engineBuyCost(newSpec, (base) => this.prices.computeBase(base))
+        - engineBuyCost(part.spec, (base) => this.prices.computeBase(base));
+      part.spec = newSpec;
+      changed = true;
+    }
+    if (!changed) return false; // :821 STR_ERROR_AUTOREPLACE_NOTHING_TO_DO
+    train.recache();
+    train.buildTick = this.hooks.currentTick?.() ?? train.buildTick;
+    if (cost !== 0) this.hooks.onIncome?.(-cost);
+    if (this.breakdownsEnabled) this.initBreakdown(train);
+    return true;
+  }
+
   /**
    * Apply autoreplace rules to a train sitting in a depot (autoreplace.cpp): swap
    * each part whose engine is in the replace map to the new engine, charging the
    * price difference (new build cost − old build cost) via the income hook.
    */
   private applyAutoreplaceInDepot(train: Train): void {
-    if (this.autoreplace.size === 0) return;
+    if (this.renewList.size === 0) return;
     let changed = false;
     let cost = 0;
     for (const part of train.parts) {
-      const toId = this.autoreplace.get(part.spec.id);
-      if (toId === undefined) continue;
+      const toId = this.replacementEngineFor(train, part.spec, false);
+      if (toId === null) continue;
       const newSpec = this.roster[toId];
-      if (!newSpec) continue;
+      if (!newSpec || newSpec.id === part.spec.id) continue;
+      // CheckAutoreplaceValidity (autoreplace_cmd.cpp:60-101) — spec 38 §2.
+      if (!checkAutoreplaceValidity(this.renewEngine(part.spec), this.renewEngine(newSpec), this.dateDays)) continue;
       cost += engineBuyCost(newSpec, (base) => this.prices.computeBase(base))
         - engineBuyCost(part.spec, (base) => this.prices.computeBase(base));
       part.spec = newSpec;

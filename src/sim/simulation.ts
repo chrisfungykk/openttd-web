@@ -16,6 +16,8 @@ import { registerTrainCommands } from './commands/train';
 import { registerVehicleManageCommands } from './commands/vehicle_manage';
 import { registerGroupCommands } from './commands/groups';
 import { DEFAULT_GROUP, type GroupManager } from './groups';
+import { registerAutoreplaceCommands } from './commands/autoreplace';
+import type { RenewList, AutoreplaceSettings } from './autoreplace';
 import { registerSignalCommands } from './commands/signal';
 import { registerStationCommands } from './commands/station';
 import { registerOrderCommands } from './commands/orders';
@@ -86,6 +88,38 @@ function hashGroups(h: StateHasher, groups: GroupManager): void {
   }
 }
 
+/**
+ * Autoreplace state (pY, spec 38 §8). The rule list is walked in its own order
+ * (newest-first, as upstream's head insertion produces) and skipped entirely
+ * while empty; the settings contribute only when they differ from the defaults.
+ * So a run that never sets a rule hashes exactly as it did before pY.
+ */
+function hashAutoreplace(h: StateHasher, list: RenewList, s: AutoreplaceSettings): void {
+  if (list.size > 0) {
+    for (const r of list.all()) {
+      h.u32(r.from >>> 0);
+      h.u32(r.to >>> 0);
+      h.u32(r.groupId >>> 0);
+      h.u32(r.replaceWhenOld ? 1 : 0);
+    }
+  }
+  if (s.engineRenew) {
+    h.u32(1);
+    h.u32(s.engineRenewMonths | 0);
+    h.u32(s.engineRenewMoney >>> 0);
+  }
+  if (s.renewKeepLength) h.u32(1);
+}
+
+/**
+ * Days since 1920-01-01, the epoch the engine roster's `introDate` uses
+ * (rail_engines.ts:12). Our calendar is 12 × 30-day months over a 365-day year,
+ * which is the same approximation the roster tables were built against.
+ */
+function gameDateDays(e: { year: number; month: number; day: number }): number {
+  return (e.year - 1920) * 365 + e.month * 30 + e.day;
+}
+
 export interface SimulationOptions extends GameStateOptions {
   /** NewGRFs to apply at boot, in load order (P14h wiring — GRF-selection config). */
   grfs?: Uint8Array[];
@@ -117,9 +151,12 @@ export class Simulation {
       registerSettingsCommands();
       registerVehicleManageCommands();
       registerGroupCommands();
+      registerAutoreplaceCommands();
       commandsRegistered = true;
     }
     this.state = new GameState(seed, opts);
+    // pY: seed the engine-availability date so tick 0 already knows the year.
+    this.state.trainManager.dateDays = gameDateDays(this.state.economy);
     // Apply boot-selected NewGRFs before any gameplay so the roster is overridden
     // from tick 0 (deterministic; recorded in state.loadedGrfs for save/load).
     if (opts.grfs) {
@@ -178,6 +215,10 @@ export class Simulation {
 
     // Calendar + monthly economy events
     const cal = s.economy.tick();
+    // pY: days since 1920-01-01 — the roster's introDate epoch, driving the
+    // IsEngineBuildable date test (engine.cpp:1246-1280, spec 38 §2). Daily so
+    // an engine becomes replaceable the day it enters service.
+    if (cal.newDay) s.trainManager.dateDays = gameDateDays(s.economy);
     if (cal.newMonth) {
       s.economy.addInflation();
       s.prices.inflationPrices = s.economy.inflationPrices;
@@ -190,6 +231,8 @@ export class Simulation {
       s.trainManager.gameMonths = (s.economy.year - 1970) * 12 + s.economy.month;
       s.roadVehicles.gameMonths = s.trainManager.gameMonths;
       s.waterAir.gameMonths = s.trainManager.gameMonths;
+      // Group statistics track the renew rules (GroupStatistics::UpdateAutoreplace).
+      if (s.trainManager.renewList.size > 0) s.groups.updateAutoreplace();
       // Subsidy offers/awards tick monthly (P9c).
       if (s.subsidyManager) {
         const inds = [...s.industryManager.industries.values()].map((i) => ({
@@ -432,6 +475,7 @@ export class Simulation {
       }
     }
     hashGroups(h, s.groups);
+    hashAutoreplace(h, s.trainManager.renewList, s.trainManager.autoreplaceSettings);
     h.array(s.map.type);
     h.array(s.map.height);
     h.array(s.map.m1);

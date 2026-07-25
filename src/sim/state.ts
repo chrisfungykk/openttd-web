@@ -274,6 +274,17 @@ export class GameState {
     this.water = new WaterBuilder(this.map, this.prices);
     this.linkGraph = new LinkGraph(this.stationManager);
     this.wireTrainHooks();
+    // pY: the renew list resolves rules through the real group tree (spec 38 §1),
+    // and deleting a group drops its rules (group_cmd.cpp:414-416).
+    this.trainManager.groupDeps = {
+      inGroup: (search, g) => this.groups.isInGroup(search, g),
+      hasFlag: (g, flag) => this.groups.hasFlag(g, flag),
+      isRealGroup: (g) => this.groups.groups.has(g),
+    };
+    this.groups.onGroupDeleted = (groupId) => this.trainManager.renewList.removeGroup(groupId);
+    // The statistics probe that drives GroupStatistics::UpdateAutoreplace.
+    this.groups.renewRules = () => this.trainManager.renewList.all()
+      .map((r) => ({ groupId: r.groupId, fromEngine: r.from, type: 'train' as const }));
   }
 
   private wireTrainHooks(): void {

@@ -24,6 +24,7 @@ import { Ship, Aircraft, bumpWaterAirIds, type WaterAirManagerState } from './wa
 import { ROAD_ENGINES } from './data/road_engines';
 import { SHIP_ENGINES, AIRCRAFT_ENGINES } from './data/water_air_engines';
 import { DEFAULT_GROUP, type GroupManagerState } from './groups';
+import type { AutoreplaceSettings, EngineRenew } from './autoreplace';
 
 // Version 4 (P13c) persists road vehicles / ships / aircraft, which were hashed
 // but not saved (save→load previously lost every non-train vehicle).
@@ -37,6 +38,8 @@ import { DEFAULT_GROUP, type GroupManagerState } from './groups';
 // v6 (E1): save-completeness sweep — signs, owned land, hqTile, airport layout
 // types + FSM flag, town layout + townBuildsEnabled. Pre-v6 saves load with
 // ?? defaults (empty signs/land, hqTile null, airportType {}, layout 0).
+// v7 also carries (pY) the autoreplace renew list + company settings, written
+// only once a rule exists or engine_renew was turned on.
 // v7 (pV/pX): per-vehicle management state (custom name, service interval +
 // flags, refit cargo, reverse/turn counters) and vehicle groups (the group table
 // + each vehicle's groupId). Pre-v7 saves load with ?? defaults — empty name,
@@ -143,6 +146,8 @@ interface SaveData {
   industryDynamicOpen?: { seed: number; rng: [number, number] | null } | undefined;
   /** pX: the vehicle-group table; omitted while no group exists (spec 37 §7). */
   groups?: GroupManagerState | undefined;
+  /** pY: the renew list + company autoreplace settings; omitted while inert. */
+  autoreplace?: { rules: EngineRenew[]; settings: AutoreplaceSettings } | undefined;
 }
 
 export function saveGame(sim: Simulation): Uint8Array {
@@ -373,6 +378,10 @@ export function saveGame(sim: Simulation): Uint8Array {
     subsidies: s.subsidyManager ? s.subsidyManager.serialize() : undefined,
     // pX: only written once a group exists, so untouched games keep the v6 shape.
     groups: s.groups.groups.size > 0 ? s.groups.toJSON() : undefined,
+    // pY: only written once a rule exists or a setting was changed from default.
+    autoreplace: (s.trainManager.renewList.size > 0 || s.trainManager.autoreplaceSettings.engineRenew)
+      ? { rules: s.trainManager.renewList.toJSON(), settings: { ...s.trainManager.autoreplaceSettings } }
+      : undefined,
   };
 
   return deflateSync(strToU8(JSON.stringify(data)));
@@ -582,6 +591,14 @@ export function loadGame(bytes: Uint8Array): Simulation {
   if (data.groups) {
     s.groups.load(data.groups);
     s.groups.recountAfterLoad(s.groupFleet());
+  }
+
+  // pY: the renew list + settings. Absent in pre-v7 saves ⇒ no rules, defaults.
+  if (data.autoreplace) {
+    s.trainManager.renewList.load(data.autoreplace.rules);
+    s.trainManager.autoreplaceSettings = { ...data.autoreplace.settings };
+    s.groups.renewKeepLength = s.trainManager.autoreplaceSettings.renewKeepLength;
+    s.groups.updateAutoreplace();
   }
   // V6a: rebuild the airport runway reservations from the loaded planes.
   s.waterAir.rebuildAirportReservations();
