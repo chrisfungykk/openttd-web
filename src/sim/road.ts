@@ -402,6 +402,8 @@ export class RoadVehicle {
   crashed = false;
   crashCtr = 0;
   victims = 0;
+  /** UI-I5 cont: VS_STOPPED — a stopped RV holds (never true in the corpus). */
+  stopped = false;
 
   constructor(spec: RoadEngineSpec, depotTile: number) {
     this.id = nextRvId++;
@@ -552,6 +554,27 @@ export class RoadVehicleManager {
     return { ok: true, cost, rvId: rv.id };
   }
 
+  /** UI-I5 cont: toggle VS_STOPPED — a moving RV halts, a stopped one resumes. */
+  startStop(rvId: number): boolean {
+    const rv = this.vehicles.get(rvId);
+    if (!rv) return false;
+    rv.stopped = !rv.stopped;
+    if (rv.stopped) { rv.curSpeed = 0; rv.subspeed = 0; }
+    return true;
+  }
+
+  /** UI-I5 cont: clone an RV — buy the same engine in its home depot + copy stops. */
+  cloneRv(rvId: number): { ok: boolean; cost: number; rvId?: number } {
+    const src = this.vehicles.get(rvId);
+    if (!src) return { ok: false, cost: 0 };
+    const res = this.buy(src.depotTile, src.spec.id);
+    if (!res.ok || res.rvId === undefined) return res;
+    const nv = this.vehicles.get(res.rvId)!;
+    nv.stops = src.stops.slice();
+    nv.currentStop = 0;
+    return res;
+  }
+
   /** BFS route over road tiles + bay stops (P7: unweighted shortest). */
   private route(from: number, toStation: number): number[] | null {
     const map = this.map;
@@ -641,6 +664,7 @@ export class RoadVehicleManager {
         if (cur !== undefined && isCrossingBarred(this.map, cur)) { this.crashRv(rv, false); continue; }
         if (cur !== undefined && this.map.getTileType(cur) === TileType.Water) { this.crashRv(rv, true); continue; }
       }
+      if (rv.stopped) continue; // UI-I5 cont: VS_STOPPED halts the RV
       if (this.timetablesEnabled) rv.currentOrderTime++; // per-tick order timer
       if (rv.state === RvState.Moving) {
         if (this.breakdownsEnabled && rv.breakdown && this.stepBreakdown(rv, newDay)) continue;

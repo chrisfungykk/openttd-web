@@ -99,6 +99,20 @@ export function getSignalStateByTrackdir(map: GameMap, t: number, td: Trackdir):
   return (getSignalStates(map, t) & SIGNAL_ALONG_TRACKDIR[td]!) !== 0;
 }
 
+/**
+ * YAPF-style pre-signal path penalty (pathfinder cost). A **red entry/combo**
+ * signal on this trackdir adds a large cost so the pathfinder prefers a route
+ * that isn't held at a pre-signal (YAPF n_SignalCost). Returns 0 for block/exit/
+ * PBS signals and greens — so a map with no pre-signals is byte-identical.
+ */
+export const PRESIGNAL_PATH_PENALTY = 500;
+export function presignalPathPenalty(map: GameMap, tile: number, td: Trackdir): number {
+  if (!hasSignalOnTrackdir(map, tile, td)) return 0;
+  const type = getSignalType(map, tile, trackdirToTrack(td));
+  if (type !== SignalType.Entry && type !== SignalType.Combo) return 0;
+  return getSignalStateByTrackdir(map, tile, td) ? 0 : PRESIGNAL_PATH_PENALTY;
+}
+
 export function setSignalStateByTrackdir(map: GameMap, t: number, td: Trackdir, green: boolean): void {
   const bit = SIGNAL_ALONG_TRACKDIR[td]!;
   const cur = getSignalStates(map, t);

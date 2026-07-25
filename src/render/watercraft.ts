@@ -9,13 +9,31 @@
 import * as THREE from 'three/webgpu';
 import { GameMap } from '../sim/map';
 import { WaterAirManager, VState } from '../sim/watervehicles';
+import { isLock, getLockPart, LockPart } from '../sim/water';
 import { InstancePool } from './instances';
-import { box, cyl, merge } from './models';
+import { shipHull } from './vehicle_models';
+import { HEIGHT_STEP } from './terrain';
 
 /** Ships advance PROGRESS toward TILE_COST between path tiles (watervehicles.ts). */
 const TILE_COST = 192 * 16;
 /** Water renders as a flat plane at y=0; float the hull just above it. */
 const WATER_Y = 0.05;
+
+/**
+ * V6c ship lock z-transit (pure): a lock lifts a ship one height step between its
+ * two water levels. The lower end sits at 0, the upper end at `stepH`, and the
+ * middle tile ramps between them by the ship's fractional progress across it.
+ * Testable independent of three.js.
+ */
+export function lockTransitY(part: LockPart, frac: number, stepH: number): number {
+  const f = frac < 0 ? 0 : frac > 1 ? 1 : frac;
+  switch (part) {
+    case LockPart.Lower: return 0;
+    case LockPart.Upper: return stepH;
+    case LockPart.Middle: return stepH * f; // ramp up across the middle tile
+    default: return 0;
+  }
+}
 
 export class ShipRenderer {
   readonly group = new THREE.Group();
@@ -26,14 +44,9 @@ export class ShipRenderer {
     private map: GameMap,
     private wa: WaterAirManager,
   ) {
-    // Hull + white superstructure + funnel — merged, vertex-coloured (G-P3).
-    const hullGeo = merge([
-      box(0.62, 0.12, 0.24, 0x8a3428, 0, 0.02, 0),
-      box(0.24, 0.13, 0.2, 0xe8e8ea, 0.08, 0.14, 0), // bridge
-      cyl(0.045, 0.05, 0.12, 0xc03028, 0.02, 0.27, 0, 6), // funnel
-    ]);
+    // G6d silhouette: hull + tapered bow + bridge + funnel + mast.
     this.hulls = new InstancePool(
-      hullGeo,
+      shipHull(),
       new THREE.MeshStandardNodeMaterial({ vertexColors: true, roughness: 0.55, metalness: 0.2, flatShading: true }),
       this.group,
       64,
@@ -64,7 +77,11 @@ export class ShipRenderer {
       const x = cx + (nx - cx) * f + 0.5;
       const z = cy + (ny - cy) * f + 0.5;
       const angle = Math.atan2(ny - cy, nx - cx);
-      this.dummy.position.set(x, WATER_Y, z);
+      // V6c: lift the hull as it transits a lock between two water levels.
+      const y = isLock(this.map, cur)
+        ? WATER_Y + lockTransitY(getLockPart(this.map, cur), f, HEIGHT_STEP)
+        : WATER_Y;
+      this.dummy.position.set(x, y, z);
       this.dummy.rotation.set(0, -angle, 0);
       this.dummy.scale.setScalar(1);
       this.dummy.updateMatrix();

@@ -15,6 +15,8 @@ import { registerRailCommands } from './commands/rail';
 import { registerTrainCommands } from './commands/train';
 import { registerSignalCommands } from './commands/signal';
 import { registerStationCommands } from './commands/station';
+import { registerOrderCommands } from './commands/orders';
+import { registerSettingsCommands } from './commands/settings';
 import { registerRoadCommands } from './commands/road';
 import { registerWaterAirCommands } from './commands/waterair';
 import { registerCheatCommands } from './commands/cheats';
@@ -57,6 +59,8 @@ export class Simulation {
       registerDemolishCommands();
       registerSignCommands();
       registerEditorCommands();
+      registerOrderCommands();
+      registerSettingsCommands();
       commandsRegistered = true;
     }
     this.state = new GameState(seed, opts);
@@ -145,10 +149,12 @@ export class Simulation {
       // Company economy ledger: rotate on the 1st of each quarter — months
       // 0/3/6/9 (P12c; CompaniesGenStatistics, economy.cpp:677). Year-end rolls
       // per-vehicle profit to profit_last_year (vehicle.cpp:3025).
-      if (s.economy.month % 3 === 0) s.ledger.newQuarter();
+      if (s.economy.month % 3 === 0) s.ledger.newQuarter(s.companyValue(), s.performanceRating().total);
       if (cal.newYear) s.trainManager.rollProfitYear();
       // Town authority counters (P10b) decay monthly.
       s.townManager.authorityMonthly();
+      // Dynamic industry openings (opt-in; dedicated RNG, guarded).
+      s.industryManager.monthlyOpen();
     }
 
     s.trainManager.tick();
@@ -267,6 +273,11 @@ export class Simulation {
         h.u32(plane.latenessCounter | 0);
         h.u32(plane.timetableStart >>> 0);
         h.u32(plane.timetableStarted ? 1 : 0);
+      }
+      // Aircraft FTA runway-block state (V6a) — guarded on the flag, so default
+      // runs (and all pinned-hash fixtures) stay byte-identical.
+      if (s.waterAir.airportFtaEnabled) {
+        h.u32(plane.ftaHeld | 0);
       }
     }
     for (const t of s.townManager.towns.values()) {

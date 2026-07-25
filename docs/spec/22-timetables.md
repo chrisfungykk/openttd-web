@@ -150,3 +150,31 @@ breakdowns P4c). Enable via `enableTimetables()`. Per-order `travelTime`/
 `travel_time` / `wait_time` / `current_order_time` / `lateness_counter` are in
 **ticks** (15.3 stores ticks directly; GUI divides by TICKS_PER_SECOND=37 for the
 seconds display, timer_game_tick.h:75-76). No day/tick scaling in the model.
+
+## Order editing (UI-I4)
+
+The interactive order editor (order_cmd.cpp) is `src/sim/orders_edit.ts` (pure)
+behind the commands in `src/sim/commands/orders.ts`:
+
+- **order_insert** (CmdInsertOrder) — splice at `at`; orders at/after shift up, so
+  `currentOrder` and every conditional `skipTo ≥ at` advance by one.
+- **order_delete** (CmdDeleteOrder / DeleteOrderFromAllVehicles) — splice out `at`;
+  `currentOrder > at` decrements (wrapping to 0 if it runs off the end);
+  conditional targets `> at` decrement, a target `== at` resets to 0.
+- **order_move** (CmdMoveOrder) — remove+reinsert; `currentOrder` and conditional
+  targets are remapped (`remapIndex`) so they keep pointing at the same logical
+  order. The window Up/Down buttons issue adjacent moves.
+- **order_set_flags** (CmdModifyOrder MOF_LOAD/MOF_UNLOAD) — set a goto_station
+  load-unload flag; full-load↔no-load and no-unload↔transfer are mutually
+  exclusive (opposite load/unload modes).
+- **order_skip_to** (CmdSkipToOrder) — set `currentOrder` to a valid index.
+
+**Determinism**: command-created, integer, no-RNG. Nothing runs unless an
+`order_*` command is submitted, so the replay corpus is byte-identical; the
+edited `orders` array serialises through the existing v6 save path unchanged.
+
+**Documented out**: full-load-any / forced-unload / refit / non-stop / conditional
+`OT_CONDITIONAL` variable-set beyond the existing model; depot-service flag (our
+goto_depot order has no service-vs-stop field); insert-stop via a viewport
+station pick (the window offers select + delete/move/skip/flag; programmatic
+`order_insert` carries the tile) — a UI-I4 follow-on.

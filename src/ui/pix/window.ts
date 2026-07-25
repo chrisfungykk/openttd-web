@@ -36,9 +36,21 @@ export class PixWindow {
   colour: string;
   closed = false;
   /** Optional custom draw pass, run after the widget leaves (e.g. a chart). */
-  postDraw?: (ctx: CanvasRenderingContext2D, win: PixWindow) => void;
+  postDraw?: ((ctx: CanvasRenderingContext2D, win: PixWindow) => void) | undefined;
+  /**
+   * UI-I1 live-window hook: recompute the content tree from fresh sim state.
+   * Set by the opener; called by PixWindowManager.refresh() on the day boundary
+   * (OTTD OnPaint/OnInvalidateData re-read state each draw tick).
+   */
+  refresh?: () => void;
+  /** UI-I3: wheel over this window (deltaY sign scrolls a list). */
+  onWheel?: ((deltaY: number) => void) | undefined;
   private leaves: ResolvedWidget[] = [];
   private clickHandlers = new Map<number, () => void>();
+  /** UI-I3: click handlers that also receive the click's widget-local coords. */
+  private clickAtHandlers = new Map<number, (localX: number, localY: number) => void>();
+  /** UI-I3: widgets that respond to a press-drag (e.g. a scrollbar thumb). */
+  private dragHandlers = new Map<number, (localY: number) => void>();
 
   constructor(root: NWidgetPart, opts: PixWindowOpts) {
     this.root = root;
@@ -55,6 +67,21 @@ export class PixWindow {
     this.w = s.w;
     this.h = s.h + TITLE_H;
     this.leaves = assignLayout(this.root, this.x, this.y + TITLE_H, s.w, s.h);
+  }
+
+  /**
+   * UI-I1: replace the content tree (and optional custom draw pass) with a
+   * freshly-built one, then re-layout in place (position preserved, size
+   * recomputed). `postDraw` is always reassigned — pass undefined to clear a
+   * chart pass when a series empties out.
+   */
+  applyContent(
+    root: NWidgetPart,
+    postDraw?: (ctx: CanvasRenderingContext2D, win: PixWindow) => void,
+  ): void {
+    this.root = root;
+    this.postDraw = postDraw;
+    this.relayout();
   }
 
   widgetRect(id: number): ResolvedWidget | undefined {
@@ -92,8 +119,27 @@ export class PixWindow {
     this.clickHandlers.set(id, cb);
   }
 
-  handleClick(id: number): void {
+  /** UI-I3: register a click handler that receives widget-local coords (row hit-test). */
+  onClickAt(id: number, cb: (localX: number, localY: number) => void): void {
+    this.clickAtHandlers.set(id, cb);
+  }
+
+  /** UI-I3: register a press-drag handler for a widget (localY within the widget). */
+  onDrag(id: number, cb: (localY: number) => void): void {
+    this.dragHandlers.set(id, cb);
+  }
+
+  hasDrag(id: number): boolean {
+    return this.dragHandlers.has(id);
+  }
+
+  handleClick(id: number, localX = 0, localY = 0): void {
     this.clickHandlers.get(id)?.();
+    this.clickAtHandlers.get(id)?.(localX, localY);
+  }
+
+  handleDrag(id: number, localY: number): void {
+    this.dragHandlers.get(id)?.(localY);
   }
 
   moveTo(x: number, y: number): void {
@@ -118,10 +164,16 @@ export class PixWindow {
 export class PixWindowManager {
   readonly windows: PixWindow[] = [];
   private dragging: { win: PixWindow; dx: number; dy: number } | null = null;
+  /** UI-I3: an in-progress widget drag (scrollbar thumb). */
+  private widgetDrag: { win: PixWindow; id: number } | null = null;
 
   constructor(private pix: PixCanvas) {
     pix.setHitTest((x, y) => this.windows.some((w) => !w.closed && w.containsPoint(x, y)));
     pix.onPointer((e) => this.onPointer(e));
+    pix.onWheel((x, y, dy) => {
+      const w = this.topAt(x, y);
+      if (w) w.onWheel?.(dy);
+    });
   }
 
   add(w: PixWindow): PixWindow {
@@ -156,15 +208,40 @@ export class PixWindowManager {
       }
       if (e.button === 0) {
         const id = w.hitTest(e.x, e.y);
-        if (id !== undefined) w.handleClick(id);
+        if (id !== undefined) {
+          const rect = w.widgetRect(id);
+          const lx = e.x - (rect?.x ?? 0);
+          const ly = e.y - (rect?.y ?? 0);
+          // UI-I3: a press on a drag widget (scrollbar) starts a thumb drag;
+          // otherwise it's a click (which may still carry local coords).
+          if (w.hasDrag(id)) {
+            this.widgetDrag = { win: w, id };
+            w.handleDrag(id, ly);
+          } else {
+            w.handleClick(id, lx, ly);
+          }
+        }
       }
     } else if (e.type === 'move') {
       if (this.dragging) {
         this.dragging.win.moveTo(e.x - this.dragging.dx, e.y - this.dragging.dy);
+      } else if (this.widgetDrag) {
+        const { win, id } = this.widgetDrag;
+        const rect = win.widgetRect(id);
+        win.handleDrag(id, e.y - (rect?.y ?? 0));
       }
     } else if (e.type === 'up') {
       this.dragging = null;
+      this.widgetDrag = null;
     }
+  }
+
+  /**
+   * UI-I1: re-run each open window's live-refresh provider (rebuild leaves from
+   * current sim state). Throttled by the caller to the game-day boundary.
+   */
+  refresh(): void {
+    for (const w of this.windows) if (!w.closed) w.refresh?.();
   }
 
   /** Redraw all open windows. Call once per frame. */

@@ -1,0 +1,185 @@
+/**
+ * Menubar — DOM renderer for the unified top menu bar (Phase C).
+ *
+ * Renders the pure model from `menubar_model.ts`, wires click + keyboard
+ * navigation (click-outside closes; arrows/Enter/Escape when a menu is open),
+ * and maps an activated item id to a hook fn. Plain `src/ui` — no sim-import
+ * ban (toolbar.ts precedent; the lint boundary only restricts `src/sim/**` and
+ * `src/ui/pix/**`).
+ *
+ * Left of the menus sit two direct controls (pause / speed) delegating to the
+ * Toolbar instance, which calls back via `onControlsChange` (also fired by the
+ * Space hotkey) so the button glyphs stay in sync.
+ */
+
+import {
+  buildMenubarModel,
+  keyNav,
+  itemIds,
+  type Menu,
+  type MenubarState,
+} from './menubar_model';
+
+export type MenubarHooks = Record<string, () => void>;
+
+export interface MenubarControls {
+  togglePause: () => void;
+  cycleSpeed: () => void;
+  /** current control state, read to render the button glyphs. */
+  get: () => { paused: boolean; speed: number };
+  /** register a callback fired whenever paused/speed change (e.g. Space key). */
+  onChange: (cb: () => void) => void;
+}
+
+const NAV_KEYS = new Set([
+  'ArrowDown', 'ArrowUp', 'ArrowLeft', 'ArrowRight', 'Home', 'End', 'Enter', ' ', 'Escape',
+]);
+
+export class Menubar {
+  private model: Menu[] = buildMenubarModel();
+  private state: MenubarState = { openMenu: null, focusIndex: 0 };
+  private root: HTMLElement;
+  private menuEls = new Map<string, HTMLElement>();
+  private itemEls = new Map<string, HTMLElement[]>(); // menuId -> item row els (incl. separators)
+  private pauseBtn!: HTMLButtonElement;
+  private speedBtn!: HTMLButtonElement;
+
+  constructor(
+    parent: HTMLElement,
+    private hooks: MenubarHooks,
+    private controls: MenubarControls,
+  ) {
+    // fail loud in dev if a menu item has no hook
+    for (const id of itemIds(this.model)) {
+      if (!(id in hooks)) throw new Error(`Menubar: no hook for item '${id}'`);
+    }
+    this.root = document.createElement('div');
+    this.root.className = 'ottd-menubar';
+    this.root.setAttribute('role', 'menubar');
+    this.build();
+    parent.appendChild(this.root);
+
+    document.addEventListener('click', this.onDocClick);
+    document.addEventListener('keydown', this.onKeyDown, true);
+    this.controls.onChange(() => this.syncControls());
+  }
+
+  private build(): void {
+    for (const menu of this.model) {
+      const head = document.createElement('div');
+      head.className = 'ottd-mb-menu';
+      head.setAttribute('role', 'menuitem');
+      head.setAttribute('aria-haspopup', 'true');
+      head.setAttribute('aria-expanded', 'false');
+      head.tabIndex = 0;
+      head.append(document.createTextNode(menu.label));
+      head.addEventListener('click', (e) => {
+        e.stopPropagation();
+        this.setOpen(this.state.openMenu === menu.id ? null : menu.id);
+      });
+
+      const drop = document.createElement('div');
+      drop.className = 'ottd-menu';
+      drop.setAttribute('role', 'menu');
+
+      const rows: HTMLElement[] = [];
+      menu.items.forEach((item) => {
+        if (item.separator) {
+          const s = document.createElement('div');
+          s.className = 'ottd-menusep';
+          s.setAttribute('role', 'separator');
+          drop.appendChild(s);
+          rows.push(s);
+          return;
+        }
+        const row = document.createElement('div');
+        row.className = 'ottd-menuitem';
+        row.setAttribute('role', 'menuitem');
+        const label = document.createElement('span');
+        label.textContent = item.label;
+        row.appendChild(label);
+        if (item.hotkey) {
+          const hk = document.createElement('span');
+          hk.className = 'hk';
+          hk.textContent = item.hotkey;
+          row.appendChild(hk);
+        }
+        row.addEventListener('click', (e) => {
+          e.stopPropagation();
+          this.activate(item.id);
+        });
+        drop.appendChild(row);
+        rows.push(row);
+      });
+
+      head.appendChild(drop);
+      this.root.appendChild(head);
+      this.menuEls.set(menu.id, head);
+      this.itemEls.set(menu.id, rows);
+    }
+
+    // left-side controls (pause / speed) — pushed right of the menus via margin.
+    const ctl = document.createElement('div');
+    ctl.className = 'ottd-mb-ctl';
+    this.pauseBtn = document.createElement('button');
+    this.pauseBtn.className = 'ottd-mb-btn pause';
+    this.pauseBtn.title = 'Pause / Resume  (Space)';
+    this.pauseBtn.addEventListener('click', () => this.controls.togglePause());
+    this.speedBtn = document.createElement('button');
+    this.speedBtn.className = 'ottd-mb-btn speed';
+    this.speedBtn.title = 'Game speed';
+    this.speedBtn.addEventListener('click', () => this.controls.cycleSpeed());
+    ctl.append(this.pauseBtn, this.speedBtn);
+    this.root.appendChild(ctl);
+    this.syncControls();
+  }
+
+  private setOpen(menuId: string | null): void {
+    this.state = { openMenu: menuId, focusIndex: 0 };
+    this.render();
+  }
+
+  private activate(id: string): void {
+    this.state = { openMenu: null, focusIndex: 0 };
+    this.render();
+    this.hooks[id]?.();
+  }
+
+  private render(): void {
+    for (const [id, head] of this.menuEls) {
+      const open = this.state.openMenu === id;
+      head.classList.toggle('open', open);
+      head.setAttribute('aria-expanded', String(open));
+      const rows = this.itemEls.get(id)!;
+      rows.forEach((r, i) => r.classList.toggle('focus', open && i === this.state.focusIndex));
+    }
+  }
+
+  private syncControls(): void {
+    const c = this.controls.get();
+    this.pauseBtn.textContent = c.paused ? '▶' : '⏸';
+    this.pauseBtn.classList.toggle('active', c.paused);
+    this.speedBtn.textContent = `»${c.speed}×`;
+    this.speedBtn.classList.toggle('active', c.speed > 1);
+  }
+
+  private onDocClick = (): void => {
+    if (this.state.openMenu !== null) this.setOpen(null);
+  };
+
+  private onKeyDown = (e: KeyboardEvent): void => {
+    if (this.state.openMenu === null || !NAV_KEYS.has(e.key)) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const { state, activate } = keyNav(this.state, this.model, e.key);
+    this.state = state;
+    this.render();
+    if (activate) this.hooks[activate]?.();
+  };
+
+  destroy(): void {
+    document.removeEventListener('click', this.onDocClick);
+    document.removeEventListener('keydown', this.onKeyDown, true);
+    this.root.remove();
+  }
+}

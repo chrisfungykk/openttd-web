@@ -11,7 +11,7 @@ import { deflateSync, inflateSync, strToU8, strFromU8 } from 'fflate';
 import { GameState } from './state';
 import { Simulation } from './simulation';
 import { Train, TrainState, bumpTrainIds, type TrainManagerState } from './train';
-import { Station } from './station';
+import { Station, CA_TRAIN } from './station';
 import { Town } from './town';
 import { Industry } from './industry';
 import { INDUSTRY_SPECS } from './data/industries';
@@ -85,7 +85,7 @@ interface SaveData {
   /** Water/air-manager breakdown flags (P4f). */
   waterAirMeta?: WaterAirManagerState;
   /** Quarterly company economy ledger (P12c) — observational, restored verbatim. */
-  ledger: { cur: EconomyEntry; old: EconomyEntry[]; numValid: number };
+  ledger: { cur: EconomyEntry; old: EconomyEntry[]; numValid: number; valueHistory?: number[]; perfHistory?: number[] };
   /** Subsidy offers/awards + dedicated RNG state (P9c); present only when enabled. */
   subsidies?: { subsidies: Subsidy[]; rngState: [number, number] } | undefined;
   /** Vanilla-towns manager state (T1); present only when the flag is on. */
@@ -102,6 +102,10 @@ interface SaveData {
   townBuildsEnabled?: boolean | undefined;
   /** E3: scenario-editor mode flag; present only when on. */
   editorMode?: boolean | undefined;
+  /** V6b: per-type catchment opt-in flag; present only when on. */
+  perTypeCatchmentEnabled?: boolean | undefined;
+  /** Dynamic industry-open opt-in state; present only when on. */
+  industryDynamicOpen?: { seed: number; rng: [number, number] | null } | undefined;
 }
 
 export function saveGame(sim: Simulation): Uint8Array {
@@ -202,6 +206,7 @@ export function saveGame(sim: Simulation): Uint8Array {
       crashed: rv.crashed,
       crashCtr: rv.crashCtr,
       victims: rv.victims,
+      stopped: rv.stopped,
     })),
     ships: [...s.waterAir.ships.values()].map((sh) => ({
       id: sh.id,
@@ -226,6 +231,7 @@ export function saveGame(sim: Simulation): Uint8Array {
       latenessCounter: sh.latenessCounter,
       timetableStart: sh.timetableStart,
       timetableStarted: sh.timetableStarted,
+      stopped: sh.stopped,
     })),
     aircraft: [...s.waterAir.aircraft.values()].map((ac) => ({
       id: ac.id,
@@ -247,6 +253,8 @@ export function saveGame(sim: Simulation): Uint8Array {
       crashed: ac.crashed,
       crashCtr: ac.crashCtr,
       victims: ac.victims,
+      ftaHeld: ac.ftaHeld,
+      stopped: ac.stopped,
       travelTimes: ac.travelTimes,
       waitTimes: ac.waitTimes,
       currentOrderTime: ac.currentOrderTime,
@@ -258,6 +266,7 @@ export function saveGame(sim: Simulation): Uint8Array {
       id: st.id,
       signTile: st.signTile,
       platformTiles: st.platformTiles,
+      catchmentRadius: st.catchmentRadius,
       ratingCounter: st.ratingCounter,
       goods: [...st.goods.entries()].map(([cargo, ge]) => ({ cargo, ...ge })),
     })),
@@ -308,10 +317,12 @@ export function saveGame(sim: Simulation): Uint8Array {
     land: s.land.serialize(),
     hqTile: s.hqTile,
     editorMode: s.editorMode || undefined,
+    perTypeCatchmentEnabled: s.stationManager.perTypeCatchmentEnabled || undefined,
+    industryDynamicOpen: s.industryManager.serializeDynamicOpen() ?? undefined,
     trainMeta: s.trainManager.serializeState(),
     roadVehMeta: s.roadVehicles.serializeState(),
     waterAirMeta: s.waterAir.serializeState(),
-    ledger: { cur: s.ledger.cur, old: s.ledger.old, numValid: s.ledger.numValid },
+    ledger: { cur: s.ledger.cur, old: s.ledger.old, numValid: s.ledger.numValid, valueHistory: s.ledger.valueHistory, perfHistory: s.ledger.perfHistory },
     subsidies: s.subsidyManager ? s.subsidyManager.serialize() : undefined,
   };
 
@@ -434,6 +445,7 @@ export function loadGame(bytes: Uint8Array): Simulation {
     rv.timetableStart = (rd['timetableStart'] as number) ?? 0;
     rv.timetableStarted = (rd['timetableStarted'] as boolean) ?? false;
     rv.crashed = (rd['crashed'] as boolean) ?? false;
+    rv.stopped = (rd['stopped'] as boolean) ?? false;
     rv.crashCtr = (rd['crashCtr'] as number) ?? 0;
     rv.victims = (rd['victims'] as number) ?? 0;
     s.roadVehicles.vehicles.set(rv.id, rv);
@@ -466,6 +478,7 @@ export function loadGame(bytes: Uint8Array): Simulation {
     sh.latenessCounter = (shd['latenessCounter'] as number) ?? 0;
     sh.timetableStart = (shd['timetableStart'] as number) ?? 0;
     sh.timetableStarted = (shd['timetableStarted'] as boolean) ?? false;
+    sh.stopped = (shd['stopped'] as boolean) ?? false;
     s.waterAir.ships.set(sh.id, sh);
   }
 
@@ -497,8 +510,12 @@ export function loadGame(bytes: Uint8Array): Simulation {
     ac.latenessCounter = (acd['latenessCounter'] as number) ?? 0;
     ac.timetableStart = (acd['timetableStart'] as number) ?? 0;
     ac.timetableStarted = (acd['timetableStarted'] as boolean) ?? false;
+    ac.ftaHeld = (acd['ftaHeld'] as number) ?? -1; // V6a (BLOCK_NONE default pre-save)
+    ac.stopped = (acd['stopped'] as boolean) ?? false;
     s.waterAir.aircraft.set(ac.id, ac);
   }
+  // V6a: rebuild the airport runway reservations from the loaded planes.
+  s.waterAir.rebuildAirportReservations();
 
   // P13c: bump the global id allocators past the loaded max so vehicles bought
   // after a mid-session load can't reuse an existing id.
@@ -515,6 +532,7 @@ export function loadGame(bytes: Uint8Array): Simulation {
   for (const sd of data.stations) {
     const st = new Station(sd['id'] as number, sd['signTile'] as number);
     st.platformTiles = sd['platformTiles'] as number[];
+    st.catchmentRadius = (sd['catchmentRadius'] as number) ?? CA_TRAIN; // V6b (default pre-save)
     st.ratingCounter = sd['ratingCounter'] as number;
     for (const g of sd['goods'] as Array<Record<string, unknown>>) {
       const ge = st.goods.get(g['cargo'] as string);
@@ -572,6 +590,8 @@ export function loadGame(bytes: Uint8Array): Simulation {
   }
   if (data.newTownsEnabled) s.townManager.newTownsEnabled = true;
   if (data.townBuildsEnabled) s.townManager.townBuildsEnabled = true;
+  if (data.perTypeCatchmentEnabled) s.stationManager.perTypeCatchmentEnabled = true;
+  if (data.industryDynamicOpen) s.industryManager.restoreDynamicOpen(data.industryDynamicOpen);
 
   // E1: signs + owned land + HQ tile (pre-v6 saves omit → empty/null defaults).
   if (data.signs) s.signs.restore(data.signs);
@@ -595,6 +615,8 @@ export function loadGame(bytes: Uint8Array): Simulation {
     s.ledger.cur = data.ledger.cur;
     s.ledger.old = data.ledger.old;
     s.ledger.numValid = data.ledger.numValid;
+    s.ledger.valueHistory = data.ledger.valueHistory ?? [];
+    s.ledger.perfHistory = data.ledger.perfHistory ?? [];
   }
 
   // Subsidies (P9c) — recreate the manager (own RNG) then restore offers + state.

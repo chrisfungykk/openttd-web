@@ -9,6 +9,7 @@ import * as THREE from 'three/webgpu';
 import { Simulation, DAY_TICKS, MILLISECONDS_PER_TICK } from '../sim';
 import { TileType } from '../sim/map';
 import { TerrainRenderer } from '../render/terrain';
+import { TerrainDetailRenderer } from '../render/terrain_detail';
 import { TreeRenderer } from '../render/trees';
 import { RailRenderer } from '../render/rail';
 import { TrainRenderer } from '../render/trains';
@@ -41,28 +42,30 @@ import { PixCanvas } from '../ui/pix/canvas';
 import { PixWindowManager, type PixWindow } from '../ui/pix/window';
 import { openDemoWindow } from '../ui/pix/demo';
 import { openErrorWindow } from '../ui/pix/dialog';
-import { openBuildToolbar } from '../ui/pix/toolbar_build';
+import { Menubar, type MenubarHooks } from '../ui/menubar';
 import { openRailToolbar } from '../ui/pix/toolbar_rail';
 import { openRoadToolbar } from '../ui/pix/toolbar_road';
 import { openLandToolbar } from '../ui/pix/toolbar_land';
 import { openEditorToolbar } from '../ui/pix/toolbar_editor';
 import { openLandInfo } from '../ui/pix/window_landinfo';
-import { openTownView } from '../ui/pix/window_townview';
 import { openStationView } from '../ui/pix/window_stationview';
-import { openFleetList } from '../ui/pix/window_fleetlist';
+import { openListWindow } from '../ui/pix/window_list';
 import { openOrders } from '../ui/pix/window_orders';
 import { orderLines } from '../ui/order_format';
 import { openVehicleDetails } from '../ui/pix/window_vehicledetails';
-import { vehicleDetailLines } from '../ui/vehicle_details';
+import { vehicleDetailLines, simpleVehicleDetailLines } from '../ui/vehicle_details';
+import { newsHistoryRows, newsItemText, type NewsHistoryItem } from '../ui/news_history';
+import { paymentRateSeries } from '../ui/payment_rates';
 import { engineRunningCost } from '../sim/data/rail_engines';
 import { openIndustryView } from '../ui/pix/window_industryview';
 import { openCompanyStats } from '../ui/pix/window_companystats';
 import { openGraph } from '../ui/pix/window_graph';
+import { openTownAuthority } from '../ui/pix/window_townauthority';
+import { objectAtTile } from './object_pick';
 import { openWaterToolbar } from '../ui/pix/toolbar_water';
 import { openAirToolbar } from '../ui/pix/toolbar_air';
 import { openSignList } from '../ui/pix/window_signs';
 import { openHangarList } from '../ui/pix/window_hangar';
-import { openWindowsToolbar } from '../ui/pix/toolbar_windows';
 import {
   openNews, openGraphs, openSubsidies, openCompany, openSettings, openHelp,
 } from '../ui/pix/windows_w';
@@ -143,6 +146,8 @@ async function startGame(sim: Simulation, veil: HTMLElement): Promise<void> {
 
   const terrain = new TerrainRenderer(map, sim.state.landscape);
   scene.add(terrain.group);
+  const terrainDetail = new TerrainDetailRenderer(map); // G6c rock/field/river detail
+  scene.add(terrainDetail.group);
   const waterRenderer = new WaterRenderer(map); // G-P5 animated water (TSL)
   scene.add(waterRenderer.group);
   const treeRenderer = new TreeRenderer(map);
@@ -258,6 +263,9 @@ async function startGame(sim: Simulation, veil: HTMLElement): Promise<void> {
     onTogglePerf: () => perfHud.toggle(),
     // UI1 click-to-scroll: a minimap tile maps 1:1 to world (tile == world unit).
     onMinimapClick: (tx, ty) => cam.centerOn(tx, ty),
+    // UI1 view-box: the camera footprint ≈ a square around the target, its side
+    // scaling with the zoom distance (tile == world unit).
+    getViewBox: () => ({ cx: cam.target.x, cz: cam.target.z, spanX: cam.distance, spanZ: cam.distance }),
   });
 
   // ---- pixel widget engine (U2a): canvas overlay above three.js, below HTML
@@ -335,16 +343,177 @@ async function startGame(sim: Simulation, veil: HTMLElement): Promise<void> {
     openOnce('editor', () => openEditorToolbar(pixMgr, {
       setTool, submit: submitCmd, isEditor: () => sim.state.editorMode,
     }));
-  openBuildToolbar(pixMgr, { openLand, openRail, openRoad, openWater, openAir, openEditor });
+  // Phase C: unified top menu bar (Build / Windows / View / Game). Replaces the
+  // two pix strips (toolbar_build + toolbar_windows). Hook fns fire on click,
+  // after the `__open*` globals below are assigned, so referencing them lazily
+  // is safe. The pause/speed direct controls delegate to the Toolbar instance.
+  const gwin = window as unknown as Record<string, (a?: number) => void>;
 
-  // Track W: parity windows toolbar (news / finances / subsidies / company / settings / help).
-  openWindowsToolbar(pixMgr, {
-    openNews: () => openOnce('w-news', () => openNews(pixMgr, sim)),
-    openGraphs: () => openOnce('w-fin', () => openGraphs(pixMgr, sim)),
-    openSubsidies: () => openOnce('w-sub', () => openSubsidies(pixMgr, sim)),
-    openCompany: () => openOnce('w-co', () => openCompany(pixMgr, sim, { setTool })),
-    openSettings: () => openOnce('w-set', () => openSettings(pixMgr, sim, { onSave: () => void saveNow() })),
-    openHelp: () => openOnce('w-help', () => openHelp(pixMgr)),
+  // pD2: per-kind vehicle-details opener. Trains keep their rich pane (consist
+  // weight/power/profit/reliability + Orders/Depot/Clone); road/ship/aircraft
+  // get the lighter per-type pane + Start/Stop (+ Clone for road). All actions
+  // enqueue commands (command-stream → determinism-safe).
+  const openVehDetails = (kind: 'train' | 'road' | 'ship' | 'aircraft', id?: number): void => {
+    const s = sim.state;
+    if (kind === 'train') {
+      const trainOf = () => typeof id === 'number'
+        ? s.trainManager.trains.get(id) : [...s.trainManager.trains.values()][0];
+      const t0 = trainOf();
+      const title = t0 ? `Train #${t0.id}` : 'Vehicle';
+      const provider = (): string[] => {
+        const t = trainOf();
+        if (!t) return [];
+        const capMap = new Map<string, number>();
+        for (const p of t.parts) {
+          if (p.spec.cargo && p.spec.capacity > 0) {
+            capMap.set(p.spec.cargo, (capMap.get(p.spec.cargo) ?? 0) + p.spec.capacity);
+          }
+        }
+        const priceOf = (base: number): number => s.prices.computeBase(base);
+        const runningCost = t.parts.reduce((sum, p) => sum + engineRunningCost(p.spec, priceOf), 0);
+        return vehicleDetailLines({
+          ageYears: Math.floor((s.tick - t.buildTick) / (DAY_TICKS * 365)),
+          maxAgeYears: t.parts[0]?.spec.baseLife ?? 0,
+          runningCost,
+          maxSpeed: t.cache.maxSpeed === 0xffff ? 0 : t.cache.maxSpeed,
+          weight: t.cache.weight,
+          power: t.cache.power,
+          profitThisYear: t.profitThisYear,
+          profitLastYear: t.profitLastYear,
+          reliability: t.breakdown ? Math.trunc((t.breakdown.reliability * 100) / 0xffff) : 100,
+          breakdownsSince: t.breakdown?.breakdownsSinceService ?? 0,
+          capacities: [...capMap.entries()].map(([cargo, amount]) => ({ cargo, amount })),
+        });
+      };
+      const actions = t0
+        ? [
+            { text: 'Orders', onClick: (): void => gwin['__openOrders']!(t0.id) },
+            { text: 'Start/Stop', onClick: (): void => submitCmd('vehicle_start_stop', { train: t0.id }) },
+            { text: 'Depot', onClick: (): void => submitCmd('vehicle_send_to_depot', { train: t0.id }) },
+            { text: 'Clone', onClick: (): void => submitCmd('vehicle_clone', { train: t0.id }) },
+          ]
+        : [];
+      openOnce(`vehdetails:train:${t0?.id ?? '-'}`, () => openVehicleDetails(pixMgr, title, provider, actions));
+      return;
+    }
+    if (typeof id !== 'number') return;
+    if (kind === 'road') {
+      const get = () => s.roadVehicles.vehicles.get(id);
+      if (!get()) return;
+      const provider = (): string[] => {
+        const v = get();
+        if (!v) return [];
+        return simpleVehicleDetailLines({
+          kind: 'Road', name: v.spec.name ?? String(v.spec.id), state: v.state,
+          maxSpeed: v.spec.maxSpeed, speedUnit: 'km/h (½-units)', loaded: v.cargoAmount,
+          stops: v.stops.length, crashed: v.crashed,
+          capacities: v.spec.capacity > 0 ? [{ cargo: v.spec.cargo, amount: v.spec.capacity }] : [],
+        });
+      };
+      const actions = [
+        { text: 'Start/Stop', onClick: (): void => submitCmd('vehicle_start_stop', { id, kind: 'road' }) },
+        { text: 'Clone', onClick: (): void => submitCmd('vehicle_clone', { id, kind: 'road' }) },
+      ];
+      openOnce(`vehdetails:road:${id}`, () => openVehicleDetails(pixMgr, `Road #${id}`, provider, actions));
+      return;
+    }
+    if (kind === 'ship') {
+      const get = () => s.waterAir.ships.get(id);
+      if (!get()) return;
+      const provider = (): string[] => {
+        const v = get();
+        if (!v) return [];
+        return simpleVehicleDetailLines({
+          kind: 'Ship', name: v.spec.name ?? String(v.spec.id), state: v.state,
+          maxSpeed: v.spec.maxSpeed, speedUnit: 'km/h', loaded: v.cargoAmount,
+          stops: v.stops.length,
+          capacities: v.spec.capacity > 0 ? [{ cargo: v.spec.cargo, amount: v.spec.capacity }] : [],
+        });
+      };
+      const actions = [
+        { text: 'Start/Stop', onClick: (): void => submitCmd('vehicle_start_stop', { id, kind: 'ship' }) },
+      ];
+      openOnce(`vehdetails:ship:${id}`, () => openVehicleDetails(pixMgr, `Ship #${id}`, provider, actions));
+      return;
+    }
+    // aircraft
+    const get = () => s.waterAir.aircraft.get(id);
+    if (!get()) return;
+    const provider = (): string[] => {
+      const v = get();
+      if (!v) return [];
+      return simpleVehicleDetailLines({
+        kind: 'Aircraft', name: v.spec.name ?? String(v.spec.id), state: v.state,
+        maxSpeed: v.spec.maxSpeedUnits, speedUnit: 'units', loaded: v.paxAboard + v.mailAboard,
+        stops: v.stops.length, crashed: v.crashed,
+        capacities: [
+          { cargo: 'passengers', amount: v.spec.passengerCapacity },
+          { cargo: 'mail', amount: v.spec.mailCapacity },
+        ],
+      });
+    };
+    const actions = [
+      { text: 'Start/Stop', onClick: (): void => submitCmd('vehicle_start_stop', { id, kind: 'air' }) },
+    ];
+    openOnce(`vehdetails:air:${id}`, () => openVehicleDetails(pixMgr, `Aircraft #${id}`, provider, actions));
+  };
+
+  // pD3: message/news history — a scrollable, live list over the news archive
+  // (news_gui.cpp MessageHistoryWindow). A row click reopens that item's text.
+  const openNewsHistory = (): void => {
+    let items: NewsHistoryItem[] = [];
+    const provider = (): string[] => {
+      items = [...sim.state.news.items].reverse() as NewsHistoryItem[];
+      return newsHistoryRows(items);
+    };
+    openOnce('news', () => openListWindow(pixMgr, provider, {
+      title: 'Message History',
+      width: 340,
+      visibleRows: 12,
+      onRowClick: (i): void => {
+        const it = items[i];
+        if (it) void openErrorWindow(pixMgr, newsItemText(it));
+      },
+    }));
+  };
+
+  const menubarHooks: MenubarHooks = {
+    'build.land': openLand,
+    'build.rail': openRail,
+    'build.road': openRoad,
+    'build.water': openWater,
+    'build.air': openAir,
+    'build.editor': openEditor,
+    'win.news': openNewsHistory,
+    'win.finances': () => openOnce('w-fin', () => openGraphs(pixMgr, sim)),
+    'win.graphs': () => {
+      gwin['__openProfitGraph']!(); gwin['__openIncomeGraph']!(); gwin['__openCargoGraph']!();
+      gwin['__openValueGraph']!(); gwin['__openPerformanceGraph']!();
+      // pD4: cargo payment-rates graph (legend click-to-exclude via pD1).
+      openOnce('paymentrates', () => openGraph(pixMgr, 'Cargo Payment Rates', () => ({ series: paymentRateSeries() })));
+    },
+    'win.subsidies': () => openOnce('w-sub', () => openSubsidies(pixMgr, sim)),
+    'win.company': () => openOnce('w-co', () => openCompany(pixMgr, sim, { setTool })),
+    'win.costats': () => gwin['__openCompanyStats']!(),
+    'win.fleet': () => gwin['__openFleet']!(),
+    'win.towns': () => gwin['__openTownView']!(),
+    'win.stations': () => gwin['__openStationList']!(),
+    'win.industries': () => gwin['__openIndustryView']!(),
+    'win.settings': () => openOnce('w-set', () => openSettings(pixMgr, sim, { onSave: () => void saveNow(), submit: submitCmd })),
+    'win.help': () => openOnce('w-help', () => openHelp(pixMgr)),
+    'view.map': () => toolbar.openMinimap(),
+    'view.rotateCCW': () => cam.snapRotate(-1),
+    'view.rotateCW': () => cam.snapRotate(1),
+    'view.iso': () => cam.toggleIso(),
+    'view.perf': () => perfHud.toggle(),
+    'game.save': () => void saveNow(),
+    'game.menu': () => location.reload(),
+  };
+  new Menubar(container!, menubarHooks, {
+    togglePause: () => toolbar.togglePause(),
+    cycleSpeed: () => toolbar.cycleSpeed(),
+    get: () => ({ paused: toolbar.controls.paused, speed: toolbar.controls.speed }),
+    onChange: (cb) => toolbar.onControlsChange(cb),
   });
   // QA hook: open every Track-W window (smoke — must not throw).
   (window as unknown as Record<string, unknown>)['__openAllW'] = (): void => {
@@ -352,7 +521,7 @@ async function startGame(sim: Simulation, veil: HTMLElement): Promise<void> {
     openGraphs(pixMgr, sim);
     openSubsidies(pixMgr, sim);
     openCompany(pixMgr, sim, { setTool });
-    openSettings(pixMgr, sim, { onSave: () => void saveNow() });
+    openSettings(pixMgr, sim, { onSave: () => void saveNow(), submit: submitCmd });
     openHelp(pixMgr);
   };
   Object.assign(window as unknown as Record<string, unknown>, {
@@ -378,144 +547,292 @@ async function startGame(sim: Simulation, veil: HTMLElement): Promise<void> {
       openOnce('landinfo', () => openLandInfo(pixMgr, rows));
     },
     // UI3: Town Directory window (population / houses / growth / city).
+    // UI-I1: provider re-reads the town manager each day-boundary refresh.
+    // UI-I3 cont: scrollable list; a row click centres the viewport on the town.
     __openTownView: (): void => {
-      const rows = [...sim.state.townManager.towns.values()]
-        .sort((a, b) => b.population - a.population)
-        .map((t) => `${t.isCity ? '★ ' : ''}${t.name}: pop ${t.population} · ${t.numHouses} houses · ${t.growing ? 'growing' : 'stable'}`);
-      openOnce('townview', () => openTownView(pixMgr, rows));
+      let entries: { text: string; x: number; y: number; id: number }[] = [];
+      const provider = (): string[] => {
+        entries = [...sim.state.townManager.towns.values()]
+          .sort((a, b) => b.population - a.population)
+          .map((t) => ({
+            text: `${t.isCity ? '★ ' : ''}${t.name}: pop ${t.population} · ${t.numHouses} houses · ${t.growing ? 'growing' : 'stable'}`,
+            x: map.tileX(t.xy),
+            y: map.tileY(t.xy),
+            id: t.id,
+          }));
+        return entries.map((e) => e.text);
+      };
+      openOnce('townview', () => openListWindow(pixMgr, provider, {
+        title: 'Town Directory',
+        width: 300,
+        visibleRows: 12,
+        // Row click: centre the viewport + open the town's local-authority window.
+        onRowClick: (i): void => {
+          const e = entries[i];
+          if (e) { cam.centerOn(e.x, e.y); gwin['__openTownAuthority']!(e.id); }
+        },
+      }));
+    },
+    // UI3 cont: per-town local-authority window (rating + fund/advertise/bribe).
+    __openTownAuthority: (id?: number): void => {
+      const townOf = () => typeof id === 'number'
+        ? sim.state.townManager.towns.get(id)
+        : [...sim.state.townManager.towns.values()][0];
+      const t0 = townOf();
+      if (!t0) return;
+      const title = `${t0.name}`;
+      const provider = (): string[] => {
+        const t = townOf();
+        if (!t) return [];
+        const rating = sim.state.townManager.getRating(t, 1);
+        const bars = Math.max(0, Math.min(10, Math.round(((rating + 1000) / 2000) * 10)));
+        return [
+          `Population: ${t.population} · ${t.numHouses} houses`,
+          `Local rating: ${rating}  [${'█'.repeat(bars)}${'·'.repeat(10 - bars)}]`,
+          t.growing ? 'Growing' : 'Stable',
+        ];
+      };
+      // TownAction ids: AdvertiseSmall 0 / Medium 1 / Large 2 / FundBuildings 5 /
+      // BuyRights 6 / Bribe 7 (town_authority.ts).
+      const act = (action: number): void => submitCmd('town_action', { town: t0.id, action });
+      const actions = [
+        { text: 'Advertise S', onClick: (): void => act(0) },
+        { text: 'Advertise M', onClick: (): void => act(1) },
+        { text: 'Advertise L', onClick: (): void => act(2) },
+        { text: 'Fund builds', onClick: (): void => act(5) },
+        { text: 'Buy rights', onClick: (): void => act(6) },
+        { text: 'Bribe', onClick: (): void => act(7) },
+      ];
+      openOnce(`townauth:${t0.id}`, () => openTownAuthority(pixMgr, title, provider, actions));
+    },
+    // UI3 cont: Station directory — every station, click a row to open its view.
+    __openStationList: (): void => {
+      let entries: { text: string; id: number; x: number; y: number }[] = [];
+      const provider = (): string[] => {
+        entries = [...sim.state.stationManager.stations.values()].map((st) => {
+          const waiting = [...st.goods.values()].reduce((a, g) => a + g.waiting, 0);
+          return { text: `Station #${st.id}: ${waiting} waiting`, id: st.id, x: map.tileX(st.signTile), y: map.tileY(st.signTile) };
+        });
+        return entries.map((e) => e.text);
+      };
+      openOnce('stationlist', () => openListWindow(pixMgr, provider, {
+        title: 'Stations',
+        width: 260,
+        visibleRows: 12,
+        onRowClick: (i): void => {
+          const e = entries[i];
+          if (e) { cam.centerOn(e.x, e.y); gwin['__openStationView']!(e.id); }
+        },
+      }));
     },
     // UI3: Station view (waiting cargo + rating per cargo). Defaults to first station.
     __openStationView: (sid?: number): void => {
-      const st = typeof sid === 'number'
+      const stationOf = () => typeof sid === 'number'
         ? sim.state.stationManager.stations.get(sid)
         : [...sim.state.stationManager.stations.values()][0];
-      if (!st) { openOnce('stationview', () => openStationView(pixMgr, 'Station', [])); return; }
-      const rows = [...st.goods.entries()]
-        .filter(([, g]) => g.waiting > 0 || g.hasRating)
-        .map(([cargo, g]) => `${cargo}: ${g.waiting} waiting · rating ${Math.round((g.rating / 255) * 100)}%`);
-      openOnce('stationview', () => openStationView(pixMgr, `Station #${st.id}`, rows));
+      const st0 = stationOf();
+      const title = st0 ? `Station #${st0.id}` : 'Station';
+      const provider = (): string[] => {
+        const st = stationOf();
+        if (!st) return [];
+        return [...st.goods.entries()]
+          .filter(([, g]) => g.waiting > 0 || g.hasRating)
+          .map(([cargo, g]) => `${cargo}: ${g.waiting} waiting · rating ${Math.round((g.rating / 255) * 100)}%`);
+      };
+      openOnce(`stationview:${st0?.id ?? '-'}`, () => openStationView(pixMgr, title, provider));
     },
     // UI2: Fleet / vehicle list across all vehicle types.
+    // UI-I1: provider re-walks every manager (profits/states tick live).
+    // UI-I3: scrollable list; a row click opens that train's details pane.
     __openFleet: (): void => {
-      const s = sim.state;
-      const rows: string[] = [];
-      for (const t of s.trainManager.trains.values()) rows.push(`Train #${t.id}: ${t.parts.length} cars · state ${t.state} · £${t.profitThisYear}`);
-      for (const rv of s.roadVehicles.vehicles.values()) rows.push(`Road #${rv.id}: ${rv.spec.name ?? rv.spec.id} · state ${rv.state}${rv.crashed ? ' · CRASHED' : ''}`);
-      for (const sh of s.waterAir.ships.values()) rows.push(`Ship #${sh.id}: ${sh.spec.name ?? sh.spec.id} · state ${sh.state}`);
-      for (const ac of s.waterAir.aircraft.values()) rows.push(`Aircraft #${ac.id}: ${ac.spec.name ?? ac.spec.id} · state ${ac.state}${ac.crashed ? ' · CRASHED' : ''}`);
-      openOnce('fleet', () => openFleetList(pixMgr, rows));
+      let entries: { text: string; kind: string; id: number }[] = [];
+      const provider = (): string[] => {
+        const s = sim.state;
+        entries = [];
+        for (const t of s.trainManager.trains.values()) entries.push({ text: `Train #${t.id}: ${t.parts.length} cars · state ${t.state} · £${t.profitThisYear}`, kind: 'train', id: t.id });
+        for (const rv of s.roadVehicles.vehicles.values()) entries.push({ text: `Road #${rv.id}: ${rv.spec.name ?? rv.spec.id} · state ${rv.state}${rv.crashed ? ' · CRASHED' : ''}`, kind: 'road', id: rv.id });
+        for (const sh of s.waterAir.ships.values()) entries.push({ text: `Ship #${sh.id}: ${sh.spec.name ?? sh.spec.id} · state ${sh.state}`, kind: 'ship', id: sh.id });
+        for (const ac of s.waterAir.aircraft.values()) entries.push({ text: `Aircraft #${ac.id}: ${ac.spec.name ?? ac.spec.id} · state ${ac.state}${ac.crashed ? ' · CRASHED' : ''}`, kind: 'aircraft', id: ac.id });
+        return entries.map((e) => e.text);
+      };
+      openOnce('fleet', () => openListWindow(pixMgr, provider, {
+        title: 'Vehicle List',
+        width: 320,
+        visibleRows: 12,
+        onRowClick: (i): void => {
+          const e = entries[i];
+          // pD2: open the detail pane for the row's kind (train/road/ship/aircraft).
+          if (e) openVehDetails(e.kind as 'train' | 'road' | 'ship' | 'aircraft', e.id);
+        },
+      }));
     },
     // UI2: Vehicle orders window. Defaults to the first train.
     __openOrders: (id?: number): void => {
-      const s = sim.state;
-      const t = typeof id === 'number'
-        ? s.trainManager.trains.get(id)
-        : [...s.trainManager.trains.values()][0];
-      const title = t ? `Orders — Train #${t.id}` : 'Orders';
-      const lines = t ? orderLines(t.orders) : [];
-      openOnce('orders', () => openOrders(pixMgr, title, lines));
+      const trainOf = () => typeof id === 'number'
+        ? sim.state.trainManager.trains.get(id)
+        : [...sim.state.trainManager.trains.values()][0];
+      const t0 = trainOf();
+      const title = t0 ? `Orders — Train #${t0.id}` : 'Orders';
+      const provider = (): string[] => {
+        const t = trainOf();
+        return t ? orderLines(t.orders) : [];
+      };
+      // UI-I2 cross-nav: jump to this train's details pane.
+      const actions = t0
+        ? [{ text: 'Details', onClick: (): void => gwin['__openVehicleDetails']!(t0.id) }]
+        : [];
+      // UI-I4 order editing: the buttons enqueue order_* commands for this train
+      // (command-stream only → determinism-safe). Edits appear on the next
+      // day-boundary live refresh.
+      const edit = t0
+        ? {
+            onDelete: (sel: number): void => submitCmd('order_delete', { train: t0.id, at: sel }),
+            onMoveUp: (sel: number): void => { if (sel > 0) submitCmd('order_move', { train: t0.id, from: sel, to: sel - 1 }); },
+            onMoveDown: (sel: number): void => submitCmd('order_move', { train: t0.id, from: sel, to: sel + 1 }),
+            onSkip: (sel: number): void => submitCmd('order_skip_to', { train: t0.id, at: sel }),
+            onToggle: (sel: number, flag: string): void => {
+              const t = sim.state.trainManager.trains.get(t0.id);
+              const o = t?.orders[sel] as Record<string, unknown> | undefined;
+              const cur = o?.[flag] === true ? 1 : 0;
+              submitCmd('order_set_flags', { train: t0.id, at: sel, flag, value: cur ? 0 : 1 });
+            },
+            // UI-I4 cont: arm a viewport station pick that inserts a stop here.
+            onInsertMode: (sel: number): void => { pendingInsert = { train: t0.id, at: sel }; },
+            onInsertCond: (sel: number): void => submitCmd('order_insert', { train: t0.id, at: sel, otype: 'c', tile: 0 }),
+          }
+        : undefined;
+      openOnce(`orders:${t0?.id ?? '-'}`, () => openOrders(pixMgr, title, provider, actions, edit));
     },
-    // UI2: Vehicle details pane (age/cost/speed/reliability/capacity). First train.
-    __openVehicleDetails: (id?: number): void => {
-      const s = sim.state;
-      const t = typeof id === 'number'
-        ? s.trainManager.trains.get(id)
-        : [...s.trainManager.trains.values()][0];
-      if (!t) { openOnce('vehdetails', () => openVehicleDetails(pixMgr, 'Vehicle', [])); return; }
-      // Total capacity per cargo across the consist (train_gui.cpp:446-458).
-      const capMap = new Map<string, number>();
-      for (const p of t.parts) {
-        if (p.spec.cargo && p.spec.capacity > 0) {
-          capMap.set(p.spec.cargo, (capMap.get(p.spec.cargo) ?? 0) + p.spec.capacity);
-        }
-      }
-      const priceOf = (base: number): number => s.prices.computeBase(base);
-      const runningCost = t.parts.reduce((sum, p) => sum + engineRunningCost(p.spec, priceOf), 0);
-      const lines = vehicleDetailLines({
-        ageYears: Math.floor((s.tick - t.buildTick) / (DAY_TICKS * 365)),
-        maxAgeYears: t.parts[0]?.spec.baseLife ?? 0,
-        runningCost,
-        maxSpeed: t.cache.maxSpeed === 0xffff ? 0 : t.cache.maxSpeed,
-        weight: t.cache.weight,
-        power: t.cache.power,
-        profitThisYear: t.profitThisYear,
-        profitLastYear: t.profitLastYear,
-        reliability: t.breakdown ? Math.trunc((t.breakdown.reliability * 100) / 0xffff) : 100,
-        breakdownsSince: t.breakdown?.breakdownsSinceService ?? 0,
-        capacities: [...capMap.entries()].map(([cargo, amount]) => ({ cargo, amount })),
-      });
-      openOnce('vehdetails', () => openVehicleDetails(pixMgr, `Train #${t.id}`, lines));
-    },
+    // UI2/pD2: Vehicle details pane. Defaults to the first train; the fleet list
+    // dispatches per-kind via openVehDetails (train/road/ship/aircraft).
+    __openVehicleDetails: (id?: number): void => openVehDetails('train', id),
     // UI3: Industry view (production + accepted cargo). Defaults to first industry.
     __openIndustryView: (id?: number): void => {
-      const ind = typeof id === 'number'
+      const indOf = () => typeof id === 'number'
         ? sim.state.industryManager.industries.get(id)
         : [...sim.state.industryManager.industries.values()][0];
-      if (!ind) { openOnce('industryview', () => openIndustryView(pixMgr, 'Industry', [])); return; }
-      const prod = ind.spec.produces.map((p, i) => `produces ${p.cargo}: ${ind.waiting[i] ?? 0} waiting (rate ${ind.rates[i] ?? 0})`);
-      const acc = ind.spec.accepts.length ? [`accepts: ${ind.spec.accepts.join(', ')}`] : [];
-      const rows = [`${ind.spec.name} ${ind.closed ? '(CLOSED)' : ''}`, ...prod, ...acc];
-      openOnce('industryview', () => openIndustryView(pixMgr, `Industry #${ind.id}`, rows));
+      const ind0 = indOf();
+      const title = ind0 ? `Industry #${ind0.id}` : 'Industry';
+      const provider = (): string[] => {
+        const ind = indOf();
+        if (!ind) return [];
+        const prod = ind.spec.produces.map((p, i) => `produces ${p.cargo}: ${ind.waiting[i] ?? 0} waiting (rate ${ind.rates[i] ?? 0})`);
+        const acc = ind.spec.accepts.length ? [`accepts: ${ind.spec.accepts.join(', ')}`] : [];
+        return [`${ind.spec.name} ${ind.closed ? '(CLOSED)' : ''}`, ...prod, ...acc];
+      };
+      openOnce(`industryview:${ind0?.id ?? '-'}`, () => openIndustryView(pixMgr, title, provider));
     },
     // UI4: company league / graph figures (performance, value, quarter economy).
+    // UI-I1: provider rebuilds figures + chart series each refresh (graphs grow).
     __openCompanyStats: (): void => {
-      const s = sim.state;
-      const perf = s.performanceRating();
-      const q = s.ledger.cur;
-      const delivered = Object.values(q.delivered).reduce((a, b) => a + b, 0);
-      const rows = [
-        `Performance: ${perf.total} / 1000`,
-        `Company value: £${s.companyValue()}`,
-        `Cash: £${s.money}  ·  Loan: £${s.loan}`,
-        `This quarter — income £${q.income}, expenses £${q.expenses}`,
-        `Delivered this quarter: ${delivered} units`,
-      ];
-      // UI4 chart: quarter-net (income+expenses) history, oldest→newest (old[0]
-      // is the most recent quarter, so reverse for a left-to-right timeline).
-      const net = s.ledger.old.map((e) => e.income + e.expenses).reverse();
-      const series = net.length > 0
-        ? [{ values: net, colour: '#5fd08a', label: 'Company net' }]
-        : [];
-      // X-axis date ticks (UI4d): the leftmost column is `net.length` quarters
-      // before the current game month; each column steps forward one quarter.
-      const startMonths = s.economy.year * 12 + s.economy.month - net.length * 3;
-      const startYear = Math.floor(startMonths / 12);
-      const xLabels = net.length > 0
-        ? { month: startMonths - startYear * 12, year: startYear, increment: 3 }
-        : undefined;
-      openOnce('companystats', () => openCompanyStats(pixMgr, rows, series, xLabels));
+      const provider = () => {
+        const s = sim.state;
+        const perf = s.performanceRating();
+        const q = s.ledger.cur;
+        const delivered = Object.values(q.delivered).reduce((a, b) => a + b, 0);
+        const rows = [
+          `Performance: ${perf.total} / 1000`,
+          `Company value: £${s.companyValue()}`,
+          `Cash: £${s.money}  ·  Loan: £${s.loan}`,
+          `This quarter — income £${q.income}, expenses £${q.expenses}`,
+          `Delivered this quarter: ${delivered} units`,
+        ];
+        // UI4 chart: quarter-net (income+expenses) history, oldest→newest (old[0]
+        // is the most recent quarter, so reverse for a left-to-right timeline).
+        const net = s.ledger.old.map((e) => e.income + e.expenses).reverse();
+        const series = net.length > 0
+          ? [{ values: net, colour: '#5fd08a', label: 'Company net' }]
+          : [];
+        // X-axis date ticks (UI4d): the leftmost column is `net.length` quarters
+        // before the current game month; each column steps forward one quarter.
+        const startMonths = s.economy.year * 12 + s.economy.month - net.length * 3;
+        const startYear = Math.floor(startMonths / 12);
+        const xLabels = net.length > 0
+          ? { month: startMonths - startYear * 12, year: startYear, increment: 3 }
+          : undefined;
+        return { rows, series, ...(xLabels ? { xLabels } : {}) };
+      };
+      openOnce('companystats', () => openCompanyStats(pixMgr, provider));
     },
     // UI4: standalone economy graph windows (Operating Profit / Delivered Cargo)
     // — the same chart widget over different ledger series (graph_gui.cpp menu).
     __openProfitGraph: (): void => {
-      const s = sim.state;
-      const net = s.ledger.old.map((e) => e.income + e.expenses).reverse();
-      const series = net.length > 0
-        ? [{ values: net, colour: '#5fd08a', label: 'Operating profit' }]
-        : [];
-      const startMonths = s.economy.year * 12 + s.economy.month - net.length * 3;
-      const startYear = Math.floor(startMonths / 12);
-      const xLabels = net.length > 0
-        ? { month: startMonths - startYear * 12, year: startYear, increment: 3 }
-        : undefined;
-      openOnce('profitgraph', () => openGraph(pixMgr, 'Operating Profit Graph', series, xLabels));
+      const provider = () => {
+        const s = sim.state;
+        const net = s.ledger.old.map((e) => e.income + e.expenses).reverse();
+        const series = net.length > 0
+          ? [{ values: net, colour: '#5fd08a', label: 'Operating profit' }]
+          : [];
+        const startMonths = s.economy.year * 12 + s.economy.month - net.length * 3;
+        const startYear = Math.floor(startMonths / 12);
+        const xLabels = net.length > 0
+          ? { month: startMonths - startYear * 12, year: startYear, increment: 3 }
+          : undefined;
+        return { series, ...(xLabels ? { xLabels } : {}) };
+      };
+      openOnce('profitgraph', () => openGraph(pixMgr, 'Operating Profit Graph', provider));
     },
     __openCargoGraph: (): void => {
-      const s = sim.state;
-      const cargo = s.ledger.old
-        .map((e) => Object.values(e.delivered).reduce((a, b) => a + b, 0))
-        .reverse();
-      const series = cargo.length > 0
-        ? [{ values: cargo, colour: '#e0b64a', label: 'Delivered cargo' }]
-        : [];
-      const startMonths = s.economy.year * 12 + s.economy.month - cargo.length * 3;
-      const startYear = Math.floor(startMonths / 12);
-      const xLabels = cargo.length > 0
-        ? { month: startMonths - startYear * 12, year: startYear, increment: 3 }
-        : undefined;
-      openOnce('cargograph', () => openGraph(pixMgr, 'Delivered Cargo Graph', series, xLabels));
+      const provider = () => {
+        const s = sim.state;
+        const cargo = s.ledger.old
+          .map((e) => Object.values(e.delivered).reduce((a, b) => a + b, 0))
+          .reverse();
+        const series = cargo.length > 0
+          ? [{ values: cargo, colour: '#e0b64a', label: 'Delivered cargo' }]
+          : [];
+        const startMonths = s.economy.year * 12 + s.economy.month - cargo.length * 3;
+        const startYear = Math.floor(startMonths / 12);
+        const xLabels = cargo.length > 0
+          ? { month: startMonths - startYear * 12, year: startYear, increment: 3 }
+          : undefined;
+        return { series, ...(xLabels ? { xLabels } : {}) };
+      };
+      openOnce('cargograph', () => openGraph(pixMgr, 'Delivered Cargo Graph', provider));
+    },
+    // UI4: income / company-value / performance-history graph windows (the rest
+    // of the graph_gui.cpp menu) over the quarter history rings.
+    __openIncomeGraph: (): void => {
+      const provider = () => {
+        const s = sim.state;
+        const vals = s.ledger.old.map((e) => e.income).reverse();
+        const series = vals.length > 0 ? [{ values: vals, colour: '#6fb7ff', label: 'Income' }] : [];
+        const startMonths = s.economy.year * 12 + s.economy.month - vals.length * 3;
+        const startYear = Math.floor(startMonths / 12);
+        const xLabels = vals.length > 0 ? { month: startMonths - startYear * 12, year: startYear, increment: 3 } : undefined;
+        return { series, ...(xLabels ? { xLabels } : {}) };
+      };
+      openOnce('incomegraph', () => openGraph(pixMgr, 'Income Graph', provider));
+    },
+    __openValueGraph: (): void => {
+      const provider = () => {
+        const s = sim.state;
+        const vals = s.ledger.valueHistory.slice().reverse();
+        const series = vals.length > 0 ? [{ values: vals, colour: '#c98af0', label: 'Company value' }] : [];
+        const startMonths = s.economy.year * 12 + s.economy.month - vals.length * 3;
+        const startYear = Math.floor(startMonths / 12);
+        const xLabels = vals.length > 0 ? { month: startMonths - startYear * 12, year: startYear, increment: 3 } : undefined;
+        return { series, ...(xLabels ? { xLabels } : {}) };
+      };
+      openOnce('valuegraph', () => openGraph(pixMgr, 'Company Value Graph', provider));
+    },
+    __openPerformanceGraph: (): void => {
+      const provider = () => {
+        const s = sim.state;
+        const vals = s.ledger.perfHistory.slice().reverse();
+        const series = vals.length > 0 ? [{ values: vals, colour: '#e88a5f', label: 'Performance' }] : [];
+        const startMonths = s.economy.year * 12 + s.economy.month - vals.length * 3;
+        const startYear = Math.floor(startMonths / 12);
+        const xLabels = vals.length > 0 ? { month: startMonths - startYear * 12, year: startYear, increment: 3 } : undefined;
+        return { series, ...(xLabels ? { xLabels } : {}) };
+      };
+      openOnce('perfgraph', () => openGraph(pixMgr, 'Performance History Graph', provider));
     },
   });
+
+  // UI-I4 cont: armed order insert-stop — the next viewport station-tile click
+  // inserts a goto_station order for that station at the recorded position.
+  let pendingInsert: { train: number; at: number } | null = null;
 
   // QA hook: drive a tool programmatically over a tile (bypasses raycast).
   (window as unknown as Record<string, unknown>)['__toolTest'] = (
@@ -550,6 +867,21 @@ async function startGame(sim: Simulation, veil: HTMLElement): Promise<void> {
   renderer.domElement.addEventListener('mousedown', (e) => {
     if (e.button === 0 && !e.ctrlKey && picked && toolController.activeKind) {
       toolController.onPointerDown(picked);
+      return;
+    }
+    // UI-I2 click-object→window / UI-I4 insert-stop: with no tool active, a
+    // left-click resolves the picked object.
+    if (e.button === 0 && !e.ctrlKey && picked && !toolController.activeKind) {
+      const obj = objectAtTile(map, map.tileXY(picked.x, picked.y));
+      // Armed insert-stop: a station pick inserts a goto_station order.
+      if (pendingInsert && obj?.kind === 'station') {
+        submitCmd('order_insert', { train: pendingInsert.train, at: pendingInsert.at, otype: 's', tile: obj.id });
+        pendingInsert = null;
+        return;
+      }
+      if (obj?.kind === 'station') gwin['__openStationView']!(obj.id);
+      else if (obj?.kind === 'town') gwin['__openTownView']!();
+      else if (obj?.kind === 'industry') gwin['__openIndustryView']!(obj.id);
     }
   });
   window.addEventListener('mouseup', (e) => {
@@ -815,6 +1147,7 @@ async function startGame(sim: Simulation, veil: HTMLElement): Promise<void> {
       seenBuildVersion = buildVersion;
       houseRenderer.rebuild();
       roadRenderer.rebuild();
+      terrainDetail.rebuild(); // G6c rock/field/river detail follows town/terrain edits
     }
     if (!toolbar.controls.paused && now - lastTreeRebuild >= 1000) {
       lastTreeRebuild = now;
@@ -824,6 +1157,7 @@ async function startGame(sim: Simulation, veil: HTMLElement): Promise<void> {
     if (curDay !== lastDay) {
       lastDay = curDay;
       toolbar.refresh();
+      pixMgr.refresh(); // UI-I1: re-read sim state into open live windows.
     }
 
     // R1.5: at most one raycast per frame, from the latest cursor position.
@@ -881,6 +1215,7 @@ async function startGame(sim: Simulation, veil: HTMLElement): Promise<void> {
     const renderMs = performance.now() - r0;
     pixMgr.draw();
     toolbar.updateStatus(fps);
+    toolbar.updateMinimapView(); // UI1: live view-box tracks the camera
 
     if (perfHud.visible) {
       const info = renderer.info;

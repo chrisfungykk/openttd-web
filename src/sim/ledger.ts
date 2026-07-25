@@ -42,6 +42,13 @@ export class CompanyLedger {
   /** old[0] = the most recently completed quarter (economy.cpp:682). */
   old: EconomyEntry[] = [];
   numValid = 0;
+  /**
+   * Per-quarter company-value + performance-rating history (company_base.h
+   * old_economy: company_value / performance_history). old[0] = most recent.
+   * Observational — not hashed (feeds the value/performance graph windows).
+   */
+  valueHistory: number[] = [];
+  perfHistory: number[] = [];
 
   /**
    * Route a signed income event (economy.cpp:296,303): revenue (+) → income,
@@ -57,12 +64,20 @@ export class CompanyLedger {
     this.cur.delivered[cargo] = (this.cur.delivered[cargo] ?? 0) + amount;
   }
 
-  /** Quarterly rotation on months 0/3/6/9 (economy.cpp:677-685). */
-  newQuarter(): void {
+  /**
+   * Quarterly rotation on months 0/3/6/9 (economy.cpp:677-685). `value` +
+   * `performance` snapshot the company value + rating for the value/performance
+   * history rings (observational, unhashed).
+   */
+  newQuarter(value = 0, performance = 0): void {
     this.old.unshift(cloneEntry(this.cur)); // copy_backward + old[0]=cur
     if (this.old.length > MAX_HISTORY_QUARTERS) this.old.length = MAX_HISTORY_QUARTERS;
     this.cur = emptyEntry();
     if (this.numValid !== MAX_HISTORY_QUARTERS) this.numValid++;
+    this.valueHistory.unshift(value);
+    if (this.valueHistory.length > MAX_HISTORY_QUARTERS) this.valueHistory.length = MAX_HISTORY_QUARTERS;
+    this.perfHistory.unshift(performance);
+    if (this.perfHistory.length > MAX_HISTORY_QUARTERS) this.perfHistory.length = MAX_HISTORY_QUARTERS;
   }
 
   /**

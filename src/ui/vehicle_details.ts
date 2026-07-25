@@ -84,3 +84,42 @@ export function vehicleDetailLines(d: VehicleDetail): string[] {
   }
   return lines;
 }
+
+/**
+ * A lightweight vehicle-detail snapshot for road vehicles / ships / aircraft
+ * (pD2). These managers don't track consist weight/power/profit/reliability the
+ * way trains do, so their pane shows the fields that exist: type, state, speed,
+ * cargo capacity, current load, and route length. vehicle_gui.cpp shows the same
+ * per-type subset (RoadVehicle/Ship/Aircraft details are simpler than a train's).
+ */
+export interface SimpleVehicleDetail {
+  /** 'Road' | 'Ship' | 'Aircraft'. */
+  kind: string;
+  name: string;
+  /** Numeric sim state (matches the fleet-list wording). */
+  state: number;
+  maxSpeed: number;
+  /** 'km/h' for ships, 'units' for aircraft speed-units. */
+  speedUnit: string;
+  /** Current cargo carried. */
+  loaded: number;
+  /** Number of stops in the route loop. */
+  stops: number;
+  crashed?: boolean;
+  /** Per-cargo capacity (aircraft carry passengers + mail). */
+  capacities: CargoCapacity[];
+}
+
+export function simpleVehicleDetailLines(d: SimpleVehicleDetail): string[] {
+  const cap = d.capacities.length
+    ? d.capacities.map((c) => `${c.cargo} ${c.amount}`).join(', ')
+    : '(none)';
+  return [
+    `${d.kind}: ${d.name}${d.crashed ? ' · CRASHED' : ''}`,
+    `State: ${d.state}`,
+    `Max speed: ${d.maxSpeed} ${d.speedUnit}`,
+    `Capacity: ${cap}`,
+    `Loaded: ${d.loaded}`,
+    `Route stops: ${d.stops}`,
+  ];
+}

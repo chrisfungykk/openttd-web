@@ -23,4 +23,33 @@ export function registerTrainCommands(): void {
   registerCommand('start_train', (state, cmd) => {
     state.trainManager.startTrain(Number(cmd.payload['train']), Number(cmd.payload['dest']));
   });
+
+  // UI-I5 vehicle actions (vehicle_cmd.cpp). Command-created ⇒ opt-in by use.
+  // `kind` routes across managers (train/road/ship/air); default train for
+  // back-compat with the original {train} payload.
+  const idOf = (cmd: { payload: Record<string, number | string> }): number =>
+    Number(cmd.payload['id'] ?? cmd.payload['train']);
+
+  registerCommand('vehicle_start_stop', (state, cmd) => {
+    const id = idOf(cmd);
+    switch (String(cmd.payload['kind'] ?? 'train')) {
+      case 'road': state.roadVehicles.startStop(id); break;
+      case 'ship': state.waterAir.startStopShip(id); break;
+      case 'air': state.waterAir.startStopAircraft(id); break;
+      default: state.trainManager.startStop(id);
+    }
+  });
+
+  registerCommand('vehicle_send_to_depot', (state, cmd) => {
+    // Train-only in this subset (RV/ship/air use stop lists, not depot orders).
+    state.trainManager.sendToDepot(idOf(cmd));
+  });
+
+  registerCommand('vehicle_clone', (state, cmd) => {
+    const id = idOf(cmd);
+    const res = String(cmd.payload['kind'] ?? 'train') === 'road'
+      ? state.roadVehicles.cloneRv(id)
+      : state.trainManager.cloneTrain(id);
+    if (res.ok) state.spend(res.cost);
+  });
 }

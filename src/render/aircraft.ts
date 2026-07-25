@@ -12,7 +12,7 @@ import { GameMap } from '../sim/map';
 import { WaterAirManager, VState } from '../sim/watervehicles';
 import { StationManager } from '../sim/station';
 import { InstancePool } from './instances';
-import { box, merge } from './models';
+import { planeBody } from './vehicle_models';
 
 const PARK_Y = 0.3;
 const CRUISE_Y = 6.0;
@@ -28,15 +28,9 @@ export class AircraftRenderer {
     private wa: WaterAirManager,
     private stations: StationManager,
   ) {
-    // Fuselage + swept wings + tail fin — merged, vertex-coloured (G-P3).
-    const body = merge([
-      box(0.5, 0.11, 0.12, 0xe6ebf0, 0, 0, 0),
-      box(0.14, 0.03, 0.5, 0xc6d0da, -0.02, 0.03, 0), // wings
-      box(0.1, 0.03, 0.16, 0xc6d0da, -0.2, 0.03, 0), // tailplane
-      box(0.08, 0.12, 0.03, 0xb43a3a, -0.21, 0.05, 0), // fin
-    ]);
+    // G6d silhouette: fuselage + nose + wings + tailplane + fin + two engines.
     this.bodies = new InstancePool(
-      body,
+      planeBody(),
       new THREE.MeshStandardNodeMaterial({ vertexColors: true, roughness: 0.35, metalness: 0.5, flatShading: true }),
       this.group,
       32,

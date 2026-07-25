@@ -277,6 +277,89 @@ const XLABEL_GUTTER = 12;
 /** Row height of a single legend entry (swatch + name). */
 const LEGEND_ROW_H = 12;
 
+export interface ChartOpts {
+  numVertLines?: number;
+  theme?: Partial<ChartTheme>;
+  labels?: boolean;
+  format?: (v: number) => string;
+  /** X-axis date ticks: the leftmost column's date + months/column (default 3). */
+  xLabels?: { month: number; year: number; increment?: number };
+  /** Draw a colour-swatch + label legend row per named series below the graph. */
+  legend?: boolean;
+  /** Series labels to hide: excluded from the plot + axis range, struck in the legend. */
+  hidden?: ReadonlySet<string>;
+}
+
+/** A clickable legend row (widget-local coords when `r` is local). */
+export interface LegendRect {
+  label: string;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+export interface ChartGeometry {
+  dr: ChartRect;
+  layout: ChartLayout;
+  numVertLines: number;
+  numHoriLines: number;
+  interval: ChartInterval;
+}
+
+const isHidden = (s: ChartSeries, hidden?: ReadonlySet<string>): boolean =>
+  !!s.label && !!hidden?.has(s.label);
+
+/**
+ * Shared chart geometry (data rect + layout + interval). Pure — used by both
+ * {@link drawChart} and {@link legendRects}. The y-axis interval is computed
+ * from the *visible* series only, so hiding a series rescales the axis.
+ */
+export function chartGeometry(
+  r: ChartRect,
+  series: readonly ChartSeries[],
+  opts: ChartOpts = {},
+): ChartGeometry {
+  const gutter = opts.labels ? LABEL_GUTTER : 0;
+  const legendRows = opts.legend ? series.filter((s) => s.label).length : 0;
+  const bottomGutter = (opts.xLabels ? XLABEL_GUTTER : 0) + legendRows * LEGEND_ROW_H;
+  const dr: ChartRect = { ...r, left: r.left + gutter, bottom: r.bottom - bottomGutter };
+  const numVertLines = Math.max(
+    1,
+    opts.numVertLines ?? series.reduce((m, s) => Math.max(m, s.values.length), 1),
+  );
+  const numHoriLines = numHoriLinesFor(dr.bottom - dr.top);
+  const visible = series.filter((s) => !isHidden(s, opts.hidden));
+  const interval = valuesInterval(
+    (visible.length ? visible : series).map((s) => s.values),
+    numHoriLines,
+  );
+  const layout = chartLayout(dr, numVertLines, numHoriLines, interval);
+  return { dr, layout, numVertLines, numHoriLines, interval };
+}
+
+/**
+ * The clickable legend-row rects, top→bottom, one per *named* series (hidden
+ * included, so a struck row can be toggled back on). Coordinates match
+ * {@link drawChart}'s legend layout; pass a widget-local `r` to get local rects.
+ */
+export function legendRects(
+  r: ChartRect,
+  series: readonly ChartSeries[],
+  opts: ChartOpts = {},
+): LegendRect[] {
+  if (!opts.legend) return [];
+  const { dr, layout } = chartGeometry(r, series, opts);
+  const out: LegendRect[] = [];
+  let ly = layout.bottom + (opts.xLabels ? XLABEL_GUTTER : 0);
+  for (const s of series) {
+    if (!s.label) continue;
+    out.push({ label: s.label, x: dr.left, y: ly, w: Math.max(1, r.right - dr.left), h: LEGEND_ROW_H });
+    ly += LEGEND_ROW_H;
+  }
+  return out;
+}
+
 /**
  * Draw the grid, zero line, y-axis labels (optional), and each series'
  * polyline+dots into the data rect. Browser-tier (CDP smoke only) — the
@@ -286,39 +369,10 @@ export function drawChart(
   ctx: CanvasRenderingContext2D,
   r: ChartRect,
   series: readonly ChartSeries[],
-  opts: {
-    numVertLines?: number;
-    theme?: Partial<ChartTheme>;
-    labels?: boolean;
-    format?: (v: number) => string;
-    /** X-axis date ticks: the leftmost column's date + months/column (default 3). */
-    xLabels?: { month: number; year: number; increment?: number };
-    /** Draw a colour-swatch + label legend row per named series below the graph. */
-    legend?: boolean;
-  } = {},
+  opts: ChartOpts = {},
 ): void {
   const theme = { ...DEFAULT_THEME, ...(opts.theme ?? {}) };
-  // Reserve a left gutter for the y-axis labels when they are drawn.
-  const gutter = opts.labels ? LABEL_GUTTER : 0;
-  // Reserve a bottom gutter for the x-axis date labels + the legend rows.
-  const legendRows = opts.legend ? series.filter((s) => s.label).length : 0;
-  const bottomGutter =
-    (opts.xLabels ? XLABEL_GUTTER : 0) + legendRows * LEGEND_ROW_H;
-  const dr: ChartRect = {
-    ...r,
-    left: r.left + gutter,
-    bottom: r.bottom - bottomGutter,
-  };
-  const numVertLines = Math.max(
-    1,
-    opts.numVertLines ?? series.reduce((m, s) => Math.max(m, s.values.length), 1),
-  );
-  const numHoriLines = numHoriLinesFor(dr.bottom - dr.top);
-  const interval = valuesInterval(
-    series.map((s) => s.values),
-    numHoriLines,
-  );
-  const layout = chartLayout(dr, numVertLines, numHoriLines, interval);
+  const { dr, layout, numVertLines, numHoriLines, interval } = chartGeometry(r, series, opts);
 
   // Background.
   ctx.fillStyle = theme.base;
@@ -356,8 +410,9 @@ export function drawChart(
     ctx.restore();
   }
 
-  // Series polylines + dots.
+  // Series polylines + dots (hidden series are skipped).
   for (const s of series) {
+    if (isHidden(s, opts.hidden)) continue;
     const pts = datasetPoints(dr, layout, numVertLines, s.values);
     ctx.strokeStyle = s.colour;
     ctx.fillStyle = s.colour;
@@ -409,10 +464,15 @@ export function drawChart(
     let ly = layout.bottom + (opts.xLabels ? XLABEL_GUTTER : 0) + LEGEND_ROW_H / 2;
     for (const s of series) {
       if (!s.label) continue;
-      ctx.fillStyle = s.colour;
+      const hidden = isHidden(s, opts.hidden);
+      ctx.fillStyle = hidden ? '#4a5560' : s.colour;
       ctx.fillRect(dr.left, ly - 4, 8, 8);
-      ctx.fillStyle = '#c7d2de';
+      ctx.fillStyle = hidden ? '#6b7684' : '#c7d2de';
       ctx.fillText(s.label, dr.left + 12, ly);
+      if (hidden) {
+        const tw = ctx.measureText(s.label).width;
+        ctx.fillRect(dr.left + 12, ly, tw, 1); // strike-through
+      }
       ly += LEGEND_ROW_H;
     }
     ctx.restore();

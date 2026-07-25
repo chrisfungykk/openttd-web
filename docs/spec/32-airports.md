@@ -102,3 +102,23 @@ Determinism-safe (guarded on the existing flag). The visual node positions
 (`_airport_moving_data_*`) wire to the renderer as a follow-on. Slice order:
 country (1 runway / 2 terminals / 1 block) → commuter/city → international/metro
 → heliport/helidepot.
+
+## V6a — FTA runway-block integration
+
+The V3 FTA engine (`airport_fta.ts`, `AirportBlocks`) is wired into the aircraft
+tick behind `WaterAirManager.airportFtaEnabled` (opt-in, default off). When on,
+takeoff/landing acquire the shared runway block `BLOCK_AIRPORT_BUSY` via a
+per-station `AirportBlocks` reservation (`acquireRunway`/`releaseRunway`) instead
+of the legacy `runwayBusy` single-holder map, so two planes serialise on the
+runway through the real block model (aircraft_cmd.cpp AirportMove reservation).
+
+Each plane carries `ftaHeld` (the block it occupies, `BLOCK_NONE` = none), hashed
+only when the flag is on (guarded → corpus byte-identical) and persisted in the
+save; `rebuildAirportReservations()` re-reserves blocks from the loaded planes on
+restore so a mid-runway reservation survives a save-load.
+
+**Documented follow-on**: full node-by-node taxi (per-terminal blocks, the
+movement-position tables → renderer taxi paths). The current integration is the
+runway-contention subset — the determinism-relevant shared-block serialisation —
+using the engine's `AirportBlocks` primitive; per-terminal routing + visible
+taxiing between FTA nodes remain a dedicated follow-on per the V3 slice order.

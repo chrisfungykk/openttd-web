@@ -205,6 +205,55 @@ const CSS = `
 }
 .ottd-tbtn:hover[data-tip]::after { opacity: 1; transform: translateX(-50%) translateY(0); }
 
+/* ================= TOP MENU BAR (Phase C) ================= */
+.ottd-menubar {
+  position: absolute; top: 0; left: 0; right: 0; height: 34px; z-index: 30;
+  display: flex; align-items: stretch; gap: 2px; padding: 0 6px;
+  background: linear-gradient(180deg, var(--bg-2), var(--bg-1));
+  border-bottom: 1px solid var(--line-2);
+  box-shadow: var(--shadow), inset 0 1px 0 #ffffff08;
+  backdrop-filter: blur(10px) saturate(1.2);
+  font-family: var(--font-display); font-size: 13px; letter-spacing: .3px;
+  user-select: none;
+}
+.ottd-mb-menu {
+  position: relative; display: flex; align-items: center;
+  padding: 0 12px; height: 34px; cursor: pointer;
+  color: var(--ink-dim); border: 0; background: transparent;
+  font: inherit; transition: background .12s, color .12s;
+}
+.ottd-mb-menu:hover { color: var(--ink); background: var(--bg-3); }
+.ottd-mb-menu.open { color: var(--ink); background: var(--bg-3); }
+.ottd-mb-menu::after { content: '▾'; margin-left: 5px; font-size: 9px; opacity: .6; }
+.ottd-menu {
+  position: absolute; top: 34px; left: 0; min-width: 180px; z-index: 41;
+  display: none; flex-direction: column; padding: 4px;
+  background: linear-gradient(180deg, var(--bg-2), var(--bg-1));
+  border: 1px solid var(--line-2); border-radius: 0 0 var(--r) var(--r);
+  box-shadow: var(--shadow);
+}
+.ottd-mb-menu.open .ottd-menu { display: flex; }
+.ottd-menuitem {
+  display: flex; align-items: center; justify-content: space-between; gap: 24px;
+  padding: 6px 10px; border-radius: 5px; cursor: pointer;
+  color: var(--ink-dim); font: inherit; background: transparent; border: 0; text-align: left;
+  transition: background .1s, color .1s;
+}
+.ottd-menuitem:hover, .ottd-menuitem.focus { background: var(--bg-3); color: var(--ink); }
+.ottd-menuitem .hk { color: var(--ink-faint); font-family: var(--font-mono); font-size: 11px; }
+.ottd-menusep { height: 1px; margin: 4px 6px; background: var(--line); }
+/* left-side direct controls (pause / speed) */
+.ottd-mb-ctl { display: flex; align-items: center; gap: 3px; margin-left: auto; padding-left: 6px; }
+.ottd-mb-ctl .ottd-mb-btn {
+  height: 24px; min-width: 30px; padding: 0 8px; border-radius: 6px;
+  border: 1px solid var(--line); background: var(--bg-3); color: var(--ink-dim);
+  font: inherit; font-size: 12px; cursor: pointer; display: grid; place-items: center;
+  transition: background .12s, color .12s, border-color .12s;
+}
+.ottd-mb-ctl .ottd-mb-btn:hover { color: var(--ink); border-color: var(--line-2); }
+.ottd-mb-ctl .ottd-mb-btn.active { background: var(--go-soft); color: var(--go); border-color: #3fd17a55; }
+.ottd-mb-ctl .speed { font-family: var(--font-mono); min-width: 40px; }
+
 /* ================= BOTTOM STATUS BAR ================= */
 .ottd-status {
   position: absolute; left: 0; right: 0; bottom: 0; height: 34px; z-index: 25;

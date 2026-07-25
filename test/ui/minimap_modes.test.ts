@@ -9,6 +9,7 @@ import { ClearGround, makeClear } from '../../src/sim/clear';
 import {
   minimapColor,
   minimapClickToTile,
+  minimapViewRect,
   MinimapMode,
   MINIMAP_MODE_NAMES,
 } from '../../src/ui/minimap_modes';
@@ -91,5 +92,29 @@ describe('UI1 minimap click-to-scroll', () => {
 
   it('degenerate zero-size display → tile 0', () => {
     expect(minimapClickToTile(10, 10, 0, 0, 64, 64)).toEqual({ tileX: 0, tileY: 0 });
+  });
+});
+
+describe('UI1 minimap view-box overlay', () => {
+  it('centres a small view rect on the camera target', () => {
+    // 64-tile map, 256px canvas → 4px/tile. Camera at (32,32), 16-tile span.
+    const r = minimapViewRect(32, 32, 16, 16, 64, 64, 256, 256);
+    expect(r.w).toBe(64); // 16 tiles × 4px
+    expect(r.h).toBe(64);
+    expect(r.x).toBe((32 - 8) * 4); // 96
+    expect(r.y).toBe(96);
+  });
+
+  it('clamps a view larger than the map to the full canvas', () => {
+    const r = minimapViewRect(32, 32, 200, 200, 64, 64, 256, 256);
+    expect(r).toEqual({ x: 0, y: 0, w: 256, h: 256 });
+  });
+
+  it('clamps a corner view to the canvas edge (no negative origin)', () => {
+    const r = minimapViewRect(0, 0, 16, 16, 64, 64, 256, 256);
+    expect(r.x).toBe(0);
+    expect(r.y).toBe(0);
+    expect(r.w).toBe(32); // half the 64px span is off the top-left → clipped
+    expect(r.h).toBe(32);
   });
 });

@@ -9,28 +9,36 @@
 import { PixWindow, type PixWindowManager } from './window';
 import { vbox, label, panel } from './widget';
 import { drawChart, type ChartSeries, type ChartRect } from './chart';
+import type { NWidgetPart } from './types';
 
 const CHART_ID = 900;
 const CHART_W = 260;
 const CHART_H = 120;
 
+export interface CompanyStatsData {
+  rows: string[];
+  series?: ChartSeries[];
+  xLabels?: { month: number; year: number; increment?: number };
+}
+
+type DrawPass = (ctx: CanvasRenderingContext2D, win: PixWindow) => void;
+
 export function openCompanyStats(
   mgr: PixWindowManager,
-  rows: string[],
-  series: ChartSeries[] = [],
-  xLabels?: { month: number; year: number; increment?: number },
+  provider: () => CompanyStatsData,
 ): PixWindow {
-  const body = rows.map((s) => label(s, { minWidth: CHART_W, minHeight: 14 }));
-  const children = [label('Company League', { minWidth: CHART_W, minHeight: 16 })];
-  if (series.some((s) => s.values.length > 0)) {
-    children.push(panel({ id: CHART_ID, minWidth: CHART_W, minHeight: CHART_H }));
-  }
-  children.push(...body);
-  const root = vbox(children, { space: 2, pad: [3, 3, 3, 3] });
-  const win = new PixWindow(root, { title: 'Company', x: 210, y: 80 });
-
-  if (series.some((s) => s.values.length > 0)) {
-    win.postDraw = (ctx, w): void => {
+  const build = (): { root: NWidgetPart; postDraw?: DrawPass } => {
+    const { rows, series = [], xLabels } = provider();
+    const hasData = series.some((s) => s.values.length > 0);
+    const body = rows.map((s) => label(s, { minWidth: CHART_W, minHeight: 14 }));
+    const children = [label('Company League', { minWidth: CHART_W, minHeight: 16 })];
+    if (hasData) {
+      children.push(panel({ id: CHART_ID, minWidth: CHART_W, minHeight: CHART_H }));
+    }
+    children.push(...body);
+    const root = vbox(children, { space: 2, pad: [3, 3, 3, 3] });
+    if (!hasData) return { root };
+    const postDraw: DrawPass = (ctx, w): void => {
       const box = w.widgetRect(CHART_ID);
       if (!box) return;
       const r: ChartRect = {
@@ -45,8 +53,16 @@ export function openCompanyStats(
         legend: series.some((s) => !!s.label),
       });
     };
-  }
+    return { root, postDraw };
+  };
 
+  const first = build();
+  const win = new PixWindow(first.root, { title: 'Company', x: 210, y: 80 });
+  win.postDraw = first.postDraw;
+  win.refresh = (): void => {
+    const b = build();
+    win.applyContent(b.root, b.postDraw);
+  };
   mgr.add(win);
   return win;
 }

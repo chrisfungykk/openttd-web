@@ -14,7 +14,7 @@
 
 import { GameMap, Slope, TileType } from './map';
 import { Prices } from './prices';
-import { StationManager } from './station';
+import { StationManager, CA_DOCK } from './station';
 import { Randomizer } from './random';
 import { DAY_TICKS } from './tick';
 import { ttUpdate, ttWaitRemaining, ttSetStart } from './timetable';
@@ -27,7 +27,8 @@ import {
   SHIP_ENGINES, AIRCRAFT_ENGINES, ShipSpec, AircraftSpec,
   shipBuyCost, aircraftBuyCost, PR_BUILD_STATION_DOCK, PR_BUILD_STATION_AIRPORT,
 } from './data/water_air_engines';
-import { AIRPORT_SPECS, airportCapacity } from './data/airports';
+import { AIRPORT_SPECS, airportCapacity, airportCatchment } from './data/airports';
+import { AirportBlocks, BLOCK_AIRPORT_BUSY, BLOCK_NONE } from './data/airport_fta';
 
 /** StationType values on MP_STATION (station_map.h enum order). */
 export const STATION_TYPE_AIRPORT = 1;
@@ -80,6 +81,8 @@ export class Ship {
   readonly id: number;
   spec: ShipSpec;
   state = VState.AtStop;
+  /** UI-I5 cont: VS_STOPPED — a stopped ship holds (never true in the corpus). */
+  stopped = false;
   path: number[] = [];
   pathIdx = 0;
   progress = 0;
@@ -140,6 +143,14 @@ export class Aircraft {
   crashed = false;
   crashCtr = 0;
   victims = 0;
+  /** UI-I5 cont: VS_STOPPED — a stopped aircraft holds (never true in the corpus). */
+  stopped = false;
+  /**
+   * V6a: the airport block this plane currently holds (BLOCK_NONE = none). Only
+   * meaningful under `airportFtaEnabled`; the runway (AIRPORT_BUSY) reservation
+   * that serialises takeoff/landing at a live airport.
+   */
+  ftaHeld = BLOCK_NONE;
 
   constructor(spec: AircraftSpec, station: number) {
     this.id = nextPlaneId++;
@@ -163,6 +174,8 @@ export interface WaterAirManagerState {
   airportFsmDepthEnabled?: boolean;
   /** V1: ship/aircraft timetables opt-in flag. */
   timetablesEnabled?: boolean;
+  /** V6a: airport taxi-node FTA contention opt-in flag. */
+  airportFtaEnabled?: boolean;
 }
 
 const DEFAULT_WA_BASE_LIFE = 8; // years — ShipSpec/AircraftSpec carry no lifelength
@@ -203,6 +216,38 @@ export class WaterAirManager {
    * else it keeps circling — enabling airport congestion (intl w/o lock).
    */
   airportFsmDepthEnabled = false;
+
+  /**
+   * V6a: airport taxi-node FTA contention. Opt-in — off by default (fixtures
+   * byte-identical). When on, takeoff/landing acquire the shared runway block
+   * (AIRPORT_BUSY) via a per-station `AirportBlocks` reservation (the real FTA
+   * engine primitive) instead of the `runwayBusy` single-holder map, so two
+   * planes serialise on the runway through the block model.
+   */
+  airportFtaEnabled = false;
+  enableAirportFta(): void { this.airportFtaEnabled = true; }
+  private airportBlocks = new Map<number, AirportBlocks>();
+  private blocksFor(station: number): AirportBlocks {
+    let b = this.airportBlocks.get(station);
+    if (!b) { b = new AirportBlocks(); this.airportBlocks.set(station, b); }
+    return b;
+  }
+
+  /**
+   * V6a: rebuild the per-station block reservations from the planes' held blocks
+   * (call after a save-load so a mid-runway plane's reservation is restored and
+   * still blocks a second plane). A taking-off plane holds its `atStation`
+   * runway; a landing plane holds its `destStation` runway.
+   */
+  rebuildAirportReservations(): void {
+    this.airportBlocks.clear();
+    if (!this.airportFtaEnabled) return;
+    for (const p of this.aircraft.values()) {
+      if (p.ftaHeld === BLOCK_NONE) continue;
+      const station = p.state === VState.TakingOff ? p.atStation : p.destStation;
+      this.blocksFor(station).reserve(p.ftaHeld);
+    }
+  }
 
   /** Timetables (V1). Opt-in — off by default (fixtures byte-identical). Ships +
    *  aircraft share the P11e engine via the stops-based `TtVehicle` interface. */
@@ -356,6 +401,7 @@ export class WaterAirManager {
       crashRngState: this._crashRng ? [this._crashRng.state[0], this._crashRng.state[1]] : null,
       airportType: [...this.airportType.entries()],
       airportFsmDepthEnabled: this.airportFsmDepthEnabled,
+      airportFtaEnabled: this.airportFtaEnabled,
       timetablesEnabled: this.timetablesEnabled,
     };
   }
@@ -381,6 +427,7 @@ export class WaterAirManager {
     // E1: airport layout types + FSM-depth flag (?? defaults for pre-v6 saves).
     this.airportType = new Map(st.airportType ?? []);
     this.airportFsmDepthEnabled = st.airportFsmDepthEnabled ?? false;
+    this.airportFtaEnabled = st.airportFtaEnabled ?? false;
     this.timetablesEnabled = st.timetablesEnabled ?? false;
   }
 
@@ -390,7 +437,7 @@ export class WaterAirManager {
   buildDock(t: number): { ok: boolean; cost: number; stationId?: number } {
     const map = this.map;
     if (map.getTileType(t) !== TileType.Water) return { ok: false, cost: 0 };
-    const st = this.stations.register([t]);
+    const st = this.stations.register([t], CA_DOCK); // V6b: dock catchment 5
     makeDockTile(map, t, st.id);
     return { ok: true, cost: this.prices.computeBase(PR_BUILD_STATION_DOCK), stationId: st.id };
   }
@@ -418,7 +465,7 @@ export class WaterAirManager {
         tiles.push(t);
       }
     }
-    const st = this.stations.register(tiles);
+    const st = this.stations.register(tiles, airportCatchment(spec.id)); // V6b: per-spec air catchment
     tiles.forEach((t, i) => makeAirportTile(map, t, st.id, i));
     this.airportType.set(st.id, spec.id);
     return { ok: true, cost: tiles.length * this.prices.computeBase(PR_BUILD_STATION_AIRPORT), stationId: st.id };
@@ -457,6 +504,23 @@ export class WaterAirManager {
     ship.stops = stops;
     ship.currentStop = 0;
     return this.routeShip(ship);
+  }
+
+  /** UI-I5 cont: toggle VS_STOPPED on a ship (halt/resume). */
+  startStopShip(shipId: number): boolean {
+    const s = this.ships.get(shipId);
+    if (!s) return false;
+    s.stopped = !s.stopped;
+    if (s.stopped) { s.curSpeed = 0; s.subspeed = 0; }
+    return true;
+  }
+
+  /** UI-I5 cont: toggle VS_STOPPED on an aircraft (halt/resume). */
+  startStopAircraft(planeId: number): boolean {
+    const p = this.aircraft.get(planeId);
+    if (!p) return false;
+    p.stopped = !p.stopped;
+    return true;
   }
 
   setAircraftStops(planeId: number, stops: number[]): boolean {
@@ -517,6 +581,7 @@ export class WaterAirManager {
     const newDay = this.breakdownsEnabled && this.bdTick % DAY_TICKS === 0;
 
     for (const ship of this.ships.values()) {
+      if (ship.stopped) continue; // UI-I5 cont: VS_STOPPED halts the ship
       if (this.timetablesEnabled) ship.currentOrderTime++;
       if (ship.state === VState.Moving) {
         // P4f: a broken ship holds until its breakdown delay expires.
@@ -591,12 +656,37 @@ export class WaterAirManager {
     this.routeShip(ship);
   }
 
+  /** V6a: reserve the shared runway block for `plane` at `station` (idempotent). */
+  private acquireRunway(plane: Aircraft, station: number): boolean {
+    if (plane.ftaHeld === BLOCK_AIRPORT_BUSY) return true; // already holding it
+    const blocks = this.blocksFor(station);
+    if (!blocks.isFree(BLOCK_AIRPORT_BUSY)) return false; // another plane holds it
+    blocks.reserve(BLOCK_AIRPORT_BUSY);
+    plane.ftaHeld = BLOCK_AIRPORT_BUSY;
+    return true;
+  }
+
+  /** V6a: release the shared runway block held by `plane` at `station`. */
+  private releaseRunway(plane: Aircraft, station: number): void {
+    if (plane.ftaHeld !== BLOCK_NONE) {
+      this.blocksFor(station).release(plane.ftaHeld);
+      plane.ftaHeld = BLOCK_NONE;
+    }
+  }
+
+  /** Release the runway via whichever lock model is active (FTA block or map). */
+  private releaseRunwayEither(plane: Aircraft, station: number): void {
+    if (this.airportFtaEnabled) this.releaseRunway(plane, station);
+    else this.runwayBusy.delete(station);
+  }
+
   private tickAircraft(plane: Aircraft, tick: number, newDay: boolean): void {
     // P4g: a crashed plane runs its rubble timer, then is removed.
     if (plane.crashed) {
       if (this.handleCrashedAircraft(plane)) this.aircraft.delete(plane.id);
       return;
     }
+    if (plane.stopped) return; // UI-I5 cont: VS_STOPPED holds the aircraft
     if (this.timetablesEnabled) plane.currentOrderTime++;
     switch (plane.state) {
       case VState.AtStop: {
@@ -608,13 +698,19 @@ export class WaterAirManager {
         return;
       }
       case VState.TakingOff: {
-        // Runway exclusive for 60 ticks
-        const holder = this.runwayBusy.get(plane.atStation);
-        if (holder !== undefined && holder !== plane.id) return; // wait
-        this.runwayBusy.set(plane.atStation, plane.id);
+        // Runway exclusive for 60 ticks. V6a: under the FTA flag the shared
+        // AIRPORT_BUSY block serialises takeoff/landing; else the runwayBusy map.
+        if (this.airportFtaEnabled) {
+          if (!this.acquireRunway(plane, plane.atStation)) return; // runway busy → wait
+        } else {
+          const holder = this.runwayBusy.get(plane.atStation);
+          if (holder !== undefined && holder !== plane.id) return; // wait
+          this.runwayBusy.set(plane.atStation, plane.id);
+        }
         plane.cruiseProgress++;
         if (plane.cruiseProgress >= 60) {
-          this.runwayBusy.delete(plane.atStation);
+          if (this.airportFtaEnabled) this.releaseRunway(plane, plane.atStation);
+          else this.runwayBusy.delete(plane.atStation);
           plane.state = VState.Cruising;
           const a = this.hooks.stationSign?.(plane.atStation);
           const b = this.hooks.stationSign?.(plane.destStation);
@@ -643,9 +739,15 @@ export class WaterAirManager {
         return;
       }
       case VState.Landing: {
-        const holder = this.runwayBusy.get(plane.destStation);
-        if (holder !== undefined && holder !== plane.id) return; // circle
-        this.runwayBusy.set(plane.destStation, plane.id);
+        // V6a: acquire the shared runway (AIRPORT_BUSY block) under the FTA flag,
+        // else the runwayBusy single-holder lock; a busy runway keeps circling.
+        if (this.airportFtaEnabled) {
+          if (!this.acquireRunway(plane, plane.destStation)) return; // circle
+        } else {
+          const holder = this.runwayBusy.get(plane.destStation);
+          if (holder !== undefined && holder !== plane.id) return; // circle
+          this.runwayBusy.set(plane.destStation, plane.id);
+        }
         plane.cruiseProgress++;
         if (plane.cruiseProgress >= 60) {
           // B7: terminal-capacity gate (opt-in). If every terminal is taken, keep
@@ -656,12 +758,12 @@ export class WaterAirManager {
               (p) => p.id !== plane.id && p.atStation === plane.destStation && p.state === VState.AtStop,
             ).length;
             if (parked >= cap) {
-              this.runwayBusy.delete(plane.destStation);
+              this.releaseRunwayEither(plane, plane.destStation);
               plane.cruiseProgress = 40; // partial circle, retry shortly
               return;
             }
           }
-          this.runwayBusy.delete(plane.destStation);
+          this.releaseRunwayEither(plane, plane.destStation);
           plane.atStation = plane.destStation;
           // P4g: MaybeCrashAirplane is rolled on the landing (aircraft_cmd.cpp:1017).
           if (this.crashesEnabled) {

@@ -21,7 +21,23 @@ import { CARGO_SPECS } from './data/cargo';
 export const INITIAL_STATION_RATING = 175;
 export const MAX_STATION_RATING = 255;
 export const STATION_RATING_TICKS = 185;
+// Per-station-type catchment radii (station_cmd.cpp / station_type.h CA_*).
 export const CA_TRAIN = 4;
+export const CA_BUS = 3;
+export const CA_TRUCK = 3;
+export const CA_DOCK = 5;
+export const CA_AIR = 5; // per-spec catchment simplified to a single value (V6b subset)
+
+/** V6b: catchment radius for a station-tile type (STATION_TYPE_* numeric ids). */
+export function catchmentRadiusForType(stationType: number): number {
+  switch (stationType) {
+    case 1: return CA_AIR; // STATION_TYPE_AIRPORT
+    case 3: return CA_TRUCK; // STATION_TYPE_TRUCK
+    case 4: return CA_BUS; // STATION_TYPE_BUS
+    case 5: return CA_DOCK; // STATION_TYPE_DOCK
+    default: return CA_TRAIN; // rail / default
+  }
+}
 
 /** A re-queued transferred cargo batch (P6c) — keeps its original provenance. */
 export interface TransferPacket {
@@ -54,6 +70,8 @@ export class Station {
   /** North-most platform tile = station sign. */
   signTile: number;
   platformTiles: number[] = [];
+  /** V6b: per-type catchment radius (CA_TRAIN default; set per station type). */
+  catchmentRadius = CA_TRAIN;
   goods = new Map<string, GoodsEntry>();
   ratingCounter = 0;
 
@@ -184,6 +202,13 @@ export class StationManager {
   /** B4: orderable rail waypoints + water buoys (shared id pool with stations). */
   waypoints = new Map<number, Waypoint>();
   private nextId = 1;
+  /**
+   * V6b: use each station's per-type catchment radius instead of the flat
+   * CA_TRAIN. Opt-in — off by default so the (hashed) industry-cargo path stays
+   * byte-identical; when on, docks reach 5 tiles, bus/truck 3, etc.
+   */
+  perTypeCatchmentEnabled = false;
+  enablePerTypeCatchment(): void { this.perTypeCatchmentEnabled = true; }
 
   constructor(
     private map: GameMap,
@@ -314,10 +339,11 @@ export class StationManager {
   }
 
   /** Register a station entity for externally-built tiles (bay stops etc.). */
-  register(tiles: number[]): Station {
+  register(tiles: number[], catchmentRadius = CA_TRAIN): Station {
     const sid = this.nextId++;
     const st = new Station(sid, tiles[0]!);
     st.platformTiles = tiles;
+    st.catchmentRadius = catchmentRadius;
     this.stations.set(sid, st);
     return st;
   }
@@ -350,16 +376,18 @@ export class StationManager {
     );
   }
 
-  /** Tiles within CA_TRAIN of any platform tile (catchment). */
+  /**
+   * Tiles within the station's catchment radius of any platform tile. V6b: uses
+   * the per-type radius when `perTypeCatchmentEnabled`, else the flat CA_TRAIN
+   * (so the default hashed cargo path is byte-identical).
+   */
   catchmentContains(st: Station, tile: number): boolean {
     const m = this.map;
     const tx = m.tileX(tile);
     const ty = m.tileY(tile);
+    const r = this.perTypeCatchmentEnabled ? st.catchmentRadius : CA_TRAIN;
     for (const pt of st.platformTiles) {
-      if (
-        Math.abs(m.tileX(pt) - tx) <= CA_TRAIN &&
-        Math.abs(m.tileY(pt) - ty) <= CA_TRAIN
-      ) {
+      if (Math.abs(m.tileX(pt) - tx) <= r && Math.abs(m.tileY(pt) - ty) <= r) {
         return true;
       }
     }

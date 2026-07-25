@@ -1,5 +1,238 @@
 # Progress
 
+## RUN: Gap analysis (A/B) → Menubar (C) → Top-gap fixes (D) (active, started 2026-07-24)
+
+Plan `~/.claude/plans/i-had-a-initial-declarative-cocke.md`: merge the parallel UI systems into one modern top menu bar, backed by two gap-analysis docs (screen-level + code-level vs OpenTTD 15.3), then knock out ranked quick-win fixes. Ordering A→B→C→D; per-phase gate + commit + tag `v0.38.x`.
+
+### A — Screen-level gap analysis (2026-07-24, tag v0.38.0-pA)
+
+`docs/GAP_SCREENS.md`: all 110 upstream `WC_*` window classes vs our UI inventory, grouped by area (`WC id | upstream gui | ours | status | notes`). Summary: ~33 done · ~30 partial · ~39 missing (MP/NewGRF/AI-GS/goals dominate) · ~8 out-of-scope. Quick-win candidates identified for D (graph legend, vehicle detail panes, message history, payment-rates graph). Docs-only; 5-gate green (690 tests).
+
+### B — Code-level gap analysis (2026-07-24, tag v0.38.1-pB)
+
+`docs/GAP_CODE.md`: subsystem diff off PROVENANCE (91 rows) vs upstream `src/` counts (`subsystem | upstream files | our files | ported % | key missing | fidelity`). Sim-core parity high (50-full); whole-subsystem absences flagged (cargodist/linkgraph, autoreplace, vehicle groups, bankruptcy/buyout, canals, generic objects, .sav slice 2, aircraft-tick FTA). Intentional substitutions noted (Three.js/QuickJS/A*/own-save). Ranked code backlog for future phases. Docs-only; 5-gate green.
+
+### C — Unified top menu bar (2026-07-24, tag v0.38.2-pC)
+
+Two floating pix strips (`toolbar_build`, `toolbar_windows`) + the HTML console strip collapse into one HTML dropdown menubar (Build / Windows / View / Game + left-side pause/speed direct controls).
+
+- `src/ui/menubar_model.ts` (new, pure/DOM-free) — `MenuItem/Menu/MenubarState` + `buildMenubarModel`, `toggleMenu`, `closeAll`, `keyNav` (arrows cycle+skip separators, ←→ switch menu, Home/End, Enter/Space activate+close, Escape), `hotkeyFor`. The vitest seam.
+- `src/ui/menubar.ts` (new, DOM) — renders the model, click-outside close, ARIA (`role=menu`/`aria-haspopup`/`aria-expanded`), activate-id → hooks lookup (throws on a missing hook), pause/speed buttons delegating to the Toolbar via `onControlsChange`.
+- `src/ui/theme.ts` — `.ottd-menubar/.ottd-mb-menu/.ottd-menu/.ottd-menuitem/.ottd-menusep/.open` from existing tokens.
+- `src/ui/toolbar.ts` — **absorbed**: `buildToolbar()` removed; class is now the status-bar + HTML-window host; `togglePause`/`cycleSpeed` public + callback-driven; dormant HTML openers (`openFinances`/`openMinimap`/…) made public/reachable.
+- `src/app/main.ts` — one `MenubarHooks` record (verbatim union of the old build/windows/camera/session closures); the two pix-strip calls deleted.
+- Deleted `toolbar_build.ts`, `toolbar_windows.ts`, and the unreferenced `window_fleetlist.ts`, `window_townview.ts`.
+- 10 oracles (`test/ui/menubar_model.test.ts`): id-uniqueness + hook-exhaustiveness, toggle/mutual-exclusion, arrow open/cycle/wrap/skip-sep, ←→ switch, Enter activate+close, separator no-op, Escape, Home/End, hotkey resolve.
+
+**Gate**: typecheck · lint · **700 tests** (+10) · determinism byte-identical (3/3; UI-only, no `src/sim` touch) · build green.
+
+### D — Ranked backlog + quick wins (2026-07-24, tags v0.38.3-pD1 … v0.38.6-pD4)
+
+Ranked impact×effort backlog appended to both gap docs; four quick-win gap-fixes shipped, each gated+committed+tagged. All UI-only / read-only-sim → determinism byte-identical throughout.
+
+- **pD1 (v0.38.3)** — chart legend click-to-exclude (`WC_GRAPH_LEGEND` done). Shared `chartGeometry`/`legendRects` pure fns; `drawChart` honours a hidden-labels set (skip plot, strike legend, rescale axis); `window_graph` captures widget-local legend rects + toggles a persistent hidden set on click. +4 oracles.
+- **pD2 (v0.38.4)** — RV/ship/aircraft detail panes (`WC_VEHICLE_DETAILS` done). `simpleVehicleDetailLines` + per-kind `openVehDetails` dispatcher; fleet rows open the matching pane for every kind; Start/Stop (+Clone for road) via existing kind-dispatched commands. +3 oracles.
+- **pD3 (v0.38.5)** — message/news history window (`WC_MESSAGE_HISTORY` done). Scrollable live list (`openListWindow`) over the news archive, newest-first; row click reopens the item text. Pure `newsHistoryRows`/`newsItemText`. +3 oracles.
+- **pD4 (v0.38.6)** — cargo payment-rates graph (`WC_PAYMENT_RATES` done). `paymentRateSeries` samples `GetTransportedGoodsIncome(10, 20, j*4+4)` × 20 steps/cargo (graph_gui.cpp:1391-1404) via the existing chart widget; free legend-exclude from pD1. +3 oracles incl. hand-computed formula points.
+
+Closeout: struck the closed rows in `GAP_SCREENS.md` (7 rows advanced to done incl. the pC menubar) + `ONEOFF_BACKLOG.md`. **Gate (each pD)**: typecheck · lint · test (690→**713**) · determinism 3/3 byte-identical · build green.
+
+---
+
+## RUN: UI-Interactivity → Graphics-SOTA → Sim-Depth Mega-Run (2026-07-23)
+
+Plan `~/.claude/plans/most-of-the-functions-transient-simon.md`: the parity debt is no longer *more windows* but that the windows aren't *alive*. Three tracks sequenced — **UI-I** (window interactivity: live refresh, reachability, scroll, order editing, vehicle actions) → **G6** (SOTA graphics: water v2, streetlights, landscape richness, vehicle silhouettes) → **V6** (sim depth: aircraft FTA integration, per-station catchment, small-parity sweep). Per-phase gate; determinism byte-identical (all new sim behaviour opt-in-flagged / command-created).
+
+### UI-I1 — Live windows (refresh model) (2026-07-23, tag v0.37.0-uii1)
+
+Every pix window used to snapshot sim state at construction and repaint stale leaves. Now open windows re-read their data source on the game-day boundary and rebuild their leaves — OTTD's `OnPaint`/`OnInvalidateData` model (windows re-read state each draw tick).
+
+- `src/ui/pix/window.ts` — `PixWindow` gains a `refresh?: () => void` hook (set by the opener) + `applyContent(root, postDraw?)` (replace the content tree + optional chart pass, re-layout in place: position preserved, size recomputed). `PixWindowManager.refresh()` runs every open window's hook (skips closed).
+- Converted the dynamic windows to a **provider closure** instead of one-shot rows: fleet list, station view, industry view, town directory, orders, vehicle details all take `() => string[]`; company-stats + the standalone graph windows take a data provider (`{rows?,series,xLabels}`) that rebuilds the chart series too (graphs grow live). `src/app/main.ts` openers pass the closures; the frame loop calls `pixMgr.refresh()` beside `toolbar.refresh()` at the day boundary (`main.ts` day-boundary block).
+- 4 oracles (`test/ui/window_refresh.test.ts`): provider re-called on refresh rebuilds leaves from fresh data; unchanged provider → identical leaves (no churn); a growing provider grows the window in place (x/y preserved); `manager.refresh()` drives every open window + skips closed ones.
+
+**Gate**: typecheck clean · lint clean · **620 tests** (+4) · determinism byte-identical (3/3; UI-only, no `src/sim` touch) · build green.
+
+### UI-I2 — Reachability: toolbar buttons + click-object→window (2026-07-23, tag v0.37.1-uii2)
+
+9 of 15 windows were console-only (`__open*` hooks) — a player couldn't open them. Now the object-list / graph windows are on the toolbar, viewport clicks open the matching object window, and details↔orders cross-link.
+
+- `src/ui/pix/toolbar_windows.ts` — the Windows toolbar gains two rows: **Fleet · Towns · Stations** and **Industries · Co Stats · Graphs** (Graphs opens both the Operating-Profit + Delivered-Cargo windows). `src/app/main.ts` wires the six hooks to the existing openers (lazily via the `__open*` globals, which resolve by click time).
+- `src/app/object_pick.ts` (new, pure) — `pickKindForTileType` (TileType→station/town/industry/null) + `objectAtTile(map, tile)` reading the id the sim stores in `m2` (`getStationId` / `getHouseTownId` / industry id). The viewport `mousedown` handler, when **no tool is active**, resolves the picked tile and opens that station / town / industry window (`main.ts`).
+- Per-**id** window keying: station / industry / orders / vehicle-details windows now key `openOnce` by resolved object id (`stationview:${id}` …), so clicking a *different* object opens its own window instead of deduping to the first.
+- Cross-nav: the vehicle-details window gains an **Orders** button and the orders window a **Details** button (`window_vehicledetails.ts` / `window_orders.ts` take an optional `WindowAction[]`, rendered as a button row, handlers registered once and surviving live-refresh since ids are stable).
+- 5 oracles (`test/ui/object_pick.test.ts`): type→kind mapping; station/town/industry tile → correct id; terrain → null.
+
+**Gate**: typecheck clean · lint clean · **625 tests** (+5) · determinism byte-identical (3/3; `object_pick` imports sim read-only, no `src/sim` mutation) · build green.
+
+**Deferred (UI-I2 continuation)**: fleet-row click → details (needs UI-I3 per-row hit-testing, next phase); directory-row click → per-object view + camera centre (same); a proper per-town view window (click-through opens the directory for now).
+
+### UI-I3 — Scroll + list rows (2026-07-23, tag v0.37.2-uii3)
+
+The `scrollbar` widget was decorative — long lists grew the window unbounded, no scroll, no row interaction. Now there's a functional scrollbar (wheel + thumb drag) and per-row hit-testing, closing the UI-I2 fleet-row deferral.
+
+- `src/ui/pix/scroll.ts` (new, pure) — the OTTD Scrollbar model (widget.cpp): `maxScroll`/`clampScroll`/`scrollByRows`, `wheelDeltaToRows`, `visibleRange`, `rowFromY` (GetScrolledRowFromWidget — row = click/rowH + pos, null past count), `thumbMetrics` (slider size ∝ cap/count, position ∝ pos/max, `MIN_THUMB` grip) and `posFromThumbY` (drag inverse).
+- Engine: `PixCanvas` forwards `wheel` over claimed regions (`onWheel`); `PixWindow` gains `onWheel`, `onClickAt(id, localX, localY)` (row hit-test) and `onDrag(id, localY)` (thumb); `PixWindowManager` routes wheel to the hovered window, starts a widget-drag on press over a drag widget, and passes widget-local coords to click handlers.
+- `src/ui/pix/window_list.ts` (new) — generic `openListWindow(provider, {title,rowH,visibleRows,onRowClick})`: a fixed-height matrix panel + scrollbar, `postDraw` clips + draws the visible page and the thumb; wheel/drag move `pos`, a panel click resolves the item via `rowFromY`. Live-refreshed (UI-I1): re-reads rows + re-clamps `pos`, no relayout.
+- `src/app/main.ts` — the Fleet window switches to `openListWindow` (12 visible rows, scrollable); a **row click opens that train's details pane** (the UI-I2 deferral), dispatched via a parallel `{kind,id}` entry list.
+- 9 oracles: `test/ui/scroll.test.ts` (7 — clamp/wheel/visible-range/row-from-click/thumb-geometry/drag-inverse) + `test/ui/window_list.test.ts` (2 — wheel-then-click reports the offset item; a click past the last item is ignored).
+
+**Gate**: typecheck clean · lint clean · **634 tests** (+9) · determinism byte-identical (3/3; UI-only, no `src/sim` touch) · build green.
+
+**Deferred (UI-I3 continuation)**: converting the town / station / industry list windows to `openListWindow` (fleet is the exemplar); directory-row → camera-centre; keyboard paging (Home/End/PgUp/PgDn); horizontal scroll. `window_fleetlist.ts` is now superseded by `window_list.ts` (kept, unreferenced).
+
+### UI-I4 — Order editing (2026-07-23, tag v0.37.3-uii4)
+
+The biggest playability item: OTTD's core loop is editing orders. Adds the order-edit command layer (over the existing `TrainOrder` model) and makes the orders window interactive. Spec `docs/spec/22 §Order editing`.
+
+- `src/sim/orders_edit.ts` (new, pure/integer/no-RNG) — the index-preserving edits of order_cmd.cpp: `insertOrder`/`deleteOrder`/`moveOrder`/`setOrderFlag`/`skipToOrder`, each fixing up the two dangling references — the vehicle's `currentOrder` cursor **and** every conditional order's `skipTo` target — exactly as upstream fixes `cur_real_order_index` + the OrderList targets across shared vehicles (insert shifts ≥ point up; delete shifts down + resets a target == deleted; move remaps via `remapIndex`; flags full↔noLoad / noUnload↔transfer mutually exclusive).
+- `src/sim/commands/orders.ts` (new) — `order_insert` / `order_delete` / `order_move` / `order_set_flags` / `order_skip_to` command fronts, registered in `simulation.ts`. **Command-created ⇒ determinism corpus byte-identical** (they only run when a player edits).
+- `src/ui/pix/window_orders.ts` — now interactive: a scrollable, selectable order list (row-click select + highlight, wheel scroll) with **Delete · Up · Down · Skip** and the **Full / NoLoad / NoUnld / Xfer** flag toggles. Sim-free (flags pass as strings); `src/app/main.ts` wires each button to a `submitCmd('order_*')` for the train, edits appearing on the next day-boundary live refresh (UI-I1).
+- 8 oracles (`test/sim/orders_edit_v.test.ts`): insert/delete/move cursor + conditional-target fix-ups; delete-wrap; flag mutual exclusion + non-station reject; skip clamp; **replay-deterministic command stream** (identical edits → identical order state); out-of-range edit is a safe no-op.
+
+**Gate**: typecheck clean · lint clean · **642 tests** (+8) · determinism byte-identical (3/3; order commands opt-in, corpus untouched) · build green.
+
+**Deferred (UI-I4 continuation)**: insert-stop via a viewport station pick (window offers select/delete/move/skip/flag; `order_insert` already carries a tile programmatically); conditional-order variable/comparator editing in-window; the same editor for road/ship/aircraft stop lists; timetable-edit pane.
+
+### UI-I5 — Vehicle actions + settings-as-commands (2026-07-23, tag v0.37.4-uii5) — **Track UI-I COMPLETE**
+
+Adds the vehicle-action commands and closes the settings-window desync-risk bypass (it mutated `GameState` directly, outside the command stream).
+
+- `src/sim/train.ts` — `TrainManager.startStop` (CmdStartStopVehicle: a moving train halts → `TrainState.Stopped`, skipped by the tick loop; a stopped train resumes; an in-depot train with orders is released via `exitDepot`), `sendToDepot` (CmdSendToDepot subset: inject a goto_depot order for the home depot as the current order, conditional-target fix-up via the shared `insertOrder`), `cloneTrain` (CmdCloneVehicle subset: rebuild the consist in the home depot — MultiHead pairs collapsed to one buy — + deep-copy the order list; returns the total cost).
+- `src/sim/commands/train.ts` — `vehicle_start_stop` / `vehicle_send_to_depot` / `vehicle_clone` command fronts (clone charges via `state.spend`).
+- `src/sim/commands/settings.ts` (new) — `set_setting {key,value}` toggles the opt-in flags (`breakdowns` / `airportFsm` / `townBuilds`, + the town 2×2 layout) through the command stream; `src/ui/pix/windows_w.ts` settings toggles now `submit('set_setting', …)` (reading the current flag to compute the toggle) instead of mutating `state` — fixing the windows_w.ts:89-101 bypass. Registered in `simulation.ts`.
+- `src/app/main.ts` — the vehicle-details window gains **Start/Stop · Depot · Clone** buttons (beside the Orders cross-nav), each enqueuing a command; the settings openers pass `submit: submitCmd`.
+- 5 oracles (`test/sim/vehicle_actions_v.test.ts`): start/stop halts (speed→0) + resumes; a stopped train isn't advanced by the tick loop; send-to-depot injects the goto_depot current order (original shifted); clone copies consist ids + orders (deep copy, cost > 0); `set_setting` toggles all three flags replay-deterministically.
+
+**Gate**: typecheck clean · lint clean · **647 tests** (+5) · determinism byte-identical (3/3; all new commands opt-in, corpus untouched) · build green.
+
+**Track UI-I COMPLETE** (I1 live windows · I2 reachability · I3 scroll/rows · I4 order editing · I5 vehicle actions + settings-as-commands). Windows are now alive, reachable, scrollable, and edit orders/vehicles through the command stream. Next track: **G6** (SOTA graphics).
+
+**Deferred (UI-I5 continuation)**: start/stop + depot + clone for road/ship/aircraft (train-only here); immediate re-path on send-to-depot (diverts at the next order-decision point now); clone-with-refit; the settings window reading back the live flag state as a checkbox (toggles fire-and-forget now).
+
+## Track G6 — SOTA graphics (ship-blind, guarded) (started 2026-07-23)
+
+### G6a — Water v2: shore foam + guarded reflectivity (2026-07-23, tag v0.37.5-g6a)
+
+Water gains a foam band along shorelines and a glassier reflective read. Presentation-only → zero `src/sim` touch.
+
+- `src/render/water.ts` — pure `isShoreTile` / `shoreTiles` (a water tile is shore iff an in-bounds orthogonal neighbour is land; map-edge void does not foam) drive an instanced foam layer (bright animated white TSL band, one quad per shore tile, just above the surface). The water material gains a **guarded reflectivity boost** (`reflectionsEnabled` default on → roughness 0.08 / metalness 0.55 / stronger glints; off → the original matte ripple), the GTAO-style guard for the owner-GPU planar-reflection pass (deferred).
+- 4 oracles (`test/render/water_shore.test.ts`): touching-land water is shore, interior water isn't; land is never shore; map-edge void doesn't foam; `shoreTiles` enumerates a pond's 8-tile ring (centre excluded).
+
+**Gate**: typecheck clean · lint clean · **651 tests** (+4) · determinism byte-identical (3/3; render-only) · build green. Visual is owner-GPU-verified (SwiftShader can't eyeball reflections/foam).
+
+**Deferred (G6a continuation, owner-GPU)**: the real render-target planar reflection (TSL `reflector` node) + refraction; per-shore-direction foam orientation (uniform band now); wave-height displacement.
+
+### G6b — Streetlight posts + per-window emissive bands (2026-07-23, tag v0.37.6-g6b)
+
+Real instanced lamp posts along town road edges + house windows that glow as bands rather than the whole building tinting. Presentation-only.
+
+- `src/render/road.ts` — pure `lampPostPlacements(map)` (a Normal road tile on the road-network *edge* — a non-road/void orthogonal neighbour — gets one lamp at the verge corner, deterministic N,E,S,W scan; fully-surrounded road gets none). `RoadRenderer.rebuild` instances a pole (dark box) + an emissive bulb per placement; `setNight` brightens the bulbs (`0.1 + factor·1.1`) alongside the road glow.
+- `src/render/houses.ts` — the house material gains a procedural `emissiveMap` (`windowEmissiveMap`: an 8×8 grid of bright warm window cells on dark mullions, tiled 2×3), so the night emissive reads as lit windows; `setNight` scales emissive to `factor·0.5`.
+- 3 oracles (`test/render/lamp_posts.test.ts`): one lamp per edge road tile placed off-centre; a fully-surrounded tile gets none (ring of 8 around it does); non-road tiles never place a lamp.
+
+**Gate**: typecheck clean · lint clean · **654 tests** (+3) · determinism byte-identical (3/3; render-only) · build green. Visual owner-GPU-verified.
+
+**Deferred (G6b continuation)**: per-lamp orientation toward the road (upright now); warm point-light halos (emissive-only now); seasonal/per-house-type window density.
+
+### G6c — Landscape richness: snow blend + distinct river/rocks/fields (2026-07-23, tag v0.37.7-g6c)
+
+The terrain palette gains a soft snow-line transition (replacing G3b's hard band) and distinct colours for river water and rocks/fields ground. Presentation-only.
+
+- `src/render/terrain.ts` — `landBand` now **lerps** rock→snow over the `SNOW_BLEND`(=3) height levels below the snow line (`lerpRGB`) instead of a hard cut; desert never snows. New pure `waterColor(WaterClass)` — **river reads green-teal**, distinct from canal (dull teal) and sea (blue) — and `clearGroundColor(ClearGround)` — bare-grey **rocks**, tan **fields**, olive **rough**, grass falls through to the height band. `tileColor` routes water via `getWaterClass` and Clear tiles via `getClearGround`.
+- 5 oracles (`test/render/terrain_richness.test.ts`): snow full at/above the line + base at the blend start; monotone blend across the band; tropic never snows; river/canal/sea three distinct colours (river greener than sea); rocks/fields/rough distinct + grass null.
+
+**Gate**: typecheck clean · lint clean · **659 tests** (+5) · determinism byte-identical (3/3; render-only) · build green. Visual owner-GPU-verified.
+
+**Deferred (G6c continuation)**: distinct river/rock/field *geometry* (colour-only now — river z-flow displacement, raised rock facets, furrowed field rows); sand→snow transition on beaches; desert heat-haze.
+
+### G6d — Vehicle silhouettes (2026-07-23, tag v0.37.8-g6d) — **Track G6 COMPLETE**
+
+Per-type procedural hulls refined over the G-P3 boxes into recognisable shapes. Presentation-only.
+
+- `src/render/vehicle_models.ts` (new) — shared, testable builders: **ship** (hull + tapered bow + bridge + funnel + mast), **plane** (fuselage + nose + swept wings + tailplane + fin + two engines), **bus/truck/tram** (body/cab + detail + wheels). Each exposes its `*Parts()` primitive list (part count testable) and a merged single-draw-call geometry.
+- `src/render/watercraft.ts` / `aircraft.ts` / `road.ts` now build their instanced bodies from the shared builders (dropping the inline box lists).
+- 3 oracles (`test/render/vehicle_models.test.ts`): expected part counts per type; every silhouette is multi-part (not a plain box); the merged geometry preserves the summed part vertex count (one draw call).
+
+**Gate**: typecheck clean · lint clean · **662 tests** (+3) · determinism byte-identical (3/3; render-only) · build green. Visual owner-GPU-verified.
+
+**Track G6 COMPLETE** (G6a water v2 · G6b streetlights/window-bands · G6c landscape richness · G6d vehicle silhouettes). Next track: **V6** (sim depth).
+
+**Deferred (G6d continuation)**: per-engine-spec livery/size (one silhouette per class now); train-car silhouettes (trains still use their P3 model); prop/rotor spin + wake foam.
+
+## Track V6 — Sim depth (started 2026-07-23)
+
+### V6a — Aircraft FTA integration (runway-block contention) (2026-07-23, tag v0.37.9-v6a)
+
+Wires the V3 FTA block engine into the aircraft tick: takeoff/landing now serialise on the shared runway block through the real `AirportBlocks` reservation. Opt-in (`airportFtaEnabled`, default off) → determinism corpus byte-identical. Spec `docs/spec/32 §V6a`.
+
+- `src/sim/watervehicles.ts` — `enableAirportFta()` + a per-station `AirportBlocks` map; `acquireRunway`/`releaseRunway` reserve/free `BLOCK_AIRPORT_BUSY`. Under the flag, the TakingOff + Landing cases gate on the block model (a busy runway makes the other plane wait/circle) instead of the `runwayBusy` single-holder map. Each plane carries `ftaHeld`; `rebuildAirportReservations()` re-reserves blocks from the planes on load.
+- Guarded state: `ftaHeld` hashed only when `airportFtaEnabled` (`simulation.ts`) → pinned-hash fixtures unchanged; `airportFtaEnabled` + per-plane `ftaHeld` persisted in save (`watervehicles.ts` manager state + `save.ts` aircraft record, `?? -1` / `?? false` back-compat) with the reservation rebuilt on restore.
+- 4 oracles (`test/sim/airport_fta_v6.test.ts`): two planes serialise on AIRPORT_BUSY (one advances, the other blocked); flag-off leaves `ftaHeld` untouched (legacy runwayBusy path); replay-deterministic with the flag on; save round-trip preserves the held block + the rebuilt reservation still blocks a third plane.
+
+**Gate**: typecheck clean · lint clean · **666 tests** (+4) · determinism byte-identical (3/3; flag-guarded hash — pinned snapshot unchanged) · build green.
+
+**Deferred (V6a continuation)**: full node-by-node taxi (per-terminal blocks + the movement-position tables → renderer taxi paths); per-airport-type FTA graph selection (runway-contention subset uses the shared block for all types now).
+
+### V6b — Per-station-type catchment radii (2026-07-23, tag v0.37.10-v6b)
+
+Catchment was a flat CA_TRAIN(4) for every station; now it varies by type (station_cmd.cpp CA_*). Opt-in (`perTypeCatchmentEnabled`, default off) since it touches the hashed industry-cargo path → flag-off byte-identical.
+
+- `src/sim/station.ts` — `CA_BUS`/`CA_TRUCK`(3), `CA_DOCK`(5), `CA_AIR`(5) constants + pure `catchmentRadiusForType(stationType)`; `Station.catchmentRadius` (default CA_TRAIN); `StationManager.perTypeCatchmentEnabled` + `enablePerTypeCatchment()`. `register(tiles, catchmentRadius?)` stores the radius; `catchmentContains` uses the per-type radius **only when the flag is on**, else the flat CA_TRAIN.
+- `src/sim/watervehicles.ts` — dock registers with `CA_DOCK`, airport with `CA_AIR`.
+- Save: per-station `catchmentRadius` + the `perTypeCatchmentEnabled` flag persisted (`?? CA_TRAIN` / off-default back-compat).
+- 3 oracles (`test/sim/catchment_v6.test.ts`): type→radius mapping (dock > rail > bus); flag-off uses CA_TRAIN (tile at 5 out), flag-on reaches the dock's 5; radius + flag round-trip through save.
+
+**Gate**: typecheck clean · lint clean · **669 tests** (+3) · determinism byte-identical (3/3; flag-off uses CA_TRAIN → hashed cargo path unchanged) · build green.
+
+**Deferred (V6b continuation)**: per-airport-spec air catchment (single CA_AIR now); bus/truck bay-stop catchment (bay stops don't register a Station entity in our model yet); the non-square building-catchment mask (Chebyshev box now).
+
+### V6c — Small-parity sweep: ship lock z-transit (2026-07-23, tag v0.37.11-v6c) — **Track V6 + MEGA-RUN COMPLETE**
+
+Closes the sweep with the ship lock z-transit (a ship visibly rises/falls one height step through a lock). Presentation-only → zero `src/sim` touch.
+
+- `src/render/watercraft.ts` — pure `lockTransitY(part, frac, stepH)`: lower end 0, upper end `stepH`, the middle tile ramps between them by the ship's fractional progress; `ShipRenderer.update` lifts the hull by it on lock tiles (`isLock`/`getLockPart`).
+- 2 oracles (`test/render/lock_transit.test.ts`): lower/upper/middle heights + the mid-ramp; monotone ramp + out-of-range clamp.
+- **Already-done V6c items**: house-demolition rating (`clearHouseTile` already applies `HOUSE_REMOVE_RATING_DECREASE` + the authority-refusal check, town_cmd.cpp) — no change needed. Pre-signal pathfinder penalties left deferred (our A* has no signal-cost model; adding one risks the hashed train-path corpus — a dedicated guarded phase).
+
+**Gate**: typecheck clean · lint clean · **671 tests** (+2) · determinism byte-identical (3/3; render-only) · build green.
+
+**Track V6 COMPLETE** (V6a aircraft FTA runway contention · V6b per-type catchment · V6c ship lock z-transit + house-rating already-done).
+
+### One-off closeout — deferred-item sweep (2026-07-23, tag v0.37.12-oneoff)
+
+Audited every open **Deferred** note across PROGRESS + ROADMAP, implemented the two cleanest unblocked one-offs, and consolidated the rest into `docs/ONEOFF_BACKLOG.md` (categorised: unblocked one-offs with sizes + recommended order · owner-GPU/asset/deploy blocked · large infra).
+
+- **Town Directory → scrollable + row→camera-centre** (`src/app/main.ts`): the directory now uses `openListWindow`; a row click `cam.centerOn(town.xy)`. Closes the UI-I2/UI-I3 directory-row deferrals. `window_townview.ts` superseded by `window_list.ts`.
+- **Minimap view-box overlay** (`src/ui/minimap_modes.ts` + `toolbar.ts`): pure `minimapViewRect` (camera footprint → clamped minimap-pixel rect) drives a white "current view" frame in `renderMinimap` via a `getViewBox` hook (camera target + zoom-distance span). Closes the UI1 viewport-rectangle deferral (snapshot on open; live per-frame redraw is a documented follow-on).
+- 3 oracles (`test/ui/minimap_modes.test.ts`, 13 total): centred view rect; over-map clamps to the full canvas; corner view clips at the edge.
+
+**Gate**: typecheck clean · lint clean · **674 tests** (+3) · determinism byte-identical (3/3; UI-only, no `src/sim` touch) · build green.
+
+**Plan**: `docs/ONEOFF_BACKLOG.md` — 14 unblocked one-offs (UI/graphics/sim-depth, each with an existing pure-logic seam + oracle path), the owner-gated set (GPU/assets/deploy), and the large-infra items that aren't single-session.
+
+### Deferred-item sweep — one-off run (2026-07-23, tags v0.37.13 … v0.37.22-oneoff11)
+
+Worked the `docs/ONEOFF_BACKLOG.md` unblocked set to exhaustion — **12 one-offs shipped**, each per-phase gated + committed + tagged + pushed:
+
+- **UI**: minimap live view-box + drag-scroll (v13) · settings live flag read-back (v13) · UI4 income/value/performance graphs + ledger history rings (v14) · per-town authority window + station directory (v15) · order insert-stop via viewport pick + insert-conditional (v16) · start/stop for road/ship/aircraft + RV clone (v17).
+- **Graphics** (render-only, ship-blind): lamp orientation + halos + train-car silhouettes (v18) · rock/field/river detail geometry + beach→grass blend (v19).
+- **Sim** (opt-in-flagged / dedicated-RNG / guarded): per-airport-spec catchment (v20) · dynamic industry opening + IndustryOpen news (v21) · pre-signal pathfinder penalty (v22).
+
+**Tally**: 671 → **690 tests** (+19). Determinism byte-identical throughout — the pinned replay snapshot never moved (new sim behaviour is opt-in-flagged, command-created, or uses a dedicated RNG off the shared stream; the pre-signal penalty returns 0 without pre-signals).
+
+**Consciously NOT force-implemented** (documented in ONEOFF_BACKLOG with rationale): aircraft full node-by-node taxi (**L** — needs the `airport_movement.h` position tables transcribed for 7 airports; a dedicated data-entry phase); bay-stop Station registration (guarded hashed-cargo change); real planar water reflection + 1024²+/CSM/WebGPU-fps + real `.grf`/MIDI assets + Pages deploy (**owner-GPU / owner-assets / owner-deploy** — unverifiable on SwiftShader / licensed / repo-visibility). The guard scaffolding (`reflectionsEnabled`, `SIZES`/`DISABLED_SIZES`, `deploy.yml`) is in place for the owner to flip on-device.
+
+## MEGA-RUN COMPLETE (UI-I → G6 → V6), 2026-07-23
+
+All three tracks of `~/.claude/plans/most-of-the-functions-transient-simon.md` shipped, per-phase gated (typecheck · lint · vitest · determinism 3/3 · build), committed, tagged `v0.37.0-uii1` … `v0.37.11-v6c`, pushed:
+
+- **UI-I** (window interactivity): I1 live-refresh windows · I2 toolbar reachability + click-object→window · I3 functional scrollbar + list-row hit-testing · I4 order editing (commands + interactive window) · I5 vehicle actions + settings-as-commands.
+- **G6** (SOTA graphics, ship-blind): G6a water v2 (shore foam + guarded reflectivity) · G6b streetlights + per-window emissive bands · G6c landscape richness (snow blend + river/rocks/fields) · G6d vehicle silhouettes.
+- **V6** (sim depth): V6a aircraft FTA runway-block contention · V6b per-station-type catchment · V6c ship lock z-transit.
+
+**Tally**: 620 → **671 tests** (+55 across 11 phases). Determinism byte-identical throughout (every new sim behaviour opt-in-flagged / command-created / guarded-hash; the pinned replay snapshot never moved). New sim commands (`order_*`, `vehicle_*`, `set_setting`) + opt-in flags (`airportFtaEnabled`, `perTypeCatchmentEnabled`) all default-off. Graphics visual pass is owner-GPU-deferred (SwiftShader can't eyeball). MAJOR STOP gate for review.
+
 ## RUN: Full-Parity Mega-Run (active, started 2026-07-22)
 
 Plan `~/.claude/plans/most-of-the-functions-mossy-quokka.md`: Track E (Persistence/editor) → V (Vehicle-parity sim) → G (SOTA graphics) → UI (window parity). Non-stop within a track; git-tracked at each phase. Determinism byte-identical throughout (all new state opt-in/command-created/guarded-hash).
