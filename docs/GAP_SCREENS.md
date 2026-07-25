@@ -427,7 +427,7 @@ Effort S/M/L; impact H/M/L. UI-only / read-only-sim = determinism byte-identical
 | 15 | Rail station platform/type picker | WC_BUILD_RAIL_STATION `BRAS_PLATFORM_*` + picker | M | M | platform num/len + class list. |
 | 16 | Industry cargoes chain diagram | WC_INDUSTRY_CARGOES `IC_PANEL` | M | M | flow graph of accept/produce. |
 | 17 | Town cargo graph | WC_TOWN_CARGO_GRAPH | L | M | per-town supplied series. |
-| 18 | Autoreplace window | WC_REPLACE_VEHICLE `RV_*` | H | L | blocked on autoreplace sim (GAP_CODE). |
+| — | ~~Autoreplace window [pZ]~~ | WC_REPLACE_VEHICLE `RV_*` | — | — | done v0.41.2 (over pY `autoreplace_set`); the group-list pane (`WID_GL_*`) shipped with it over pX. |
 | 19 | Multiplayer lobby/chat UI | WC_NETWORK_* (6) | H | L | transport exists; full UI phase. |
 | 20 | NewGRF management UI | WC_GRF_PARAMETERS/NEWGRF/SPRITE_ALIGNER (3) | M | L | sim GRF loading exists; GUI phase. |
 | 21 | AI/GS management UI | WC_SCRIPT_* (3) | M | L | framework exists; GUI phase. |

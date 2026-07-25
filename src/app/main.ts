@@ -54,6 +54,16 @@ import { openDepotWindow } from '../ui/pix/window_depot';
 import { countInfrastructure, infrastructureRows, infrastructureLines } from '../sim/infrastructure';
 import { depotButtons, depotRows, depotVehicleAt, type DepotVehicle } from '../ui/depot_model';
 import { refitOptions, refitOptionLine, refitInfoLine } from '../ui/refit_pane';
+import {
+  groupLines, groupLineAt, groupButtons, groupInfoLine, toggleFolded,
+  type GroupLine, type GroupRow, type GroupButtons,
+} from '../ui/group_list';
+import {
+  REPLACE_SORT_NAMES, ReplaceSort, leftMatrixRows, replaceButtons, replaceInfoLine,
+  replacementCandidates, rightMatrixRows, sortReplaceEngines, type ReplaceEngine,
+} from '../ui/autoreplace_pane';
+import { ALL_GROUP, DEFAULT_GROUP, GroupFlag } from '../sim/groups';
+import { checkAutoreplaceValidity, type RenewEngine } from '../sim/autoreplace';
 import { refitMask, refitCost, refitCostFactor } from '../sim/vehicle_manage';
 import { TrainState } from '../sim/train';
 import {
@@ -544,6 +554,8 @@ async function startGame(sim: Simulation, veil: HTMLElement): Promise<void> {
     'win.infrastructure': () => gwin['__openInfrastructure']!(),
     'win.fleet': () => gwin['__openFleet']!(),
     'win.depots': () => gwin['__openDepots']!(),
+    'win.groups': () => gwin['__openGroups']!(),
+    'win.autoreplace': () => gwin['__openAutoreplace']!(),
     'win.towns': () => gwin['__openTownView']!(),
     'win.stations': () => gwin['__openStationList']!(),
     'win.industries': () => gwin['__openIndustryView']!(),
@@ -823,6 +835,195 @@ async function startGame(sim: Simulation, veil: HTMLElement): Promise<void> {
       ];
       openOnce(`refit:${t0.id}`, () => openVehicleDetails(
         pixMgr, `Refit — Train #${t0.id}`, provider, actions,
+      ));
+    },
+    // pZ (spec 37 §3): the group tree pane — the two pseudo-group entries, the
+    // real groups depth-first with indent + recursive counts, and the create /
+    // delete / rename / protection buttons over the pX commands.
+    __openGroups: (): void => {
+      const s = sim.state;
+      let selected: GroupLine | null = null;
+      let folded = new Set<number>();
+      let renameSeq = 1;
+
+      const rows = (): GroupRow[] => s.groups.listOf('train').map((g) => ({
+        id: g.id,
+        name: s.groups.displayName(g.id),
+        parent: g.parent,
+        vehicleCount: s.groups.numVehicles(g.id, 'train'),
+        protected: s.groups.hasFlag(g.id, GroupFlag.ReplaceProtection),
+        folded: folded.has(g.id),
+      }));
+      const lines = (): GroupLine[] => groupLines(rows(), {
+        all: s.groups.numVehicles(ALL_GROUP, 'train'),
+        ungrouped: s.groups.numVehicles(DEFAULT_GROUP, 'train'),
+      });
+      const selCount = (): number =>
+        selected === null ? 0 : s.groups.numVehicles(selected.id, 'train');
+      const btns = (): GroupButtons => groupButtons(selected, selCount());
+
+      const provider = (): string[] => {
+        const ls = lines();
+        // Keep the selection pointing at a group that still exists.
+        if (selected && !selected.pseudo && !s.groups.groups.has(selected.id)) selected = null;
+        return [
+          ...ls.map((l) => `${selected && l.id === selected.id ? '>' : ' '}${l.text}`),
+          '',
+          groupInfoLine(selected, selected === null ? null : {
+            vehicles: selCount(),
+            profitLastYear: s.groups.profitLastYearMinAge(selected.id, 'train'),
+          }),
+        ];
+      };
+      const actions = [
+        { text: 'New', enabled: () => btns().create,
+          onClick: (): void => submitCmd('group_create', { kind: 'train' }) },
+        { text: 'Delete', enabled: () => btns().delete,
+          onClick: (): void => { if (selected) submitCmd('group_delete', { group: selected.id }); selected = null; } },
+        { text: 'Rename', enabled: () => btns().rename,
+          onClick: (): void => {
+            if (selected) submitCmd('group_alter', { group: selected.id, mode: 'rename', name: `Group ${renameSeq++}` });
+          } },
+        { text: 'Protect', enabled: () => btns().protection,
+          onClick: (): void => {
+            if (!selected) return;
+            const on = s.groups.hasFlag(selected.id, GroupFlag.ReplaceProtection);
+            submitCmd('group_set_flag', { group: selected.id, flag: 'protection', value: on ? 0 : 1 });
+          } },
+        { text: 'Start all', enabled: () => btns().startAll,
+          onClick: (): void => submitCmd('vehicle_mass_start_stop', { kind: 'train', start: 1 }) },
+        { text: 'Stop all', enabled: () => btns().stopAll,
+          onClick: (): void => submitCmd('vehicle_mass_start_stop', { kind: 'train', start: 0 }) },
+      ];
+      openOnce('groups', () => openDepotWindow(
+        pixMgr, 'Vehicle Groups', provider, actions,
+        (row) => {
+          const l = groupLineAt(lines(), row);
+          if (!l) return;
+          // Ctrl-less re-click on a real group folds it, as upstream's tree does.
+          if (selected && selected.id === l.id && !l.pseudo) folded = toggleFolded(folded, l.id);
+          selected = l;
+        },
+      ));
+    },
+    // pZ (GAP_SCREENS row 18): the autoreplace window — the left matrix of
+    // engines in service, the right matrix of legal replacements, the info tab
+    // and START/STOP posting the pY `autoreplace_set` command (spec 38 §7).
+    __openAutoreplace: (): void => {
+      const s = sim.state;
+      const tm = s.trainManager;
+      let selLeft: ReplaceEngine | null = null;
+      let selRight: ReplaceEngine | null = null;
+      let sortBy = ReplaceSort.EngineName;
+      let descending = false;
+      let group = ALL_GROUP;
+
+      const nameOf = (id: number): string => tm.roster[id]?.name ?? `#${id}`;
+      const asEngine = (id: number): RenewEngine | null => {
+        const sp = tm.roster[id];
+        if (!sp) return null;
+        return {
+          id: sp.id, type: 'train', introDate: sp.introDate, railType: sp.railType,
+          isWagon: sp.vehType === RailVehType.Wagon,
+          refitMask: sp.cargo === null ? [] : [sp.cargo], defaultCargo: sp.cargo,
+        };
+      };
+      const ruleFor = (id: number): { to: number; whenOld: boolean } | null => {
+        const r = tm.renewList.replacementFor(
+          id, group,
+          (a, b) => s.groups.isInGroup(a, b),
+          (g, f) => s.groups.hasFlag(g, f),
+          (g) => s.groups.groups.has(g),
+        );
+        return r.to === null ? null : { to: r.to, whenOld: r.replaceWhenOld };
+      };
+
+      // WID_RV_LEFT_MATRIX: the engines the company actually operates.
+      const inService = (): ReplaceEngine[] => {
+        const counts = new Map<number, number>();
+        for (const t of tm.trains.values()) {
+          for (const p of t.parts) counts.set(p.spec.id, (counts.get(p.spec.id) ?? 0) + 1);
+        }
+        return [...counts.entries()].map(([id, count]) => ({
+          id, name: nameOf(id), count, replacedBy: ruleFor(id)?.to ?? null,
+        }));
+      };
+      const left = (): ReplaceEngine[] => sortReplaceEngines(
+        inService(), sortBy, descending, (id) => tm.roster[id]?.introDate ?? 0,
+      );
+      // WID_RV_RIGHT_MATRIX: only engines a rule could legally point at.
+      const right = (): ReplaceEngine[] => sortReplaceEngines(
+        replacementCandidates(
+          tm.roster.map((sp) => ({ id: sp.id, name: sp.name })),
+          selLeft,
+          (fromId, toId) => {
+            const a = asEngine(fromId); const b = asEngine(toId);
+            return a !== null && b !== null && checkAutoreplaceValidity(a, b, tm.dateDays);
+          },
+        ),
+        sortBy, descending, (id) => tm.roster[id]?.introDate ?? 0,
+      );
+
+      const provider = (): string[] => {
+        const l = left(); const r = right();
+        const btns = replaceButtons(
+          selLeft, selRight,
+          selLeft !== null && ruleFor(selLeft.id) !== null,
+          selRight !== null && ruleFor(selRight.id) !== null,
+        );
+        return [
+          'In service:',
+          ...leftMatrixRows(l, nameOf).map((t, i) =>
+            `${selLeft && l[i]?.id === selLeft.id ? '>' : ' '}${t}`),
+          '',
+          'Replace with:',
+          ...rightMatrixRows(r).map((t, i) =>
+            `${selRight && r[i]?.id === selRight.id ? '>' : ' '}${t}`),
+          '',
+          replaceInfoLine(selLeft, selLeft === null ? null : ruleFor(selLeft.id), nameOf),
+          `Sort: ${REPLACE_SORT_NAMES[sortBy]} ${descending ? '▼' : '▲'}` +
+            ` · ${btns.start ? 'START ready' : 'START off'} · ${btns.stop ? 'STOP ready' : 'STOP off'}`,
+        ];
+      };
+
+      const actions = [
+        { text: 'Start', enabled: () => replaceButtons(
+            selLeft, selRight, false, selRight !== null && ruleFor(selRight.id) !== null).start,
+          onClick: (): void => {
+            if (selLeft && selRight) {
+              submitCmd('autoreplace_set', { from: selLeft.id, to: selRight.id, group });
+            }
+          } },
+        { text: 'When old', enabled: () => replaceButtons(
+            selLeft, selRight, false, selRight !== null && ruleFor(selRight.id) !== null).start,
+          onClick: (): void => {
+            if (selLeft && selRight) {
+              submitCmd('autoreplace_set', { from: selLeft.id, to: selRight.id, group, when_old: 1 });
+            }
+          } },
+        { text: 'Stop', enabled: () => selLeft !== null && ruleFor(selLeft.id) !== null,
+          onClick: (): void => { if (selLeft) submitCmd('autoreplace_set', { from: selLeft.id, group }); } },
+        { text: 'Sort', enabled: () => true,
+          onClick: (): void => { sortBy = (sortBy + 1) % REPLACE_SORT_NAMES.length; } },
+        { text: 'Asc/Desc', enabled: () => true, onClick: (): void => { descending = !descending; } },
+        { text: 'Group', enabled: () => true,
+          onClick: (): void => {
+            // Cycle ALL → ungrouped → each real train group, as the group
+            // dropdown does (WID_RV_* is opened per group upstream).
+            const ids = [ALL_GROUP, DEFAULT_GROUP, ...s.groups.listOf('train').map((g) => g.id)];
+            group = ids[(ids.indexOf(group) + 1) % ids.length]!;
+          } },
+      ];
+
+      openOnce('autoreplace', () => openDepotWindow(
+        pixMgr, 'Autoreplace Vehicles', provider, actions,
+        (row) => {
+          const l = left(); const r = right();
+          // Row 0 is the "In service:" header, then the left matrix.
+          if (row >= 1 && row <= l.length) { selLeft = l[row - 1]!; selRight = null; return; }
+          const rightStart = l.length + 3; // header + list + blank + header
+          if (row >= rightStart && row < rightStart + r.length) selRight = r[row - rightStart]!;
+        },
       ));
     },
     // UI2: Fleet / vehicle list across all vehicle types.

@@ -252,8 +252,8 @@ All other v1 subsystem assessments held under function-level scrutiny. The v1 *s
 | 1 | Cargodist / linkgraph | linkgraph/ (8) | H | L | biggest sim-feel gap; demand-flow routing. |
 | — | ~~Vehicle-management commands [pV]~~ | rename/refit/service-int/mass/reverse/turn (~10) | — | — | **done v0.40.0** — spec 35; convert-rail/road remains (row 11). |
 | 3 | Aircraft-tick FTA integration | aircraft_cmd/airport_movement | M | M | tables ported; wire into movement. |
-| 4 | Vehicle groups | group_cmd (8) | M | M | fleet-management depth; unblocks group UI. |
-| 5 | Autoreplace | autoreplace_cmd (3) | H | M | needs reliability + group rules; unblocks WC_REPLACE_VEHICLE. |
+| — | ~~Vehicle groups [pX]~~ | group_cmd (8) | — | — | **done v0.41.0** — spec 37; save v7. |
+| — | ~~Autoreplace [pY]~~ | autoreplace_cmd (3) | — | — | **done v0.41.1** — spec 38; the P11d map is now an ALL_GROUP rule. |
 | 6 | Company bankruptcy / buyout | CmdBuyCompany + company_cmd | M | M | unlocks WC_BUY_COMPANY + AI takeover. |
 | 7 | Player timetable editing | timetable_cmd (5) | M | S | sim exists; add edit commands + WC_VEHICLE_TIMETABLE. |
 | 8 | .sav import slice 2 | saveload/ | M | M | vehicles/orders/companies for full import. |
@@ -261,4 +261,4 @@ All other v1 subsystem assessments held under function-level scrutiny. The v1 *s
 | 10 | Ship depots | CmdBuildShipDepot | L | S | last water-build gap. |
 | 11 | Convert rail/road, move-sign | CmdConvertRail/Road, CmdMoveSign | L | S | small orphan commands. |
 
-Cross-ref: GAP_SCREENS.md v2 backlog covers the UI-side; code items 2/4/5/7 directly unblock its rows 6/10/18 and the vehicle-management feature top-tier.
+Cross-ref: GAP_SCREENS.md v2 backlog covers the UI-side; code items 2/4/5/7 directly unblock its rows 6/10/18 and the vehicle-management feature top-tier. Rows 2/4/5 are struck (v0.40.0 / v0.41.0 / v0.41.1), and their screen rows 6/10/18 with them. **Densest remaining: row 1 (cargodist/linkgraph), then 3 (aircraft FTA) and 6 (bankruptcy/buyout).**

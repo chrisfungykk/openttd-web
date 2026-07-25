@@ -75,6 +75,8 @@ export function buildMenubarModel(): Menu[] {
         sep(),
         { id: 'win.fleet', label: 'Fleet', icon: 'fleet' },
       { id: 'win.depots', label: 'Depots', icon: 'depots' },
+        { id: 'win.groups', label: 'Groups', icon: 'groups' },
+        { id: 'win.autoreplace', label: 'Autoreplace', icon: 'autoreplace' },
         { id: 'win.towns', label: 'Towns', icon: 'towns' },
         { id: 'win.stations', label: 'Stations', icon: 'stations' },
         { id: 'win.industries', label: 'Industries', icon: 'industries' },

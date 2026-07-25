@@ -14,7 +14,8 @@ import {
 const HOOK_IDS = new Set([
   'build.land', 'build.rail', 'build.road', 'build.water', 'build.air', 'build.editor',
   'win.news', 'win.finances', 'win.graphs', 'win.subsidies', 'win.company', 'win.costats',
-  'win.infrastructure', 'win.fleet', 'win.depots', 'win.towns', 'win.stations',
+  'win.infrastructure', 'win.fleet', 'win.depots', 'win.groups', 'win.autoreplace',
+  'win.towns', 'win.stations',
   'win.industries', 'win.settings', 'win.help',
   'view.map', 'view.rotateCCW', 'view.rotateCW', 'view.iso', 'view.perf',
   'game.save', 'game.menu',

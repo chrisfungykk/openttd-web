@@ -3039,3 +3039,40 @@ is keyed by (from-engine, **group**), so it could not exist before them.
 
 **Gate**: typecheck · lint · **928 tests** (+44 pY oracles) · determinism 3/3
 byte-identical · build green.
+
+### Z — Autoreplace window + group-list pane (2026-07-25, tag v0.41.2-pZ)
+
+GAP_SCREENS v2 backlog **row 18** — the last row blocked on a missing
+subsystem, unblocked by pY (and its group pane by pX). Both are
+presentation-layer or read-only-sim ⇒ determinism byte-identical by
+construction.
+
+- **Autoreplace window** (`WC_REPLACE_VEHICLE`, `autoreplace_widget.h:14-42`).
+  `src/ui/autoreplace_pane.ts` (new, pure): the two matrices
+  (`WID_RV_LEFT/RIGHT_MATRIX`) with the in-service counts and the `→ engine`
+  arrow, three sort criteria with an id tie-break plus the ascending/descending
+  toggle, `replaceInfoLine` = upstream's three `WID_RV_INFO_TAB` states
+  (`autoreplace_gui.cpp:437-453`), `replaceButtons` = the START/STOP disabled
+  rules **including the loop guard** (`:476-477` — the right-hand engine must
+  not itself have a replacement), and `replacementCandidates`, which filters the
+  right matrix through the sim's own `checkAutoreplaceValidity` so the window
+  cannot offer a choice the command would refuse. Wired as a window with
+  Start / When old / Stop / Sort / Asc-Desc / Group (the group cycle covers
+  ALL → ungrouped → each real train group), posting `autoreplace_set`.
+- **Group-list pane** (`WID_GL_*`, `group_widget.h:14-39`).
+  `src/ui/group_list.ts` (new, pure): `groupLines` flattens the forest —
+  the two pseudo-group entries first, then each root depth-first with children
+  in ascending id, indent + fold + the recursive `GetGroupNumVehicle` count +
+  a protection lock; a group whose parent is missing is treated as a root.
+  `groupButtons` keeps delete/rename/livery/protection off the pseudo-groups.
+  Wired with New / Delete / Rename / Protect / Start all / Stop all over the pX
+  commands, re-click folding a selected group.
+- Menubar gained **Groups** and **Autoreplace** entries (+ two icons); the
+  menubar oracle's exhaustive hook list was extended with them.
+
+**Gate**: typecheck · lint · **946 tests** (+18 pZ oracles) · determinism 3/3
+byte-identical · build green.
+
+**Both v2 backlogs' next tier is now struck**: GAP_CODE rows 2/4/5, GAP_SCREENS
+rows 1–6/9/10/18. Densest remaining is GAP_CODE row 1 (cargodist/linkgraph),
+then row 3 (aircraft-tick FTA) and row 6 (bankruptcy/buyout).
