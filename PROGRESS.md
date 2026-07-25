@@ -94,6 +94,45 @@ read-only-sim ⇒ determinism byte-identical by construction.
 **Gate**: typecheck · lint · **796 tests** (+48 pU oracles) · determinism 3/3
 byte-identical · build green.
 
+### W — Depot bulk · infrastructure · refit pane (2026-07-25, tag v0.40.2-pW)
+
+GAP_SCREENS v2 backlog **rows 6, 9, 10** — the three windows the pV command
+surface unblocked. New spec `docs/spec/36-depot-infrastructure-refit.md`.
+
+- **Row 6 — depot window** (`WID_D_*`, `depot_widget.h:14-33`).
+  `src/ui/depot_model.ts` (new, pure): `depotContents` (the `IsChainInDepot`
+  filter), `depotButtons` (sell / sell-all / start-all / stop-all / clone /
+  rename enable states, following upstream's `Stopped != do_start` rule),
+  `depotRows`, `depotVehicleAt`. `src/ui/pix/window_depot.ts` (new) renders the
+  matrix + action rows; every button enqueues an existing command
+  (`sell_train`, pV `depot_sell_all` / `vehicle_mass_start_stop{tile}`,
+  `vehicle_clone`). Full `WID_D_*` coverage table in the spec, with autoreplace
+  and sell-chain recorded as the two remaining gaps.
+- **Row 9 — company infrastructure** (`WID_CI_LIST`, `company_gui.cpp:1596-1682`).
+  `src/sim/infrastructure.ts` (new, read-only + integer-only): `intSqrt` (the
+  exact `core/math_func.cpp:42-62` bitwise root **with round-to-nearest**), all
+  six maintenance formulas — rail `>>11`, signals `>>8`, road/tram `>>12`, water
+  `>>6`, stations `>>7`, airports `>>3` — with the `PR_INFRASTRUCTURE_*` bases
+  (`pricebase.h:77-81`) and the rail 8/12/16/24 + road 16 / tram 24 multipliers;
+  `countInfrastructure` (map walk, per-track-bit counting) and
+  `infrastructureRows` (upstream's section order, zero-count skipping, summed
+  total). Wired as a **Windows ▸ Infrastructure** list window.
+- **Row 10 — vehicle refit pane** (`WID_VR_*`, `vehicle_widget.h:35-45`).
+  `src/ui/refit_pane.ts` (new, pure): `refitOptions` over the sim's refit mask
+  with the `WID_VR_INFO` query-cost preview (`vehicle_gui.cpp:1006-1013` — the
+  same `refitCost` pipeline the command applies, so the preview cannot disagree
+  with the result), `refitInfoLine`, `moveRefitSelection`. Opened from the depot
+  window's **Refit** button; REFIT posts the pV `vehicle_refit` command.
+- Menubar gained **Infrastructure** + **Depots** entries (with icons); the
+  hook-exhaustiveness oracle updated to match.
+
+**Gate**: typecheck · lint · **831 tests** (+35 pW oracles) · determinism 3/3
+byte-identical · build green.
+
+**RUN v0.40 complete** — V (vehicle-management commands) + U (screen-gap rows
+1–5) + W (rows 6/9/10). Both v2 backlogs' top tiers are now delivered: GAP_CODE
+row 2 struck, GAP_SCREENS rows 1–6/9/10 struck.
+
 ## RUN: Menubar redesign (M) → Deep screen gap (S) → Deep code gap (F) (done 2026-07-25)
 
 Plan `~/.claude/plans/i-had-a-initial-magical-willow.md`: modern graphical redesign of the Phase-C menubar, then rewrite both gap docs from real upstream body evidence (screen = per-window WID feature inventory; code = function-level). Per-phase 5-gate + commit + tag `v0.39.x`; final STOP (no auto-continue into implementing found gaps).

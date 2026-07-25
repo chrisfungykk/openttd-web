@@ -30,6 +30,8 @@ const GLYPHS: Record<string, string> = {
   subsidies: '<path d="M12 2l2.5 5 5.5.8-4 4 1 5.5-5-2.7L7 18l1-5.5-4-4 5.5-.8z"/>', // star/reward
   company: '<path d="M4 21V8l8-5 8 5v13"/><path d="M9 21v-6h6v6"/>', // HQ building
   costats: '<rect x="4" y="12" width="4" height="8"/><rect x="10" y="7" width="4" height="13"/><rect x="16" y="4" width="4" height="16"/>', // bars
+  infrastructure: '<path d="M3 20h18"/><path d="M6 20V10l6-4 6 4v10"/><path d="M10 20v-5h4v5"/>',
+  depots: '<path d="M3 20V9l9-5 9 5v11"/><path d="M8 20v-6h8v6"/>',
   fleet: '<rect x="3" y="9" width="18" height="7" rx="1"/><circle cx="7" cy="18" r="1.5"/><circle cx="17" cy="18" r="1.5"/><path d="M3 12h18"/>', // vehicle
   towns: '<path d="M3 21V10l5-3 5 3v11M13 21V13l4-2 4 2v8"/><path d="M6 21v-4h3v4"/>', // houses
   stations: '<rect x="4" y="7" width="16" height="8" rx="1"/><path d="M4 19h16M8 15v4M16 15v4"/>', // platform

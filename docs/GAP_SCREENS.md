@@ -415,11 +415,11 @@ Effort S/M/L; impact H/M/L. UI-only / read-only-sim = determinism byte-identical
 | — | ~~Vehicle-list sort/group/filter [pU]~~ | `VL_SORT/GROUP/FILTER` | — | — | done v0.40.1 (13 sorters + GB_SHARED_ORDERS) |
 | — | ~~Graph timeframe/scale [pU]~~ | GRAPH `RANGE/SCALE_MATRIX` | — | — | done v0.40.1 (cargo-toggle rides pD1 legend) |
 | — | ~~Smallmap legend toggle + labels [pU]~~ | `SM_ENABLE_ALL/TOGGLETOWNNAME/SHOW_HEIGHT` | — | — | done v0.40.1 |
-| 6 | Depot window sell/clone/bulk | DEPOT `SELL/CLONE/START_ALL/STOP_ALL` | M | M | commands mostly exist. |
+| — | ~~Depot window sell/clone/bulk [pW]~~ | DEPOT `SELL/CLONE/START_ALL/STOP_ALL` | — | — | done v0.40.2 (autoreplace + sell-chain remain) |
 | 7 | Timetable-start date picker | WC_SET_DATE `SD_*` | L | S | wraps CmdSetTimetableStart. |
 | 8 | Transparency toggles | WC_TRANSPARENCY_TOOLBAR `TT_*` | L | S | render-layer opacity flags. |
-| 9 | Company infrastructure window | WC_COMPANY_INFRASTRUCTURE `CI_LIST` | M | M | counts + upkeep from sim. |
-| 10 | Vehicle refit pane | WC_VEHICLE_REFIT `VR_MATRIX/REFIT` | M | M | needs refit command surface. |
+| — | ~~Company infrastructure window [pW]~~ | WC_COMPANY_INFRASTRUCTURE `CI_LIST` | — | — | done v0.40.2 (all 6 maintenance formulas) |
+| — | ~~Vehicle refit pane [pW]~~ | WC_VEHICLE_REFIT `VR_MATRIX/REFIT` | — | — | done v0.40.2 (over pV `vehicle_refit`) |
 | 11 | Build-vehicle spec-preview | WC_BUILD_VEHICLE `BV_PANEL/SORT/FILTER` | H | M | full buy window w/ engine stats. |
 | 12 | Vehicle-view follow-cam | WC_VEHICLE_VIEW `VV_VIEWPORT/…` | M | M | per-vehicle camera + action row. |
 | 13 | Extra viewport | WC_EXTRA_VIEWPORT `EV_*` | L | M | second detached render target. |

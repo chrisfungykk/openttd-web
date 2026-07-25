@@ -50,6 +50,15 @@ import { openEditorToolbar } from '../ui/pix/toolbar_editor';
 import { openLandInfo } from '../ui/pix/window_landinfo';
 import { openStationView } from '../ui/pix/window_stationview';
 import { openListWindow } from '../ui/pix/window_list';
+import { openDepotWindow } from '../ui/pix/window_depot';
+import { countInfrastructure, infrastructureRows, infrastructureLines } from '../sim/infrastructure';
+import { depotButtons, depotRows, depotVehicleAt, type DepotVehicle } from '../ui/depot_model';
+import { refitOptions, refitOptionLine, refitInfoLine } from '../ui/refit_pane';
+import { refitMask, refitCost, refitCostFactor } from '../sim/vehicle_manage';
+import { TrainState } from '../sim/train';
+import {
+  RailVehType, PR_BUILD_VEHICLE_TRAIN, PR_BUILD_VEHICLE_WAGON,
+} from '../sim/data/rail_engines';
 import { CatchmentOverlay } from '../render/catchment';
 import { catchmentTiles, toggleCatchment } from '../ui/catchment';
 import { serviceIntervalLine, nextServiceInterval } from '../ui/vehicle_details';
@@ -532,7 +541,9 @@ async function startGame(sim: Simulation, veil: HTMLElement): Promise<void> {
     'win.subsidies': () => openOnce('w-sub', () => openSubsidies(pixMgr, sim)),
     'win.company': () => openOnce('w-co', () => openCompany(pixMgr, sim, { setTool })),
     'win.costats': () => gwin['__openCompanyStats']!(),
+    'win.infrastructure': () => gwin['__openInfrastructure']!(),
     'win.fleet': () => gwin['__openFleet']!(),
+    'win.depots': () => gwin['__openDepots']!(),
     'win.towns': () => gwin['__openTownView']!(),
     'win.stations': () => gwin['__openStationList']!(),
     'win.industries': () => gwin['__openIndustryView']!(),
@@ -696,6 +707,123 @@ async function startGame(sim: Simulation, veil: HTMLElement): Promise<void> {
           }]
         : [];
       openOnce(`stationview:${st0?.id ?? '-'}`, () => openStationView(pixMgr, title, provider, actions));
+    },
+    // pW (GAP_SCREENS row 9): company infrastructure window — per-kind piece
+    // counts with upstream's monthly maintenance formulas (spec 36 §2). The
+    // counts are derived read-only from the map, so the hash is untouched.
+    __openInfrastructure: (): void => {
+      const provider = (): string[] => infrastructureLines(
+        infrastructureRows(
+          countInfrastructure(sim.state.map),
+          (base) => sim.state.prices.computeBase(base, 'running'),
+        ),
+      );
+      openOnce('infrastructure', () => openListWindow(pixMgr, provider, {
+        title: 'Company Infrastructure',
+        width: 300,
+        visibleRows: 14,
+      }));
+    },
+    // pW (GAP_SCREENS row 6): depot window — the vehicles a depot holds plus the
+    // sell / sell-all / start-all / stop-all / clone actions (WID_D_*, spec 36
+    // §1). Every action enqueues an existing command.
+    __openDepots: (tile?: number): void => {
+      const s = sim.state;
+      // Default to the first rail depot that holds something, else any depot.
+      const depotTile = tile ?? [...s.trainManager.trains.values()]
+        .find((t) => t.state === TrainState.InDepot)?.depotTile;
+      if (depotTile === undefined) {
+        openOnce('depot:none', () => openListWindow(pixMgr, () => ['(no depot with vehicles)'], {
+          title: 'Depot', width: 260, visibleRows: 3,
+        }));
+        return;
+      }
+      let selected: number | null = null;
+      const held = (): DepotVehicle[] => [...s.trainManager.trains.values()]
+        .filter((t) => t.depotTile === depotTile)
+        .map((t) => ({
+          id: t.id,
+          text: `Train #${t.id}${t.name ? ` "${t.name}"` : ''} · ${t.parts.length} cars`,
+          inDepot: t.state === TrainState.InDepot,
+          stopped: t.state === TrainState.InDepot || t.state === TrainState.Stopped,
+        }));
+      const sel = (): DepotVehicle | null =>
+        selected === null ? null : depotVehicleAt(held(), selected);
+      const btns = (): ReturnType<typeof depotButtons> => depotButtons(held(), selected);
+      const actions = [
+        { text: 'Sell', enabled: () => btns().sell,
+          onClick: (): void => { const v = sel(); if (v) submitCmd('sell_train', { train: v.id }); selected = null; } },
+        { text: 'Sell all', enabled: () => btns().sellAll,
+          onClick: (): void => { submitCmd('depot_sell_all', { kind: 'train', tile: depotTile }); selected = null; } },
+        { text: 'Clone', enabled: () => btns().clone,
+          onClick: (): void => { const v = sel(); if (v) submitCmd('vehicle_clone', { kind: 'train', id: v.id }); } },
+        { text: 'Start all', enabled: () => btns().startAll,
+          onClick: (): void => submitCmd('vehicle_mass_start_stop', { kind: 'train', start: 1, tile: depotTile }) },
+        { text: 'Stop all', enabled: () => btns().stopAll,
+          onClick: (): void => submitCmd('vehicle_mass_start_stop', { kind: 'train', start: 0, tile: depotTile }) },
+        { text: 'Refit', enabled: () => btns().sell,
+          onClick: (): void => { const v = sel(); if (v) gwin['__openRefit']!(v.id); } },
+      ];
+      openOnce(`depot:${depotTile}`, () => openDepotWindow(
+        pixMgr,
+        `Depot @ ${map.tileX(depotTile)},${map.tileY(depotTile)}`,
+        () => depotRows(held()),
+        actions,
+        (row) => { selected = selected === row ? null : row; },
+      ));
+    },
+    // pW (GAP_SCREENS row 10): vehicle refit pane — one row per cargo in the
+    // consist's refit mask with the query-cost capacity/price preview, and a
+    // REFIT button that posts the pV vehicle_refit command (spec 36 §3).
+    __openRefit: (id?: number): void => {
+      const s = sim.state;
+      const trainOf = () => typeof id === 'number'
+        ? s.trainManager.trains.get(id) : [...s.trainManager.trains.values()][0];
+      const t0 = trainOf();
+      if (!t0) return;
+      let selected = 0;
+      const options = (): ReturnType<typeof refitOptions> => {
+        const t = trainOf();
+        if (!t) return [];
+        // The consist's refittable part decides the mask + capacity.
+        const part = t.parts.find((p) => p.spec.capacity > 0);
+        if (!part) return [];
+        const isWagon = part.spec.vehType === RailVehType.Wagon;
+        const mask = refitMask(isWagon
+          ? { kind: 'wagonOrRoad', defaultCargo: part.spec.cargo ?? '' }
+          : { kind: 'trainEngine' });
+        const current = part.refitCargo ?? part.spec.cargo;
+        const base = s.prices.computeBase(
+          isWagon ? PR_BUILD_VEHICLE_WAGON : PR_BUILD_VEHICLE_TRAIN,
+        );
+        return refitOptions(
+          mask,
+          current,
+          () => t.parts.reduce((n, p) => n + p.spec.capacity, 0),
+          // refit_cost is 0 on the stock roster, so this previews 0 — but it is
+          // the same pipeline the command applies, so it can never disagree.
+          (cargo) => refitCost(base, refitCostFactor(0, current, cargo), true),
+        );
+      };
+      const provider = (): string[] => {
+        const opts = options();
+        if (opts.length === 0) return ['(nothing refittable in this consist)'];
+        if (selected >= opts.length) selected = 0;
+        return [
+          ...opts.map((o, i) => `${i === selected ? '>' : ' '}${refitOptionLine(o)}`),
+          '',
+          refitInfoLine(opts[selected] ?? null),
+        ];
+      };
+      const actions = [
+        { text: 'Refit', onClick: (): void => {
+          const o = options()[selected];
+          if (o) submitCmd('vehicle_refit', { kind: 'train', id: t0.id, cargo: o.cargo });
+        } },
+      ];
+      openOnce(`refit:${t0.id}`, () => openVehicleDetails(
+        pixMgr, `Refit — Train #${t0.id}`, provider, actions,
+      ));
     },
     // UI2: Fleet / vehicle list across all vehicle types.
     // UI-I1: provider re-walks every manager (profits/states tick live).
