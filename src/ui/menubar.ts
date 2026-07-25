@@ -19,6 +19,7 @@ import {
   type Menu,
   type MenubarState,
 } from './menubar_model';
+import { iconSvg, chevronSvg } from './menubar_icons';
 
 export type MenubarHooks = Record<string, () => void>;
 
@@ -65,6 +66,13 @@ export class Menubar {
   }
 
   private build(): void {
+    // brand mark — small signal-dot logo at far left, before the menus.
+    const brand = document.createElement('div');
+    brand.className = 'ottd-mb-brand';
+    brand.setAttribute('aria-hidden', 'true');
+    brand.innerHTML = '<span class="dot"></span>';
+    this.root.appendChild(brand);
+
     for (const menu of this.model) {
       const head = document.createElement('div');
       head.className = 'ottd-mb-menu';
@@ -72,7 +80,11 @@ export class Menubar {
       head.setAttribute('aria-haspopup', 'true');
       head.setAttribute('aria-expanded', 'false');
       head.tabIndex = 0;
-      head.append(document.createTextNode(menu.label));
+      const hIco = iconSvg(menu.icon);
+      const headLabel = document.createElement('span');
+      headLabel.className = 'mb-head-in';
+      headLabel.innerHTML = `${hIco}<span class="mb-head-lbl">${menu.label}</span>${chevronSvg()}`;
+      head.appendChild(headLabel);
       head.addEventListener('click', (e) => {
         e.stopPropagation();
         this.setOpen(this.state.openMenu === menu.id ? null : menu.id);
@@ -95,7 +107,12 @@ export class Menubar {
         const row = document.createElement('div');
         row.className = 'ottd-menuitem';
         row.setAttribute('role', 'menuitem');
+        const ico = document.createElement('span');
+        ico.className = 'mb-slot';
+        ico.innerHTML = iconSvg(item.icon);
+        row.appendChild(ico);
         const label = document.createElement('span');
+        label.className = 'mb-lbl';
         label.textContent = item.label;
         row.appendChild(label);
         if (item.hotkey) {
@@ -118,7 +135,7 @@ export class Menubar {
       this.itemEls.set(menu.id, rows);
     }
 
-    // left-side controls (pause / speed) — pushed right of the menus via margin.
+    // right-side controls (pause / speed) — segmented group, pushed right via margin.
     const ctl = document.createElement('div');
     ctl.className = 'ottd-mb-ctl';
     this.pauseBtn = document.createElement('button');
@@ -157,10 +174,14 @@ export class Menubar {
 
   private syncControls(): void {
     const c = this.controls.get();
-    this.pauseBtn.textContent = c.paused ? '▶' : '⏸';
-    this.pauseBtn.classList.toggle('active', c.paused);
-    this.speedBtn.textContent = `»${c.speed}×`;
+    // pause: play glyph when paused (click resumes), pause glyph when running.
+    this.pauseBtn.innerHTML = c.paused
+      ? '<svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7 4l13 8-13 8z"/></svg>'
+      : '<svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="6" y="4" width="4" height="16" rx="1"/><rect x="14" y="4" width="4" height="16" rx="1"/></svg>';
+    this.pauseBtn.classList.toggle('paused', c.paused);
+    this.speedBtn.textContent = `${c.speed}×`;
     this.speedBtn.classList.toggle('active', c.speed > 1);
+    this.speedBtn.dataset.speed = String(c.speed);
   }
 
   private onDocClick = (): void => {

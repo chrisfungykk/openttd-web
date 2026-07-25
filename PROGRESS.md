@@ -1,6 +1,23 @@
 # Progress
 
-## RUN: Gap analysis (A/B) → Menubar (C) → Top-gap fixes (D) (active, started 2026-07-24)
+## RUN: Menubar redesign (M) → Deep screen gap (S) → Deep code gap (F) (active, started 2026-07-25)
+
+Plan `~/.claude/plans/i-had-a-initial-magical-willow.md`: modern graphical redesign of the Phase-C menubar, then rewrite both gap docs from real upstream body evidence (screen = per-window WID feature inventory; code = function-level). Per-phase 5-gate + commit + tag `v0.39.x`; final STOP (no auto-continue into implementing found gaps).
+
+### M — Menubar modern visual redesign (2026-07-25, tag v0.39.0-pM)
+
+Presentation-only; pure model + keyboard nav unchanged, so the 10 `menubar_model` oracles stay green (model gained one optional `icon?` field).
+
+- `src/ui/menubar_model.ts` — `MenuItem`/`Menu` gain optional `icon?: string` (pure data, no DOM). All items + menu heads tagged with icon ids; ids/hooks unchanged → hook-exhaustiveness oracle unaffected.
+- `src/ui/menubar_icons.ts` (new) — zero-dep inline-SVG glyph map (24 viewBox, `currentColor`, 1.8 stroke): per-menu heads (build/windows/view/game) + per-item glyphs; `iconSvg(id)` (unknown → '' fallback) + `chevronSvg()`.
+- `src/ui/menubar.ts` — brand signal-dot mark at far left; heads render `[icon] label [chevron]`; item rows render `[icon-slot] label …spacer… hotkey-chip`; pause/speed as SVG glyphs; segmented control group; speed exposes `data-speed`.
+- `src/ui/theme.ts` — real redesign: 40px bar, `blur(16px) saturate(1.4)` glass + `#11161dcc`, hairline border + soft shadow; pill hover heads with accent-underline on open + rotating chevron; dropdowns radius-10, detached 4px, blur, `winpop` pop, 30px icon rows, bordered mono hotkey chips, inset separators; joined segmented pause/speed group, paused pulses amber, active speed tints green.
+
+**Gate**: typecheck · lint · **713 tests** (menubar oracles green) · determinism 3/3 (UI-only, no `src/sim` touch) · build green.
+
+---
+
+## RUN: Gap analysis (A/B) → Menubar (C) → Top-gap fixes (D) (2026-07-24)
 
 Plan `~/.claude/plans/i-had-a-initial-declarative-cocke.md`: merge the parallel UI systems into one modern top menu bar, backed by two gap-analysis docs (screen-level + code-level vs OpenTTD 15.3), then knock out ranked quick-win fixes. Ordering A→B→C→D; per-phase gate + commit + tag `v0.38.x`.
 
