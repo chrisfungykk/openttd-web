@@ -15,6 +15,16 @@ Presentation-only; pure model + keyboard nav unchanged, so the 10 `menubar_model
 
 **Gate**: typecheck · lint · **713 tests** (menubar oracles green) · determinism 3/3 (UI-only, no `src/sim` touch) · build green.
 
+### S — Deep screen-level gap analysis, full sweep (2026-07-25, tag v0.39.1-pS)
+
+Rewrote `docs/GAP_SCREENS.md` → **v2, feature (widget) granularity** from real `*_gui.cpp` body evidence (v1 was `WC_` name-match only). All 60 upstream `*_gui.cpp` skeleton-extracted by 3 parallel `cavecrew-investigator` subagents (sonnet, ~20 files each; the run's only subagent use, CLAUDE.md-sanctioned narrow ref/ location): per window the `WID_*` widget enum members (= the feature list, cited `widgets/*_widget.h`) + notable OnClick/dropdown/hotkey behaviours. Main agent joined against our inventory + PROGRESS.
+
+- Per **done/partial** window → feature checklist (`feature | upstream WID/behaviour | ours | ✓/~/✗`); **missing** windows → upstream feature list recorded as spec seed.
+- Key finding: several v1-**done** windows are done-at-core-only, missing secondary features (catchment highlight, servicing-interval, refit-in-order, graph timeframe picker, smallmap legend toggle, vehicle-list sort/group/filter) — now **backlog v2 top tier** (rows 1–5, cheapest determinism-safe wins, invisible to v1's name-only method).
+- Backlog re-ranked (22 rows); delivered pD/pM rows struck; no v1 missing/out-of-scope assessment flipped.
+
+**Gate**: docs-only — typecheck · lint · **713 tests** · determinism 3/3 · build green (tree unchanged).
+
 ---
 
 ## RUN: Gap analysis (A/B) → Menubar (C) → Top-gap fixes (D) (2026-07-24)
