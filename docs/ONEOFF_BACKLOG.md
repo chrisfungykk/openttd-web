@@ -76,9 +76,9 @@ vitest · determinism 3/3 · build) + committed + tagged + pushed:
   aircraft update (a small extra instanced mesh with a per-frame yaw).
 - **S — Depot-service order routing for ships/aircraft** (they use stop lists —
   a small serviced-depot addition to the water/air movement).
-- **RV/ship/aircraft detail panes** — the start/stop/clone commands exist; expose
-  buttons in per-type detail windows (articulated-RV / ship / aircraft capacity
-  lines) so the actions are reachable for non-train vehicles.
+- ~~**RV/ship/aircraft detail panes**~~ **DONE (pD2 v0.38.4)** — per-type detail
+  windows with start/stop/depot/clone actions (`window_vehicledetails.ts`).
+  See `docs/GAP_SCREENS.md` v2 (WC_VEHICLE_DETAILS).
 
 ## Notes
 

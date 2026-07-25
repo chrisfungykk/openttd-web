@@ -25,6 +25,20 @@ Rewrote `docs/GAP_SCREENS.md` → **v2, feature (widget) granularity** from real
 
 **Gate**: docs-only — typecheck · lint · **713 tests** · determinism 3/3 · build green (tree unchanged).
 
+### F — Deep code-level gap analysis, function level (2026-07-25, tag v0.39.2-pF)
+
+Rewrote `docs/GAP_CODE.md` → **v2, command/function granularity** (v1 was directory file-count only). Grep-only, no subagents, no body reads beyond signatures.
+
+- **Command surface**: grepped all upstream `CommandCost Cmd…` + tuple-returning `> Cmd…(` (~130 player commands) vs our `registerCommand('…')` (66). Full parity table per `*_cmd.cpp` subsystem (`upstream Cmd | our command | ✓/~/✗`). In-scope tally ~48 ✓ · ~10 ~ · ~37 ✗.
+- **v1 corrections found**: **canals/locks are PRESENT** (P7c `water.ts` build_canal/build_lock; v1 said absent → water row 50→75, removed from absence list); objects none→25 (HQ via build_hq). All other v1 rows held.
+- Whole-subsystem absences recorded with upstream command lists as spec seeds: groups (8), autoreplace (3), objects (2), goal/story (14), league (5).
+- Re-ranked code backlog (11 rows); densest shippable cluster = **vehicle-management commands** (rename/refit/service-int/mass/reverse/turn/convert, ~10 cmds) — cheap, unblocks depot + vehicle-detail UI.
+- Struck delivered detail-panes item in ONEOFF_BACKLOG.md.
+
+**Gate**: docs-only — typecheck · lint · **713 tests** · determinism 3/3 · build green (tree unchanged).
+
+**RUN v0.39 complete** — M (menubar redesign) + S (screen gap v2) + F (code gap v2). STOP gate: no auto-continue into implementing found gaps (next run, fed by the v2 backlogs).
+
 ---
 
 ## RUN: Gap analysis (A/B) → Menubar (C) → Top-gap fixes (D) (2026-07-24)
