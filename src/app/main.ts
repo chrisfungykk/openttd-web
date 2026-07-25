@@ -50,6 +50,14 @@ import { openEditorToolbar } from '../ui/pix/toolbar_editor';
 import { openLandInfo } from '../ui/pix/window_landinfo';
 import { openStationView } from '../ui/pix/window_stationview';
 import { openListWindow } from '../ui/pix/window_list';
+import { CatchmentOverlay } from '../render/catchment';
+import { catchmentTiles, toggleCatchment } from '../ui/catchment';
+import { serviceIntervalLine, nextServiceInterval } from '../ui/vehicle_details';
+import { serviceIntervalClamped, DEF_SERVINT_DAYS } from '../sim/vehicle_manage';
+import {
+  buildVehicleList, vehicleListLines, vehicleAtLine, VehicleSort, VehicleGroupBy,
+  VEHICLE_SORT_NAMES, type VehicleRow, type VehicleListSection,
+} from '../ui/vehicle_list_sort';
 import { openOrders } from '../ui/pix/window_orders';
 import { orderLines } from '../ui/order_format';
 import { openVehicleDetails } from '../ui/pix/window_vehicledetails';
@@ -167,6 +175,12 @@ async function startGame(sim: Simulation, veil: HTMLElement): Promise<void> {
   scene.add(houseRenderer.group);
   const industryRenderer = new IndustryRenderer(map, sim.state.industryManager);
   scene.add(industryRenderer.group);
+  // pU (GAP_SCREENS row 1): station-catchment highlight overlay, toggled from
+  // the station view (WID_SV_CATCHMENT). Render-only, reads no sim state.
+  const catchmentOverlay = new CatchmentOverlay(map);
+  scene.add(catchmentOverlay.group);
+  /** The station whose catchment is highlighted (_viewport_highlight_station). */
+  let highlightStation: number | null = null;
   const particleRenderer = new ParticleRenderer(map, sim.state.industryManager);
   scene.add(particleRenderer.group);
   // G-P4 retro sprite mode: load the freely-licensed OpenGFX base set and build
@@ -383,6 +397,27 @@ async function startGame(sim: Simulation, veil: HTMLElement): Promise<void> {
           reliability: t.breakdown ? Math.trunc((t.breakdown.reliability * 100) / 0xffff) : 100,
           breakdownsSince: t.breakdown?.breakdownsSinceService ?? 0,
           capacities: [...capMap.entries()].map(([cargo, amount]) => ({ cargo, amount })),
+        }).concat(
+          // pU (GAP_SCREENS row 2): the servicing-interval readout
+          // (WID_VD_SERVICING_INTERVAL, vehicle_gui.cpp:2519).
+          serviceIntervalLine(
+            t.servintIsCustom ? t.serviceInterval : DEF_SERVINT_DAYS.train,
+            t.servintIsCustom,
+            t.servintIsPercent,
+          ),
+        );
+      };
+      // pU: the ± servicing-interval arrows (WID_VD_INCREASE/DECREASE_SERVICING_
+      // INTERVAL, :2711) — step +/-10, clamped, posted as a custom interval via
+      // the pV vehicle_service_int command.
+      const nudgeServint = (up: boolean): void => {
+        const t = trainOf();
+        if (!t) return;
+        const cur = t.servintIsCustom ? t.serviceInterval : DEF_SERVINT_DAYS.train;
+        const next = nextServiceInterval(cur, up, t.servintIsPercent, false, serviceIntervalClamped);
+        if (next === null) return;
+        submitCmd('vehicle_service_int', {
+          kind: 'train', id: t.id, interval: next, custom: 1, percent: t.servintIsPercent ? 1 : 0,
         });
       };
       const actions = t0
@@ -391,6 +426,8 @@ async function startGame(sim: Simulation, veil: HTMLElement): Promise<void> {
             { text: 'Start/Stop', onClick: (): void => submitCmd('vehicle_start_stop', { train: t0.id }) },
             { text: 'Depot', onClick: (): void => submitCmd('vehicle_send_to_depot', { train: t0.id }) },
             { text: 'Clone', onClick: (): void => submitCmd('vehicle_clone', { train: t0.id }) },
+            { text: 'Serv -', onClick: (): void => nudgeServint(false) },
+            { text: 'Serv +', onClick: (): void => nudgeServint(true) },
           ]
         : [];
       openOnce(`vehdetails:train:${t0?.id ?? '-'}`, () => openVehicleDetails(pixMgr, title, provider, actions));
@@ -639,30 +676,124 @@ async function startGame(sim: Simulation, veil: HTMLElement): Promise<void> {
           .filter(([, g]) => g.waiting > 0 || g.hasRating)
           .map(([cargo, g]) => `${cargo}: ${g.waiting} waiting · rating ${Math.round((g.rating / 255) * 100)}%`);
       };
-      openOnce(`stationview:${st0?.id ?? '-'}`, () => openStationView(pixMgr, title, provider));
+      // pU (GAP_SCREENS row 1): the catchment toggle. At most one station is
+      // highlighted at a time and re-clicking clears it (station_gui.cpp:1435).
+      const actions = st0
+        ? [{
+            text: 'Catchment',
+            onClick: (): void => {
+              const st = stationOf();
+              if (!st) return;
+              highlightStation = toggleCatchment(highlightStation, st.id);
+              if (highlightStation === null) { catchmentOverlay.clear(); return; }
+              catchmentOverlay.show(catchmentTiles(
+                { id: st.id, tiles: st.platformTiles, radius: st.catchmentRadius },
+                map.sizeX, map.sizeY,
+                (t) => map.tileX(t), (t) => map.tileY(t),
+                (x, y) => map.tileXY(x, y),
+              ));
+            },
+          }]
+        : [];
+      openOnce(`stationview:${st0?.id ?? '-'}`, () => openStationView(pixMgr, title, provider, actions));
     },
     // UI2: Fleet / vehicle list across all vehicle types.
     // UI-I1: provider re-walks every manager (profits/states tick live).
     // UI-I3: scrollable list; a row click opens that train's details pane.
     __openFleet: (): void => {
-      let entries: { text: string; kind: string; id: number }[] = [];
-      const provider = (): string[] => {
+      // pU (GAP_SCREENS row 3): the list gains upstream's sort / sort-order /
+      // group-by / cargo-filter controls (vehicle_gui.cpp WID_VL_*). All pure
+      // presentation over a row snapshot — the sim is only read.
+      let sections: VehicleListSection[] = [];
+      let sortBy = VehicleSort.Number;
+      let descending = false;
+      let groupBy = VehicleGroupBy.None;
+      let cargoFilter: string | null = null;
+
+      const snapshot = (): VehicleRow[] => {
         const s = sim.state;
-        entries = [];
-        for (const t of s.trainManager.trains.values()) entries.push({ text: `Train #${t.id}: ${t.parts.length} cars · state ${t.state} · £${t.profitThisYear}`, kind: 'train', id: t.id });
-        for (const rv of s.roadVehicles.vehicles.values()) entries.push({ text: `Road #${rv.id}: ${rv.spec.name ?? rv.spec.id} · state ${rv.state}${rv.crashed ? ' · CRASHED' : ''}`, kind: 'road', id: rv.id });
-        for (const sh of s.waterAir.ships.values()) entries.push({ text: `Ship #${sh.id}: ${sh.spec.name ?? sh.spec.id} · state ${sh.state}`, kind: 'ship', id: sh.id });
-        for (const ac of s.waterAir.aircraft.values()) entries.push({ text: `Aircraft #${ac.id}: ${ac.spec.name ?? ac.spec.id} · state ${ac.state}${ac.crashed ? ' · CRASHED' : ''}`, kind: 'aircraft', id: ac.id });
-        return entries.map((e) => e.text);
+        const out: VehicleRow[] = [];
+        const base = {
+          age: 0, timeToLive: 0, profitLastYear: 0, reliability: 100,
+          value: 0, length: 1, lateness: 0, sharedOrderId: 0,
+        };
+        for (const t of s.trainManager.trains.values()) {
+          const cargo = t.parts.find((p) => p.spec.capacity > 0);
+          out.push({
+            ...base,
+            text: `Train #${t.id}${t.name ? ` "${t.name}"` : ''}: ${t.parts.length} cars · state ${t.state} · £${t.profitThisYear}`,
+            kind: 'train', id: t.id, name: t.name,
+            profitThisYear: t.profitThisYear, profitLastYear: t.profitLastYear,
+            capacity: t.parts.reduce((n, p) => n + p.spec.capacity, 0),
+            cargo: (cargo?.refitCargo ?? cargo?.spec.cargo) ?? '',
+            reliability: t.breakdown ? Math.trunc((t.breakdown.reliability * 100) / 0xffff) : 100,
+            maxSpeed: t.cache.maxSpeed, model: t.parts[0]?.spec.id ?? 0,
+            length: t.parts.length, lateness: t.latenessCounter,
+          });
+        }
+        for (const rv of s.roadVehicles.vehicles.values()) {
+          out.push({
+            ...base,
+            text: `Road #${rv.id}${rv.name ? ` "${rv.name}"` : ''}: ${rv.spec.name} · state ${rv.state}${rv.crashed ? ' · CRASHED' : ''}`,
+            kind: 'road', id: rv.id, name: rv.name,
+            profitThisYear: 0, capacity: rv.spec.capacity, cargo: rv.cargoType,
+            reliability: rv.breakdown ? Math.trunc((rv.breakdown.reliability * 100) / 0xffff) : 100,
+            maxSpeed: rv.spec.maxSpeed, model: rv.spec.id, lateness: rv.latenessCounter,
+          });
+        }
+        for (const sh of s.waterAir.ships.values()) {
+          out.push({
+            ...base,
+            text: `Ship #${sh.id}${sh.name ? ` "${sh.name}"` : ''}: ${sh.spec.name} · state ${sh.state}`,
+            kind: 'ship', id: sh.id, name: sh.name,
+            profitThisYear: 0, capacity: sh.spec.capacity, cargo: sh.cargoType,
+            maxSpeed: sh.spec.maxSpeed, model: sh.spec.id, lateness: sh.latenessCounter,
+          });
+        }
+        for (const ac of s.waterAir.aircraft.values()) {
+          out.push({
+            ...base,
+            text: `Aircraft #${ac.id}${ac.name ? ` "${ac.name}"` : ''}: ${ac.spec.name} · state ${ac.state}${ac.crashed ? ' · CRASHED' : ''}`,
+            kind: 'aircraft', id: ac.id, name: ac.name,
+            profitThisYear: 0,
+            capacity: ac.spec.passengerCapacity + ac.spec.mailCapacity,
+            cargo: 'passengers', maxSpeed: ac.spec.maxSpeedUnits,
+            model: ac.spec.id, lateness: ac.latenessCounter,
+          });
+        }
+        return out;
       };
+
+      const provider = (): string[] => {
+        sections = buildVehicleList(snapshot(), { sortBy, descending, groupBy, cargo: cargoFilter });
+        return vehicleListLines(sections);
+      };
+
+      // The cargo filter cycles through the cargoes actually present, plus "all".
+      const cycleCargo = (): void => {
+        const present = [...new Set(snapshot().map((v) => v.cargo).filter(Boolean))].sort();
+        if (present.length === 0) { cargoFilter = null; return; }
+        const i = cargoFilter === null ? 0 : present.indexOf(cargoFilter) + 1;
+        cargoFilter = i >= present.length ? null : present[i]!;
+      };
+
       openOnce('fleet', () => openListWindow(pixMgr, provider, {
         title: 'Vehicle List',
-        width: 320,
+        width: 340,
         visibleRows: 12,
+        controls: [
+          { text: () => `Sort: ${VEHICLE_SORT_NAMES[sortBy]}`, width: 132,
+            onClick: () => { sortBy = (sortBy + 1) % VEHICLE_SORT_NAMES.length; } },
+          { text: () => (descending ? '▼ Desc' : '▲ Asc'), width: 56,
+            onClick: () => { descending = !descending; } },
+          { text: () => (groupBy === VehicleGroupBy.None ? 'No groups' : 'Shared'), width: 68,
+            onClick: () => { groupBy = groupBy === VehicleGroupBy.None ? VehicleGroupBy.SharedOrders : VehicleGroupBy.None; } },
+          { text: () => `Cargo: ${cargoFilter ?? 'all'}`, width: 96, onClick: cycleCargo },
+        ],
         onRowClick: (i): void => {
-          const e = entries[i];
-          // pD2: open the detail pane for the row's kind (train/road/ship/aircraft).
-          if (e) openVehDetails(e.kind as 'train' | 'road' | 'ship' | 'aircraft', e.id);
+          // pD2 + pU: resolve the flattened line to a vehicle (headers → null).
+          const v = vehicleAtLine(sections, i);
+          if (v) openVehDetails(v.kind as 'train' | 'road' | 'ship' | 'aircraft', v.id);
         },
       }));
     },

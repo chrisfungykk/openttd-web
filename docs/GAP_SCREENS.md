@@ -410,11 +410,11 @@ Effort S/M/L; impact H/M/L. UI-only / read-only-sim = determinism byte-identical
 | — | ~~Message/news history [pD3]~~ | MESSAGE_HISTORY | — | — | done v0.38.5 |
 | — | ~~Payment-rates graph [pD4]~~ | PAYMENT_RATES | — | — | done v0.38.6 |
 | — | ~~Menubar redesign [pM]~~ | MAIN_TOOLBAR | — | — | done v0.39.0 |
-| 1 | Catchment highlight | STATION/TOWN/WAYPOINT `CATCHMENT` | M | S | render overlay of station tiles; read-only. |
-| 2 | Servicing-interval control | VEHICLE_DETAILS `VD_*_SERVICING_INTERVAL` | M | S | wraps CmdChangeServiceInt. |
-| 3 | Vehicle-list sort/group/filter | `VL_SORT/GROUP/FILTER` | M | S | client-side list controls. |
-| 4 | Graph timeframe/scale + cargo toggle | GRAPH `RANGE/SCALE_MATRIX, ENABLE_CARGOES` | M | S | reslice existing series. |
-| 5 | Smallmap legend toggle + labels | `SM_ENABLE_ALL/TOGGLETOWNNAME/SHOW_HEIGHT` | M | S | minimap already has modes. |
+| — | ~~Catchment highlight [pU]~~ | STATION `CATCHMENT` | — | — | done v0.40.1 |
+| — | ~~Servicing-interval control [pU]~~ | VEHICLE_DETAILS `VD_*_SERVICING_INTERVAL` | — | — | done v0.40.1 (over pV `vehicle_service_int`) |
+| — | ~~Vehicle-list sort/group/filter [pU]~~ | `VL_SORT/GROUP/FILTER` | — | — | done v0.40.1 (13 sorters + GB_SHARED_ORDERS) |
+| — | ~~Graph timeframe/scale [pU]~~ | GRAPH `RANGE/SCALE_MATRIX` | — | — | done v0.40.1 (cargo-toggle rides pD1 legend) |
+| — | ~~Smallmap legend toggle + labels [pU]~~ | `SM_ENABLE_ALL/TOGGLETOWNNAME/SHOW_HEIGHT` | — | — | done v0.40.1 |
 | 6 | Depot window sell/clone/bulk | DEPOT `SELL/CLONE/START_ALL/STOP_ALL` | M | M | commands mostly exist. |
 | 7 | Timetable-start date picker | WC_SET_DATE `SD_*` | L | S | wraps CmdSetTimetableStart. |
 | 8 | Transparency toggles | WC_TRANSPARENCY_TOOLBAR `TT_*` | L | S | render-layer opacity flags. |

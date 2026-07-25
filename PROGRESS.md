@@ -52,6 +52,48 @@ from upstream bodies into a new spec + pure module + per-manager methods + comma
 **Gate**: typecheck · lint · **748 tests** (+35 pV oracles) · determinism 3/3
 byte-identical · build green.
 
+### U — Screen-gap top tier: rows 1–5 (2026-07-25, tag v0.40.1-pU)
+
+GAP_SCREENS v2 backlog **rows 1–5** — the secondary features on done-at-core-only
+windows that v1's name-match method could not see. All presentation-layer or
+read-only-sim ⇒ determinism byte-identical by construction.
+
+- **Row 1 — catchment highlight** (`WID_SV_CATCHMENT`, `station_gui.cpp:1435`).
+  `src/ui/catchment.ts` (new, pure): `catchmentRect` = the exact
+  `Station::GetCatchmentRect` port (`station.cpp:366-381` — tile bbox grown by the
+  per-type radius, clamped to `Map::MaxX/Y`), `catchmentTiles`, `toggleCatchment`
+  (single `_viewport_highlight_station`, re-click clears). `src/render/catchment.ts`
+  (new): translucent per-tile quad overlay laid on the terrain. Station view gained
+  a **Catchment** action button.
+- **Row 2 — servicing-interval control** (`WID_VD_INCREASE/DECREASE_SERVICING_INTERVAL`,
+  `vehicle_gui.cpp:2711-2733`). `vehicle_details.ts` gained `serviceIntervalStep`
+  (±10, ±5 with ctrl), `nextServiceInterval` (clamped; null ⇒ upstream's early-out),
+  `serviceIntervalLine`, `serviceIntervalDropdownIndex`. Wired as **Serv −/+**
+  buttons on the train pane, posting the pV `vehicle_service_int` command.
+- **Row 3 — vehicle-list sort/group/filter** (`WID_VL_*`). `src/ui/vehicle_list_sort.ts`
+  (new, pure): all **13** upstream sort criteria in dropdown order
+  (`vehicle_gui.cpp:98-111`, bodies `:1434-1552`) each with the
+  `VehicleNumberSorter` tie-break, sort-order reversal, `GroupBy` NONE/SHARED_ORDERS
+  (`vehicle_gui_base.h:69`), cargo filter, plus line-flattening + click→vehicle
+  mapping. `window_list.ts` gained a `controls` header row; the Fleet window now
+  carries Sort / Asc-Desc / Group / Cargo buttons.
+- **Row 4 — graph timeframe picker** (`WID_GRAPH_SCALE_MATRIX`). `src/ui/graph_scale.ts`
+  (new, pure): the three calendar scales (`graph_gui.cpp:204-208`) with
+  months-per-point 1/3/12 derived from the nested `HistoryRange` divisions
+  (`history_type.hpp:34-37`), gap-aware `rescaleSeries` (24-point cap, partial
+  oldest bucket, all-gap bucket stays a gap), `xLabelIncrement`, `scaleAvailable`
+  (masked ranges). Every graph window gained a scale-cycle button.
+- **Row 5 — smallmap legend + labels** (`WID_SM_LEGEND` / `ENABLE_ALL` /
+  `DISABLE_ALL` / `TOGGLETOWNNAME` / `SHOW_HEIGHT`). `minimap_modes.ts` gained
+  per-mode `legendFor` tables (mirroring `smallmap_gui.cpp:84-157`),
+  `setAllShown` / `toggleLegendRow` / `isolateLegendRow` (ctrl-click isolate,
+  click-again restore) and `minimapColorFiltered` (a hidden row dims its tiles).
+  The minimap window renders clickable swatch rows, Show-all / Hide-all, and
+  town-name / height overlay toggles.
+
+**Gate**: typecheck · lint · **796 tests** (+48 pU oracles) · determinism 3/3
+byte-identical · build green.
+
 ## RUN: Menubar redesign (M) → Deep screen gap (S) → Deep code gap (F) (done 2026-07-25)
 
 Plan `~/.claude/plans/i-had-a-initial-magical-willow.md`: modern graphical redesign of the Phase-C menubar, then rewrite both gap docs from real upstream body evidence (screen = per-window WID feature inventory; code = function-level). Per-phase 5-gate + commit + tag `v0.39.x`; final STOP (no auto-continue into implementing found gaps).

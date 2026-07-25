@@ -250,7 +250,7 @@ All other v1 subsystem assessments held under function-level scrutiny. The v1 *s
 | # | Item | upstream | impact | effort | notes |
 |---|---|---|---|---|---|
 | 1 | Cargodist / linkgraph | linkgraph/ (8) | H | L | biggest sim-feel gap; demand-flow routing. |
-| 2 | Vehicle-management commands | rename/refit/service-int/mass/reverse/turn/convert (~10) | H | M | dense, cheap, unblocks depot + vehicle-detail UI. |
+| — | ~~Vehicle-management commands [pV]~~ | rename/refit/service-int/mass/reverse/turn (~10) | — | — | **done v0.40.0** — spec 35; convert-rail/road remains (row 11). |
 | 3 | Aircraft-tick FTA integration | aircraft_cmd/airport_movement | M | M | tables ported; wire into movement. |
 | 4 | Vehicle groups | group_cmd (8) | M | M | fleet-management depth; unblocks group UI. |
 | 5 | Autoreplace | autoreplace_cmd (3) | H | M | needs reliability + group rules; unblocks WC_REPLACE_VEHICLE. |

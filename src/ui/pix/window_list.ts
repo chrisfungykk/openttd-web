@@ -7,12 +7,27 @@
  */
 
 import { PixWindow, type PixWindowManager } from './window';
-import { vbox, hbox, label, inset, scrollbar } from './widget';
+import { vbox, hbox, label, inset, scrollbar, textBtn } from './widget';
+import type { NWidgetPart } from './types';
 import { drawText, drawBevel } from './draw';
 import * as S from './scroll';
 
 const PANEL_ID = 800;
 const SCROLL_ID = 801;
+/** pU: base id for the header control buttons. */
+const CONTROL_ID = 810;
+
+/**
+ * A control button above the list body (pU) — the vehicle-list header row
+ * (`WID_VL_SORT_ORDER` / `SORT_BY_PULLDOWN` / `GROUP_BY_PULLDOWN` /
+ * `FILTER_BY_CARGO`, vehicle_gui.cpp). `text` is re-read on every refresh so a
+ * button can show the current selection.
+ */
+export interface ListControl {
+  text: () => string;
+  onClick: () => void;
+  width?: number;
+}
 
 export interface ListWindowOpts {
   title: string;
@@ -22,6 +37,8 @@ export interface ListWindowOpts {
   x?: number;
   y?: number;
   onRowClick?: (itemIndex: number) => void;
+  /** pU: sort/group/filter buttons rendered as a header row. */
+  controls?: ListControl[];
 }
 
 export function openListWindow(
@@ -36,9 +53,20 @@ export function openListWindow(
   let rows = provider();
   let pos = 0;
 
-  const root = vbox(
-    [
-      label(opts.title, { minWidth: width, minHeight: 16 }),
+  const controls = opts.controls ?? [];
+  const build = (): NWidgetPart => {
+    const children: NWidgetPart[] = [label(opts.title, { minWidth: width, minHeight: 16 })];
+    // pU: the sort/group/filter header row (vehicle_gui.cpp WID_VL_* controls).
+    if (controls.length > 0) {
+      children.push(
+        hbox(
+          controls.map((c, i) =>
+            textBtn(CONTROL_ID + i, c.text(), { minWidth: c.width ?? 84, minHeight: 16 })),
+          { space: 2 },
+        ),
+      );
+    }
+    children.push(
       hbox(
         [
           inset('', { id: PANEL_ID, minWidth: width, minHeight: panelH }),
@@ -46,18 +74,24 @@ export function openListWindow(
         ],
         { space: 2 },
       ),
-    ],
-    { space: 2, pad: [3, 3, 3, 3] },
-  );
+    );
+    return vbox(children, { space: 2, pad: [3, 3, 3, 3] });
+  };
 
-  const win = new PixWindow(root, { title: opts.title, x: opts.x ?? 150, y: opts.y ?? 90 });
+  const win = new PixWindow(build(), { title: opts.title, x: opts.x ?? 150, y: opts.y ?? 90 });
 
-  // UI-I1 live refresh: re-read rows, re-clamp the scroll (layout is fixed, so
-  // no relayout — the postDraw renders the current window each frame).
+  // UI-I1 live refresh: re-read rows, re-clamp the scroll. With controls the
+  // layout is rebuilt too, so a button's label tracks the current selection.
   win.refresh = (): void => {
     rows = provider();
     pos = S.clampScroll(pos, rows.length, cap);
+    if (controls.length > 0) win.applyContent(build(), win.postDraw);
   };
+
+  controls.forEach((c, i) => win.onClick(CONTROL_ID + i, () => {
+    c.onClick();
+    win.refresh?.();
+  }));
 
   win.onWheel = (dy): void => {
     pos = S.scrollByRows(pos, S.wheelDeltaToRows(dy), rows.length, cap);
