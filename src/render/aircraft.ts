@@ -13,6 +13,8 @@ import { WaterAirManager, VState } from '../sim/watervehicles';
 import { StationManager } from '../sim/station';
 import { InstancePool } from './instances';
 import { planeBody } from './vehicle_models';
+import { directionOf } from './retro_vehicles';
+import type { RetroVehicle } from './retro';
 
 const PARK_Y = 0.3;
 const CRUISE_Y = 6.0;
@@ -45,7 +47,8 @@ export class AircraftRenderer {
     return { x: this.map.tileX(tile) + 0.5, z: this.map.tileY(tile) + 0.5 };
   }
 
-  update(): void {
+  /** V1c: `sink`, when given, also reports each aircraft as a retro billboard. */
+  update(sink?: (v: RetroVehicle) => void): void {
     this.bodies.ensure(this.wa.aircraft.size);
     let i = 0;
     for (const plane of this.wa.aircraft.values()) {
@@ -84,6 +87,12 @@ export class AircraftRenderer {
       this.dummy.scale.setScalar(1);
       this.dummy.updateMatrix();
       this.bodies.setMatrixAt(i++, this.dummy.matrix);
+      if (sink) {
+        // `angle` is the great-circle heading toward the destination (0 when
+        // parked); convert it back to the 8-way Direction the sprites use.
+        const dir = directionOf(Math.round(Math.cos(angle)), Math.round(Math.sin(angle)));
+        sink({ kind: 'aircraft', engineId: plane.spec.id, direction: dir ?? 0, x, y, z });
+      }
     }
     this.bodies.count = i;
     this.bodies.flush();

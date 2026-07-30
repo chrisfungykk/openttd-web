@@ -3240,3 +3240,84 @@ middle pillars (need per-tile height above terrain), the 11 non-wooden/non-concr
 bridge sprite tables, and snow/desert coupling (waits on V4's terrain climate pass).
 A malformed-`.grf` bounds check on the chunked `decompSize` field is noted for P1,
 where users load arbitrary files.
+
+### V1c — Retro coverage: vehicles, industries, water (tag v0.44.0-v1c)
+
+Spec `docs/spec/41-retro-vehicles.md`. Completes RUN V's retro tier: all four
+vehicle types with 8-direction sprites, industry tiles, and water/coast.
+
+- **`src/render/retro_vehicles.ts`** (new, pure): every upstream table, extracted
+  programmatically from `ref/openttd` rather than hand-typed —
+  `_engine_sprite_base/_and/_add` + `_wagon_full_adder` (74 each,
+  `table/train_sprites.h:12-63`), `_roadveh_images`/`_roadveh_full_adder` (63,
+  `roadveh_cmd.cpp:45-65`), `_ship_sprites` (4, `ship_cmd.cpp:67`),
+  `_aircraft_sprite` (26, `aircraft_cmd.cpp:89-97`), the four `image_index`
+  rosters (116 rail / 88 road / 11 ship / 41 aircraft, `table/engines.h`), and
+  `SPR_ROTOR_STOPPED` (3901). Selectors implement each type's upstream formula:
+  trains `((dir + add) & and) + base` (`train_cmd.cpp:482-486`), the other three
+  `base + dir` raw. `directionOf` inverts `_tileoffs_by_dir` (`map.cpp:149-158`).
+- **`src/render/retro_industry.ts`** (new, pure): the 175 original
+  `(ground, building)` rows of `_industry_draw_tile_data`
+  (`table/industry_land.h:52-226`) plus layout-0 `[dx, dy, gfx]` triples for 27
+  industries (`table/build_industry.h`). Our sim stores only an industry id per
+  tile, so the gfx id is derived from the tile's offset within its footprint.
+- **`src/render/retro_water.ts`** (new, pure): `SPR_FLAT_WATER_TILE`,
+  `tileh_to_shoresprite` (`water_cmd.cpp:927-930`), and the shore resolution.
+  `SPR_SHORE_BASE` (5936) ships **no art** — it's filled at load time by
+  duplicating base-set sprites (`newgrf.cpp:1434-1457`), so V1c applies that
+  mapping directly and needs only the base GRF, not `ogfxe_extra.grf`.
+- **Dynamic vehicle layer**: vehicles move every frame, so a rebuild is far too
+  coarse. `vehicleSpriteIds()` enumerates the closed set (all types × 8 dirs ×
+  loaded variants + rotor frames, ~500 sprites) and packs it into the atlas at
+  build time; `updateVehicles` then only rewrites matrices + UV rects into one
+  `DynamicDrawUsage` mesh per page. The four 3D vehicle renderers grew an optional
+  `sink` param so the retro tier reuses **their** position math instead of
+  duplicating piece interpolation, cruise lerp and lock transit.
+- 3D-tier train/ship/aircraft/industry/water groups now hide in retro tier.
+
+**Two real bugs found and fixed by this phase's QA** (both silently wrong before):
+
+1. **Sprite id space was off by one.** Data-section id `0` terminates the section,
+   so OpenGFX's first real sprite is id 1 where upstream's `SpriteID` numbers that
+   same sprite 0 — every id is `SpriteID + 1`. Verified against three independent
+   anchors (`SPR_FLAT_BARE_LAND` 3924, `SPR_FLAT_GRASS_TILE` 3981,
+   `SPR_FLAT_WATER_TILE` 4061 each land on their expected art only at id+1). Fixed
+   once in `grf_assets.ts` (`SPRITE_ID_OFFSET`), applied by both `getSprite` and
+   `isIndexed`. V1a's tree/house ids were found empirically *in data-id space*, so
+   they were shifted down to keep one id space across the renderer. Without this,
+   every V1b/V1c table would have selected its neighbour's sprite.
+2. **The animated palette range was all zeros.** `PALETTE_ANIM_START = 227`
+   (`gfx_type.h:341`) through 254 ships as zeros in `_palettes` and is filled every
+   frame from `_extra_palette_values` (`table/palettes.h:113-142`) by
+   `DoPaletteAnimations` (`palette.cpp:268-345`). Those indices are exactly what
+   water paints, so retro water/coast rendered as opaque **black diamonds**.
+   `palette.ts` now fills the range with each cycle's phase-0 colours (fizzy 5,
+   refinery 7, radio-tower 2, lighthouse 4, dark water 5, glitter 5 = 28).
+   Animating them over time is a V3 item.
+
+- Vitest: 27 `retro_vehicles` oracles (table shapes vs upstream row counts, the
+  Kirby Paul Tank's 8-sprite span, and-mask mirroring, the add=4 multihead rear
+  halves — including the finding that **no roster row ever names one**, wagon full
+  adder, ship/aircraft/rotor bases, `directionOf` all 8 dirs, the enumerated
+  vehicle sprite set, industry rows + layout resolution + ground-only tiles, the
+  whole shore table and both resolution blocks) plus 2 new `grf_chunked` tests for
+  the id offset — 29 new.
+
+**QA** (`gstack /browse` headless, real OpenGFX): water renders as real animated-
+palette water with correct coast fringes at every slope; industry buildings render
+as sprites; rail + depot + trees still correct after the id shift; zero console
+errors or warnings.
+
+**Gate**: typecheck · lint · **1015 tests** (+32) · determinism 3/3 byte-identical
+(render-only phase) · build green.
+
+**RUN V phase 1 (V1a-V1c) complete** — the retro tier now covers terrain, trees,
+houses, rail/road/stations/depots/tunnels/bridges, industries, water/coast and all
+four vehicle types. Next: V2 (in-world labels).
+
+**Deferred within V1c** (documented): palette animation over time (V3), helicopter
+rotor billboards (the sprite table is ported and tested; the sim has no rotor state
+yet), railtype-specific vehicle sprite bases for monorail/maglev, industry layouts
+1+ (only layout 0 is transcribed — worldgen currently places layout 0 shapes), and
+the `full`/loaded sprite variants are wired in the selectors but not yet driven by
+cargo state.

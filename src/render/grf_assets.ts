@@ -38,6 +38,12 @@ interface DataEntry {
  * Bytes per pixel from a sprite's type byte — `SpriteComponent` bits, summed as
  * upstream does (spriteloader/grf.cpp:330-334): RGB = 3, alpha = 1, palette = 1.
  */
+/**
+ * Data-section id minus upstream `SpriteID`. Id 0 terminates the data section, so
+ * OpenGFX's first real sprite is id 1 where upstream numbers it 0.
+ */
+export const SPRITE_ID_OFFSET = 1;
+
 function bppOf(info: number): number {
   let bpp = 0;
   if (info & 0x01) bpp += 3; // RGB
@@ -133,9 +139,14 @@ export class GrfAssets {
   getSprite(global: number): DecodedSprite | null {
     if (this.cache.has(global)) return this.cache.get(global)!;
     // OpenGFX is a base-set replacement: sprites load sequentially, so the
-    // data-section id equals the classic TTD sprite number. Use the Action-0x0A
-    // map when present, else fall back to a direct id lookup.
-    const id = this.globalToId.get(global) ?? global;
+    // data-section id tracks the classic TTD sprite number — but offset by one.
+    // Data-section id 0 is the section terminator, so the first real sprite is
+    // id 1 while upstream's `SpriteID` numbering starts that same sprite at 0.
+    // Every id is therefore `SpriteID + 1` (V1c: confirmed against three
+    // independent anchors — `SPR_FLAT_BARE_LAND` 3924, `SPR_FLAT_GRASS_TILE`
+    // 3981 and `SPR_FLAT_WATER_TILE` 4061 each land on their expected art only
+    // at id+1). Use the Action-0x0A map when present, else apply the offset.
+    const id = this.globalToId.get(global) ?? global + SPRITE_ID_OFFSET;
     const entry = this.idIndex.get(id);
     let spr: DecodedSprite | null = null;
     if (entry) {
@@ -156,7 +167,7 @@ export class GrfAssets {
 
   /** Is this an 8bpp palette sprite (needs DOS-palette resolution)? */
   isIndexed(global: number): boolean {
-    const id = this.globalToId.get(global) ?? global;
+    const id = this.globalToId.get(global) ?? global + SPRITE_ID_OFFSET;
     const entry = this.idIndex.get(id);
     return !!entry && (entry.info & 0x07) === 0x04; // Palette only
   }

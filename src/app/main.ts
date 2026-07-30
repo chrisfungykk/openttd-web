@@ -20,7 +20,7 @@ import { StationStructureRenderer } from '../render/stations';
 import { ShipRenderer } from '../render/watercraft';
 import { AircraftRenderer } from '../render/aircraft';
 import { ParticleRenderer } from '../render/particles';
-import { RetroRenderer } from '../render/retro';
+import { RetroRenderer, type RetroVehicle } from '../render/retro';
 import { loadGrfAssets } from '../render/grf_assets';
 import { DayNightCycle } from '../render/sky';
 import { WaterRenderer } from '../render/water';
@@ -210,7 +210,7 @@ async function startGame(sim: Simulation, veil: HTMLElement, visualTier: VisualT
   let retro: RetroRenderer | null = null;
   void loadGrfAssets(`${import.meta.env.BASE_URL}assets/opengfx/ogfx1_base.grf`)
     .then((assets) => {
-      retro = new RetroRenderer(map, assets);
+      retro = new RetroRenderer(map, assets, sim.state.industryManager);
       scene.add(retro.group);
       retro.setEnabled(retroOn); // apply the tier chosen at landing once assets are ready
       retro.setCameraAzimuth(cam.azimuth);
@@ -1555,6 +1555,9 @@ async function startGame(sim: Simulation, veil: HTMLElement, visualTier: VisualT
   let lastSkyRefresh = 0;
   let lastMonth = -1;
   let retroOn = visualTier === 'retro'; // V1a: retro is the default tier (Roadmap v4 decision #1)
+  // V1c: reused scratch array — the vehicle renderers fill it each frame in retro
+  // tier and `retro.updateVehicles` drains it, so no per-frame allocation.
+  const retroVehicles: RetroVehicle[] = [];
   const seasonColor = new THREE.Color();
   let last = performance.now();
   let frames = 0;
@@ -1641,10 +1644,15 @@ async function startGame(sim: Simulation, veil: HTMLElement, visualTier: VisualT
 
     cam.tick(dt / 1000);
     retro?.setCameraAzimuth(cam.azimuth); // V1a: keep billboards facing the current view
-    trainRenderer.update();
-    roadRenderer.update();
-    shipRenderer.update();
-    aircraftRenderer.update();
+    // V1c: in retro tier the vehicle renderers double as collectors — they own
+    // the position math, and the retro billboards ride along (spec 41 §7).
+    retroVehicles.length = 0;
+    const vehSink = retroOn && retro ? (v: RetroVehicle): void => { retroVehicles.push(v); } : undefined;
+    trainRenderer.update(vehSink);
+    roadRenderer.update(vehSink);
+    shipRenderer.update(vehSink);
+    aircraftRenderer.update(vehSink);
+    if (retroOn && retro) retro.updateVehicles(retroVehicles);
     particleRenderer.update(dt / 1000);
 
     // G-P5 LOD: far zoom-out drops fine detail (trees become sub-pixel noise,
@@ -1656,6 +1664,14 @@ async function startGame(sim: Simulation, veil: HTMLElement, visualTier: VisualT
     // (spec 40), so the 3D-tier versions step aside with the trees/houses.
     railRenderer.group.visible = !retroOn;
     roadRenderer.group.visible = !retroOn;
+    // V1c: the retro tier draws all four vehicle types + industries + water too.
+    trainRenderer.group.visible = !retroOn;
+    shipRenderer.group.visible = !retroOn;
+    aircraftRenderer.group.visible = !retroOn;
+    industryRenderer.group.visible = !retroOn;
+    // The animated 3D water surface would cover the retro tier's own flat water
+    // and coast sprites (spec 41 §6), so it steps aside too.
+    waterRenderer.group.visible = !retroOn;
     particleRenderer.group.visible = !farLOD;
 
     // G-P5 day-night: sun direction/colour + ambient + sky + fog by time of day.

@@ -26,20 +26,29 @@ import { getRoadTileType, getRoadBits, RoadTileType } from '../sim/road';
 import { isBridgeHead, getTunnelBridgeDirection, getBridgeType, TransportType } from '../sim/tunnelbridge';
 import { HEIGHT_STEP } from './terrain';
 import { spriteToRgba } from './sprite';
-import { packAtlas, blitRgba } from './atlas';
+import { packAtlas, blitRgba, type AtlasRect } from './atlas';
 import {
   railTrackSprite, railDepotPieces, roadSprite, roadDepotPieces,
   railStationPieces, tunnelPieces, bridgeRampPieces, type InfraPiece,
 } from './retro_infra';
+import { industryPieces } from './retro_industry';
+import { waterSprite } from './retro_water';
+import { vehicleSpriteIds, trainSprite, roadVehSprite, shipSprite, aircraftSprite } from './retro_vehicles';
+import type { IndustryManager } from '../sim/industry';
 import type { GrfAssets } from './grf_assets';
 
 // Grown temperate tree sprites (rightmost of each 7-stage growth group) +
-// town-building sprites, identified from the OpenGFX base set (tools/contact.ts).
-const TREE_SPRITES = [1582, 1589, 1596, 1603, 1610, 1617, 1631, 1638];
-const HOUSE_SPRITES = [1421, 1428, 1435, 1442, 1450, 1461, 1468, 1475];
+// town-building sprites. These were found empirically by scanning the OpenGFX
+// data section (tools/contact.ts), i.e. as raw *data-section ids* — while every
+// V1b/V1c table is in upstream `SpriteID` space. V1c established that the two
+// differ by exactly one (`SPRITE_ID_OFFSET`, grf_assets.ts), so these are
+// shifted down to match the rest, keeping one id space across the renderer.
+const TREE_SPRITES = [1581, 1588, 1595, 1602, 1609, 1616, 1630, 1637];
+const HOUSE_SPRITES = [1420, 1427, 1434, 1441, 1449, 1460, 1467, 1474];
 const PAGE_SIZE = 2048; // atlas page side, px
 const PX_PER_TILE = 26; // OpenGFX normal-zoom ≈ this many px per world tile
 const GROUND_LIFT = 0.02; // V1b: ground quads sit this far above terrain (no z-fight)
+const VEHICLE_CAPACITY = 4096; // V1c: per-atlas-page dynamic vehicle instance cap
 
 interface RawInstance {
   spriteId: number;
@@ -60,13 +69,38 @@ interface BillboardInstance {
   h: number;
 }
 
+/** One vehicle to draw this frame (V1c) — world position + what it is. */
+export interface RetroVehicle {
+  kind: 'train' | 'road' | 'ship' | 'aircraft';
+  /** Index into the type's default roster (its `image_index` lookup key). */
+  engineId: number;
+  /** `Direction` 0-7 (direction_type.h:24-34). */
+  direction: number;
+  x: number;
+  y: number;
+  z: number;
+  /** Trains/RVs only: at least half loaded (applies the full-load sprite adder). */
+  full?: boolean;
+}
+
 export class RetroRenderer {
   readonly group = new THREE.Group();
   private built = false;
   private instances: BillboardInstance[] = [];
   private lastAzimuth = Number.NaN;
+  /** V1c dynamic vehicle layer: one mesh per atlas page, rewritten each frame. */
+  private vehicleMeshes: THREE.InstancedMesh[] = [];
+  private atlasRects: Map<string, AtlasRect> | null = null;
+  private decodedSizes: Map<number, { w: number; h: number }> | null = null;
+  private vehObj = new THREE.Object3D();
 
-  constructor(private map: GameMap, private assets: GrfAssets) {
+  /**
+   * `industries` is optional (V1c): without it, industry tiles keep their 3D-tier
+   * art, since the sprite for an industry tile depends on its offset from the
+   * industry's origin — information only the manager holds (the map stores just
+   * the industry id per tile).
+   */
+  constructor(private map: GameMap, private assets: GrfAssets, private industries?: IndustryManager) {
     this.group.visible = false;
   }
 
@@ -127,6 +161,16 @@ export class RetroRenderer {
         }
         return tunnelPieces(dir, road, snow);
       }
+      // V1c (spec 41 §6): flat water + slope-resolved coast tiles.
+      case TileType.Water:
+        return [{ spriteId: waterSprite(map.tileSlope(t).slope), kind: 'ground' }];
+      // V1c (spec 41 §5): the gfx id follows from the tile's offset within its
+      // industry's footprint, so this needs the manager, not just the map.
+      case TileType.Industry: {
+        const ind = this.industries?.industries.get(map.m2[t]!);
+        if (!ind) return [];
+        return industryPieces(ind.spec.id, map.tileX(t) - map.tileX(ind.tile), map.tileY(t) - map.tileY(ind.tile));
+      }
       default:
         return [];
     }
@@ -162,7 +206,10 @@ export class RetroRenderer {
 
     // Decode every unique sprite id once (company-colour-aware once a V1b/V1c
     // consumer passes one; trees/houses aren't team-colourable, so null here).
-    const uniqueIds = [...new Set(raw.map((r) => r.spriteId))];
+    // V1c: vehicle sprites are packed here too even though no vehicle exists yet —
+    // they move every frame, so the dynamic pass can only look up rects that are
+    // already in the atlas (a rebuild is far too coarse for per-frame motion).
+    const uniqueIds = [...new Set([...raw.map((r) => r.spriteId), ...vehicleSpriteIds()])];
     const decoded = new Map<number, { rgba: Uint8Array; w: number; h: number }>();
     for (const id of uniqueIds) {
       const spr = this.assets.getSprite(id);
@@ -261,6 +308,77 @@ export class RetroRenderer {
       });
       mesh.instanceMatrix.needsUpdate = true;
       this.group.add(mesh);
+    }
+
+    // V1c: one dynamic billboard mesh per atlas page for vehicles. Their sprites
+    // are already packed above (`vehicleSpriteIds`), so a frame only rewrites
+    // matrices + UV rects — no repack, no reallocation until the fleet outgrows
+    // the current capacity.
+    this.atlasRects = rects;
+    this.decodedSizes = new Map([...decoded].map(([id, d]) => [id, { w: d.w, h: d.h }]));
+    for (let p = 0; p < pages; p++) {
+      const geo = new THREE.PlaneGeometry(1, 1);
+      const rectAttr = new THREE.InstancedBufferAttribute(new Float32Array(VEHICLE_CAPACITY * 4), 4);
+      rectAttr.setUsage(THREE.DynamicDrawUsage);
+      geo.setAttribute('instanceUvRect', rectAttr);
+      const mat = new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite: false, alphaTest: 0.3 });
+      const rect = nodeObject(attribute<'vec4'>('instanceUvRect', 'vec4'));
+      mat.colorNode = texture(pageTextures[p]!, uv().mul(vec2(rect.z, rect.w)).add(rect.xy));
+      const mesh = new THREE.InstancedMesh(geo, mat, VEHICLE_CAPACITY);
+      mesh.frustumCulled = false;
+      mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+      mesh.count = 0;
+      this.group.add(mesh);
+      this.vehicleMeshes.push(mesh);
+    }
+  }
+
+  /**
+   * V1c: place one vehicle billboard. Called by `updateVehicles` for each moving
+   * vehicle; picks the mesh for the sprite's atlas page and appends an instance.
+   */
+  private pushVehicle(spriteId: number, x: number, y: number, z: number): void {
+    const r = this.atlasRects?.get(String(spriteId));
+    const d = this.decodedSizes?.get(spriteId);
+    if (!r || !d) return; // sprite absent from the base set — leave the 3D art
+    const mesh = this.vehicleMeshes[r.page];
+    if (!mesh || mesh.count >= VEHICLE_CAPACITY) return;
+    const i = mesh.count;
+    const attr = mesh.geometry.getAttribute('instanceUvRect') as THREE.InstancedBufferAttribute;
+    attr.setXYZW(i, r.x / PAGE_SIZE, r.y / PAGE_SIZE, r.w / PAGE_SIZE, r.h / PAGE_SIZE);
+    const sw = d.w / PX_PER_TILE;
+    const sh = d.h / PX_PER_TILE;
+    this.vehObj.position.set(x, y + sh / 2, z);
+    this.vehObj.rotation.set(0, Number.isNaN(this.lastAzimuth) ? 0 : this.lastAzimuth, 0);
+    this.vehObj.scale.set(sw, sh, 1);
+    this.vehObj.updateMatrix();
+    mesh.setMatrixAt(i, this.vehObj.matrix);
+    mesh.count = i + 1;
+  }
+
+  /**
+   * V1c: refresh every vehicle billboard from the sim's current positions. Called
+   * once per render frame (cheap: O(vehicles), no allocation). `vehicles` are
+   * pre-projected world positions + sprite ids, gathered by the caller — that
+   * keeps this module free of per-type sim traversal, which the 3D-tier renderers
+   * already own.
+   */
+  updateVehicles(vehicles: readonly RetroVehicle[]): void {
+    if (!this.built || this.vehicleMeshes.length === 0) return;
+    for (const mesh of this.vehicleMeshes) mesh.count = 0;
+    for (const v of vehicles) {
+      const spriteId = v.kind === 'train'
+        ? trainSprite(v.engineId, v.direction, v.full === true)
+        : v.kind === 'road'
+          ? roadVehSprite(v.engineId, v.direction, v.full === true)
+          : v.kind === 'ship'
+            ? shipSprite(v.engineId, v.direction)
+            : aircraftSprite(v.engineId, v.direction);
+      this.pushVehicle(spriteId, v.x, v.y, v.z);
+    }
+    for (const mesh of this.vehicleMeshes) {
+      mesh.instanceMatrix.needsUpdate = true;
+      (mesh.geometry.getAttribute('instanceUvRect') as THREE.InstancedBufferAttribute).needsUpdate = true;
     }
   }
 

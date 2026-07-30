@@ -79,6 +79,52 @@ export const DOS_PALETTE: Readonly<Uint8Array> = new Uint8Array([
 
 ]);
 
+/**
+ * Animated palette range (V1c) — `PALETTE_ANIM_START = 227` (gfx_type.h:341),
+ * 28 entries through 254. Upstream ships these as *zeros* in `_palettes` and
+ * fills them every frame from `_extra_palette_values` (table/palettes.h:113-142)
+ * in `DoPaletteAnimations` (palette.cpp:268-345): fizzy drinks (5), oil-refinery
+ * fire (7), radio-tower blink (2), lighthouse/stadium (4), dark blue water (5),
+ * glittery water (5 of the 15-entry cycle, stepped by 3).
+ *
+ * We don't animate yet, so this fills the range with each cycle's **phase-0**
+ * colours. Without it, every water pixel — which is exactly what these indices
+ * paint — resolved to opaque black, so retro-tier water and coast rendered as
+ * black diamonds.
+ */
+export const PALETTE_ANIM_START = 227;
+
+/** Phase-0 RGB for indices 227..254, in upstream's fill order. */
+const PALETTE_ANIM_PHASE0: readonly (readonly [number, number, number])[] = [
+  // Fizzy drinks (EPV_CYCLES_FIZZY_DRINK = 5) — palettes.h:131-132.
+  [76, 24, 8], [108, 44, 24], [144, 72, 52], [176, 108, 84], [212, 148, 128],
+  // Oil refinery fire (7) — palettes.h:127-128.
+  [252, 60, 0], [252, 84, 0], [252, 108, 0], [252, 124, 0], [252, 148, 0],
+  [252, 172, 0], [252, 196, 0],
+  // Radio tower blink (2) — palette.cpp:288-310, phase 0 = full red then half.
+  [255, 0, 0], [128, 0, 0],
+  // Lighthouse & stadium (4) — palettes.h:123.
+  [240, 208, 0], [0, 0, 0], [0, 0, 0], [0, 0, 0],
+  // Dark blue water (5) — palettes.h:115-116.
+  [32, 68, 112], [36, 72, 116], [40, 76, 120], [44, 80, 124], [48, 84, 128],
+  // Glittery water: 5 entries taken from the 15-cycle stepping by 3
+  // (palette.cpp:337-343) — palettes.h:135-138 indices 0, 3, 6, 9, 12.
+  [216, 244, 252], [100, 132, 168], [72, 100, 144], [72, 100, 144], [100, 132, 168],
+];
+
+// Patch the animated range into DOS_PALETTE at module load: it's the same table
+// upstream mutates in place, and every consumer (spriteToRgba) reads it directly.
+{
+  const pal = DOS_PALETTE as Uint8Array;
+  PALETTE_ANIM_PHASE0.forEach(([r, g, b], i) => {
+    const o = (PALETTE_ANIM_START + i) * 4;
+    pal[o] = r;
+    pal[o + 1] = g;
+    pal[o + 2] = b;
+    pal[o + 3] = 255;
+  });
+}
+
 /** First raw palette index of the 8-index company-colour placeholder range. */
 export const PALETTE_CC_START = 198;
 /** Width of the company-colour placeholder range (8 shades). */

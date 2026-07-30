@@ -13,6 +13,8 @@ import { isLock, getLockPart, LockPart } from '../sim/water';
 import { InstancePool } from './instances';
 import { shipHull } from './vehicle_models';
 import { HEIGHT_STEP } from './terrain';
+import { directionOf } from './retro_vehicles';
+import type { RetroVehicle } from './retro';
 
 /** Ships advance PROGRESS toward TILE_COST between path tiles (watervehicles.ts). */
 const TILE_COST = 192 * 16;
@@ -53,7 +55,8 @@ export class ShipRenderer {
     );
   }
 
-  update(): void {
+  /** V1c: `sink`, when given, also reports each hull as a retro billboard. */
+  update(sink?: (v: RetroVehicle) => void): void {
     this.hulls.ensure(this.wa.ships.size);
     let i = 0;
     for (const ship of this.wa.ships.values()) {
@@ -86,6 +89,9 @@ export class ShipRenderer {
       this.dummy.scale.setScalar(1);
       this.dummy.updateMatrix();
       this.hulls.setMatrixAt(i++, this.dummy.matrix);
+      if (sink) {
+        sink({ kind: 'ship', engineId: ship.spec.id, direction: directionOf(nx - cx, ny - cy) ?? 0, x, y, z });
+      }
     }
     this.hulls.count = i;
     this.hulls.flush();

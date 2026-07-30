@@ -10,6 +10,8 @@ import {
   RvState, RoadVehicleManager, getTramBits, isLevelCrossing, getCrossingRoadAxis, isCrossingBarred,
 } from '../sim/road';
 import { HEIGHT_STEP } from './terrain';
+import { directionOf } from './retro_vehicles';
+import type { RetroVehicle } from './retro';
 import { InstancePool } from './instances';
 import { busBody, truckBody, tramBody } from './vehicle_models';
 
@@ -238,7 +240,11 @@ export class RoadRenderer {
   }
 
   /** Per-frame RV positions along their tile paths, routed by vehicle type. */
-  update(): void {
+  /**
+   * V1c: `sink`, when given, also reports each drawn vehicle as a retro billboard
+   * (see `TrainRenderer.update` — same rationale: share the position math).
+   */
+  update(sink?: (v: RetroVehicle) => void): void {
     // Upper-bound each pool by the whole fleet (cheap; grows rarely).
     this.busPool.ensure(this.rvs.vehicles.size);
     this.truckPool.ensure(this.rvs.vehicles.size);
@@ -268,6 +274,14 @@ export class RoadRenderer {
       const pool = rv.spec.tram ? this.tramPool : rv.spec.cargo === 'passengers' ? this.busPool : this.truckPool;
       const slot = rv.spec.tram ? mi++ : rv.spec.cargo === 'passengers' ? bi++ : ti++;
       pool.setMatrixAt(slot, this.dummy.matrix);
+      if (sink) {
+        sink({
+          kind: 'road',
+          engineId: rv.spec.id,
+          direction: directionOf(nx - cx, nz - cz) ?? 0,
+          x, y: h + 0.03, z,
+        });
+      }
     }
     this.busPool.count = bi;
     this.truckPool.count = ti;

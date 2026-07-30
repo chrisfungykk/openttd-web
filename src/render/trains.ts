@@ -6,11 +6,12 @@
 import * as THREE from 'three/webgpu';
 import { GameMap } from '../sim/map';
 import { TrainManager, TrainState } from '../sim/train';
-import { pieceAdvanceCost, trackdirToTrack } from '../sim/trackdir';
+import { pieceAdvanceCost, trackdirToTrack, TRACKDIR_TO_DIRECTION } from '../sim/trackdir';
 import { RailVehType } from '../sim/data/rail_engines';
 import { HEIGHT_STEP } from './terrain';
 import { InstancePool } from './instances';
 import { locoBody, wagonBody } from './vehicle_models';
+import type { RetroVehicle } from './retro';
 
 /** Tile-local piece endpoints matching render/rail.ts PIECES. */
 const PIECE_ENDPOINTS: ReadonlyArray<{ from: [number, number]; to: [number, number] }> = [
@@ -60,7 +61,13 @@ export class TrainRenderer {
     return { x, z, angle };
   }
 
-  update(): void {
+  /**
+   * V1c: when `sink` is given, each drawn part is also reported to it as a retro
+   * billboard (same position, plus the engine id and `Direction` the sprite tables
+   * need). Sharing this loop keeps the two tiers from drifting apart — the retro
+   * tier can't compute piece interpolation independently without duplicating it.
+   */
+  update(sink?: (v: RetroVehicle) => void): void {
     let ei = 0;
     let wi = 0;
 
@@ -91,9 +98,18 @@ export class TrainRenderer {
         this.dummy.scale.setScalar(1);
         this.dummy.updateMatrix();
 
-        const isEngine = train.parts[p]!.spec.vehType !== RailVehType.Wagon;
+        const part = train.parts[p]!;
+        const isEngine = part.spec.vehType !== RailVehType.Wagon;
         if (isEngine) this.engines.setMatrixAt(ei++, this.dummy.matrix);
         else this.wagons.setMatrixAt(wi++, this.dummy.matrix);
+        if (sink) {
+          sink({
+            kind: 'train',
+            engineId: part.spec.id,
+            direction: TRACKDIR_TO_DIRECTION[piece.td] ?? 0,
+            x, y: h, z,
+          });
+        }
       }
     }
 
