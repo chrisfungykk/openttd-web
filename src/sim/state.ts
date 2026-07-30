@@ -32,7 +32,8 @@ import {
   type ScoreStats, type RatingResult,
 } from './rating';
 import { CARGO_SPECS, CARGO_AGING_TICKS, transportedGoodsIncome } from './data/cargo';
-import { engineBuyCost } from './data/rail_engines';
+import { GroupManager, type GroupVehicle } from './groups';
+import { engineBuyCost, RailVehType } from './data/rail_engines';
 import { DAY_TICKS } from './tick';
 import type { LandscapeType } from './tgp';
 
@@ -85,6 +86,11 @@ export class GameState {
   /** W4: company HQ tile (null until built). */
   hqTile: number | null = null;
   readonly fleet = new FleetManager();
+  /**
+   * pX: vehicle groups (spec 37). Empty until a group command creates one, and
+   * every vehicle sits at DEFAULT_GROUP until then, so the hash is untouched.
+   */
+  readonly groups = new GroupManager();
 
   /**
    * Company economy ledger (P12c): quarterly income/expense/delivery history that
@@ -191,6 +197,57 @@ export class GameState {
   loadedGrfs: Uint8Array[] = [];
 
   /**
+   * pX: the company fleet as the group manager sees it (spec 37 §3). Trains
+   * contribute every engine-countable part (`IsEngineCountable` — wagons carry
+   * no engine, so only non-wagon parts count); RVs/ships/aircraft are single
+   * units. `assign` writes a new group id back onto the concrete vehicle.
+   *
+   * Age is in days from the build tick, matching `economy_age`'s use in
+   * `GroupStatistics::CountVehicle` (group_cmd.cpp:164).
+   */
+  groupFleet(): GroupVehicle[] {
+    const out: GroupVehicle[] = [];
+    const days = (buildTick: number): number => Math.trunc((this.tick - buildTick) / DAY_TICKS);
+    for (const t of this.trainManager.trains.values()) {
+      out.push({
+        id: t.id, type: 'train', groupId: t.groupId,
+        profitLastYear: t.profitLastYear, ageDays: days(t.buildTick),
+        engineIds: t.parts.filter((p) => p.spec.vehType !== RailVehType.Wagon).map((p) => p.spec.id),
+        sharedOrderId: 0,
+      });
+    }
+    for (const rv of this.roadVehicles.vehicles.values()) {
+      out.push({
+        id: rv.id, type: 'road', groupId: rv.groupId,
+        profitLastYear: 0, ageDays: 0, engineIds: [rv.spec.id], sharedOrderId: 0,
+      });
+    }
+    for (const sh of this.waterAir.ships.values()) {
+      out.push({
+        id: sh.id, type: 'ship', groupId: sh.groupId,
+        profitLastYear: 0, ageDays: 0, engineIds: [sh.spec.id], sharedOrderId: 0,
+      });
+    }
+    for (const ac of this.waterAir.aircraft.values()) {
+      out.push({
+        id: ac.id, type: 'air', groupId: ac.groupId,
+        profitLastYear: 0, ageDays: 0, engineIds: [ac.spec.id], sharedOrderId: 0,
+      });
+    }
+    return out;
+  }
+
+  /** Write a group id back onto the concrete vehicle a `GroupVehicle` names. */
+  assignGroup = (v: GroupVehicle, groupId: number): void => {
+    switch (v.type) {
+      case 'train': { const t = this.trainManager.trains.get(v.id); if (t) t.groupId = groupId; break; }
+      case 'road': { const rv = this.roadVehicles.vehicles.get(v.id); if (rv) rv.groupId = groupId; break; }
+      case 'ship': { const sh = this.waterAir.ships.get(v.id); if (sh) sh.groupId = groupId; break; }
+      case 'air': { const ac = this.waterAir.aircraft.get(v.id); if (ac) ac.groupId = groupId; break; }
+    }
+  };
+
+  /**
    * P6 cargo source stubs: feed `amountPerDay` of `cargo` to a station
    * daily. Replaced by real houses (P8) and industries (P9).
    */
@@ -217,6 +274,17 @@ export class GameState {
     this.water = new WaterBuilder(this.map, this.prices);
     this.linkGraph = new LinkGraph(this.stationManager);
     this.wireTrainHooks();
+    // pY: the renew list resolves rules through the real group tree (spec 38 §1),
+    // and deleting a group drops its rules (group_cmd.cpp:414-416).
+    this.trainManager.groupDeps = {
+      inGroup: (search, g) => this.groups.isInGroup(search, g),
+      hasFlag: (g, flag) => this.groups.hasFlag(g, flag),
+      isRealGroup: (g) => this.groups.groups.has(g),
+    };
+    this.groups.onGroupDeleted = (groupId) => this.trainManager.renewList.removeGroup(groupId);
+    // The statistics probe that drives GroupStatistics::UpdateAutoreplace.
+    this.groups.renewRules = () => this.trainManager.renewList.all()
+      .map((r) => ({ groupId: r.groupId, fromEngine: r.from, type: 'train' as const }));
   }
 
   private wireTrainHooks(): void {

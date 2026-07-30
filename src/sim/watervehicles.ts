@@ -26,7 +26,12 @@ import {
 import {
   SHIP_ENGINES, AIRCRAFT_ENGINES, ShipSpec, AircraftSpec,
   shipBuyCost, aircraftBuyCost, PR_BUILD_STATION_DOCK, PR_BUILD_STATION_AIRPORT,
+  PR_BUILD_VEHICLE_SHIP,
 } from './data/water_air_engines';
+import {
+  changeServiceInterval, isValidVehicleName, refitCost, refitCostFactor, refitMask,
+} from './vehicle_manage';
+import { DEFAULT_GROUP } from './groups';
 import { AIRPORT_SPECS, airportCapacity, airportCatchment } from './data/airports';
 import { AirportBlocks, BLOCK_AIRPORT_BUSY, BLOCK_NONE } from './data/airport_fta';
 
@@ -105,6 +110,22 @@ export class Ship {
   breakdown: VehicleBreakdown | null = null;
   breakdownFlag = false;
 
+  /** Custom name (pV; CmdRenameVehicle). Empty = the default engine name. */
+  name = '';
+  /** Service interval + flags (pV; CmdChangeServiceInt). */
+  serviceInterval = 0;
+  servintIsCustom = false;
+  servintIsPercent = false;
+  /** Refitted cargo (pV; CmdRefitVehicle). Null = the spec's default cargo. */
+  refitCargo: string | null = null;
+  /** Vehicle group (pX; group_cmd.cpp:524-551). DEFAULT_GROUP = ungrouped. */
+  groupId: number = DEFAULT_GROUP;
+
+  /** The cargo this ship actually carries — the refit override, else the spec's. */
+  get cargoType(): string {
+    return this.refitCargo ?? this.spec.cargo;
+  }
+
   constructor(spec: ShipSpec, home: number) {
     this.id = nextShipId++;
     this.spec = spec;
@@ -145,6 +166,14 @@ export class Aircraft {
   victims = 0;
   /** UI-I5 cont: VS_STOPPED — a stopped aircraft holds (never true in the corpus). */
   stopped = false;
+  /** Custom name (pV; CmdRenameVehicle). Empty = the default engine name. */
+  name = '';
+  /** Service interval + flags (pV; CmdChangeServiceInt). */
+  serviceInterval = 0;
+  servintIsCustom = false;
+  servintIsPercent = false;
+  /** Vehicle group (pX; group_cmd.cpp:524-551). DEFAULT_GROUP = ungrouped. */
+  groupId: number = DEFAULT_GROUP;
   /**
    * V6a: the airport block this plane currently holds (BLOCK_NONE = none). Only
    * meaningful under `airportFtaEnabled`; the runway (AIRPORT_BUSY) reservation
@@ -523,6 +552,95 @@ export class WaterAirManager {
     return true;
   }
 
+  /* ------------------------------------------------ pV vehicle management */
+
+  /** CmdRenameVehicle (vehicle_cmd.cpp:1078) — spec 35 §1, ships. */
+  renameShip(shipId: number, name: string): boolean {
+    const ship = this.ships.get(shipId);
+    if (!ship) return false;
+    const others: string[] = [];
+    for (const s of this.ships.values()) if (s !== ship && s.name !== '') others.push(s.name);
+    if (!isValidVehicleName(name, others)) return false;
+    ship.name = name;
+    return true;
+  }
+
+  /** CmdRenameVehicle (vehicle_cmd.cpp:1078) — spec 35 §1, aircraft. */
+  renameAircraft(planeId: number, name: string): boolean {
+    const plane = this.aircraft.get(planeId);
+    if (!plane) return false;
+    const others: string[] = [];
+    for (const p of this.aircraft.values()) if (p !== plane && p.name !== '') others.push(p.name);
+    if (!isValidVehicleName(name, others)) return false;
+    plane.name = name;
+    return true;
+  }
+
+  /** CmdChangeServiceInt (vehicle_cmd.cpp:1116) — spec 35 §2, ships (def 360 d). */
+  setShipServiceInterval(shipId: number, interval: number, isCustom: boolean, isPercent: boolean): boolean {
+    const ship = this.ships.get(shipId);
+    if (!ship) return false;
+    const st = changeServiceInterval('ship', interval, isCustom, isPercent);
+    if (!st) return false;
+    ship.serviceInterval = st.interval;
+    ship.servintIsCustom = st.isCustom;
+    ship.servintIsPercent = st.isPercent;
+    return true;
+  }
+
+  /** CmdChangeServiceInt (vehicle_cmd.cpp:1116) — spec 35 §2, aircraft (def 100 d). */
+  setAircraftServiceInterval(planeId: number, interval: number, isCustom: boolean, isPercent: boolean): boolean {
+    const plane = this.aircraft.get(planeId);
+    if (!plane) return false;
+    const st = changeServiceInterval('air', interval, isCustom, isPercent);
+    if (!st) return false;
+    plane.serviceInterval = st.interval;
+    plane.servintIsCustom = st.isCustom;
+    plane.servintIsPercent = st.isPercent;
+    return true;
+  }
+
+  /**
+   * CmdRefitVehicle for a ship (vehicle_cmd.cpp:493, `only_this` forced true for
+   * ships at :527) — spec 35 §7. The ship must be at a stop (our equivalent of
+   * "stopped in a depot": ships have no depots yet — documented refinement), and
+   * the target cargo must be in the ferry/tanker/cargo-ship class mask.
+   */
+  refitShip(shipId: number, cargo: string): { ok: boolean; cost: number; capacity: number } {
+    const ship = this.ships.get(shipId);
+    if (!ship) return { ok: false, cost: 0, capacity: 0 };
+    if (ship.state !== VState.AtStop) return { ok: false, cost: 0, capacity: 0 };
+    const mask = refitMask({ kind: 'ship', defaultCargo: ship.spec.cargo });
+    if (!mask.includes(cargo)) return { ok: false, cost: 0, capacity: 0 };
+    const base = this.prices.computeBase(PR_BUILD_VEHICLE_SHIP);
+    // refit_cost is 0 for every original ship engine (table/engines.h:80 MS).
+    const cost = refitCost(base, refitCostFactor(0, ship.cargoType, cargo), false);
+    ship.refitCargo = cargo;
+    ship.cargoAmount = 0; // refitting empties the vehicle
+    return { ok: true, cost, capacity: ship.spec.capacity };
+  }
+
+  /** CmdMassStartStopVehicle (vehicle_cmd.cpp:666) — spec 35 §3, ships. */
+  massStartStopShips(start: boolean): number {
+    let n = 0;
+    for (const s of this.ships.values()) {
+      if (s.stopped !== start) continue;
+      if (this.startStopShip(s.id)) n++;
+    }
+    return n;
+  }
+
+  /** CmdMassStartStopVehicle (vehicle_cmd.cpp:666) — spec 35 §3, aircraft. */
+  massStartStopAircraft(start: boolean): number {
+    let n = 0;
+    for (const p of this.aircraft.values()) {
+      if (p.crashed) continue;
+      if (p.stopped !== start) continue;
+      if (this.startStopAircraft(p.id)) n++;
+    }
+    return n;
+  }
+
   setAircraftStops(planeId: number, stops: number[]): boolean {
     const plane = this.aircraft.get(planeId);
     if (!plane || stops.length === 0) return false;
@@ -633,13 +751,13 @@ export class WaterAirManager {
   private shipLoadUnload(ship: Ship, tick: number): void {
     const stationId = ship.stops[ship.currentStop]!;
     if (ship.cargoAmount > 0 && ship.cargoSource !== stationId) {
-      const income = this.hooks.deliver?.(ship.spec.cargo, ship.cargoAmount, ship.cargoSource, stationId, ship.cargoLoadTick, tick) ?? 0;
+      const income = this.hooks.deliver?.(ship.cargoType, ship.cargoAmount, ship.cargoSource, stationId, ship.cargoLoadTick, tick) ?? 0;
       this.hooks.onIncome?.(income);
       ship.cargoAmount = 0;
       return;
     }
     if (ship.cargoAmount < ship.spec.capacity) {
-      const res = this.hooks.takeCargo?.(stationId, ship.spec.cargo, ship.spec.capacity - ship.cargoAmount, tick);
+      const res = this.hooks.takeCargo?.(stationId, ship.cargoType, ship.spec.capacity - ship.cargoAmount, tick);
       if (res && res.amount > 0) {
         if (ship.cargoAmount === 0) ship.cargoLoadTick = res.enqueueTick;
         ship.cargoAmount += res.amount;

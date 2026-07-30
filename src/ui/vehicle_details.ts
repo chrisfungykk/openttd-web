@@ -123,3 +123,65 @@ export function simpleVehicleDetailLines(d: SimpleVehicleDetail): string[] {
     `Route stops: ${d.stops}`,
   ];
 }
+
+/* --------------------------------------------------- pU servicing interval */
+
+/**
+ * Servicing-interval control (pU) — GAP_SCREENS v2 backlog row 2
+ * (`WID_VD_INCREASE/DECREASE_SERVICING_INTERVAL`, `WID_VD_SERVICE_INTERVAL_DROPDOWN`,
+ * `WID_VD_SERVICING_INTERVAL`).
+ *
+ * Upstream: `vehicle_gui.cpp:2711-2733` (the ± buttons and the units dropdown),
+ * `:2519-2526` (the interval readout). The step is ±10, or ±5 with ctrl held
+ * (`:2718`); the new value is clamped and posted as a **custom** interval
+ * (`:2722-2725`) — so nudging the arrows always switches the vehicle off the
+ * company default, exactly as upstream.
+ *
+ * Presentation-only: the clamp itself lives in the sim (`vehicle_manage.ts`,
+ * spec 35 §2) and the change is applied by the `vehicle_service_int` command.
+ */
+
+/** The dropdown entries (`_service_interval_dropdown_calendar`, :2732). */
+export const SERVICE_INTERVAL_UNITS: readonly string[] = ['Company default', 'Days', 'Percent'];
+
+/** vehicle_gui.cpp:2718 — ±10 normally, ±5 with ctrl. */
+export function serviceIntervalStep(ctrlPressed: boolean): number {
+  return ctrlPressed ? 5 : 10;
+}
+
+/**
+ * The value an arrow click should post: current ± step, clamped to the range
+ * for the current units. `clamp` is the sim's `serviceIntervalClamped` (passed
+ * in to keep this module sim-free). Returns null when the clamp leaves the
+ * value unchanged — upstream returns early rather than posting (`:2723`).
+ */
+export function nextServiceInterval(
+  current: number,
+  increase: boolean,
+  isPercent: boolean,
+  ctrlPressed: boolean,
+  clamp: (v: number, isPercent: boolean) => number,
+): number | null {
+  const mod = increase ? serviceIntervalStep(ctrlPressed) : -serviceIntervalStep(ctrlPressed);
+  const next = clamp(current + mod, isPercent);
+  return next === current ? null : next;
+}
+
+/**
+ * The interval readout row (`STR_VEHICLE_DETAILS_SERVICING_INTERVAL_*`, :2525).
+ * A non-custom vehicle shows the company default it inherited.
+ */
+export function serviceIntervalLine(
+  interval: number,
+  isCustom: boolean,
+  isPercent: boolean,
+): string {
+  const value = isPercent ? `${interval}%` : `${interval} days`;
+  return `Servicing interval: ${value}${isCustom ? '' : ' (company default)'}`;
+}
+
+/** The dropdown index for the vehicle's current units (:2733). */
+export function serviceIntervalDropdownIndex(isCustom: boolean, isPercent: boolean): number {
+  if (!isCustom) return 0;
+  return isPercent ? 2 : 1;
+}

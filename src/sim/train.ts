@@ -43,6 +43,15 @@ import { Randomizer } from './random';
 import { DAY_TICKS } from './tick';
 import { insertOrder } from './orders_edit';
 import {
+  changeServiceInterval, isValidVehicleName, refitCost, refitCostFactor, refitMask,
+  type ServiceIntervalState,
+} from './vehicle_manage';
+import { ALL_GROUP, DEFAULT_GROUP, type GroupFlag } from './groups';
+import {
+  RenewList, checkAutoreplaceValidity, defaultAutoreplaceSettings, isEngineBuildable,
+  newEngineType, type RenewEngine, type RenewVehicle,
+} from './autoreplace';
+import {
   checkVehicleBreakdown, engineReliability, handleBreakdown, newBreakdownState,
   serviceVehicle, startupEngineReliability, type EngineReliability, type VehicleBreakdown,
 } from './breakdown';
@@ -164,6 +173,28 @@ export class Train {
   /** VehicleFlag::TimetableStarted (base_consist.h:22). */
   timetableStarted = false;
 
+  /**
+   * Custom name (pV; CmdRenameVehicle, vehicle_cmd.cpp:1078). Empty = the
+   * default engine name, so the hash only picks it up once one is set.
+   */
+  name = '';
+  /** Service interval + its custom/percent flags (CmdChangeServiceInt, :1116). */
+  serviceInterval = 0;
+  servintIsCustom = false;
+  servintIsPercent = false;
+  /**
+   * VehicleRailFlag::Reversing (train_cmd.cpp:2129) — set when a moving train is
+   * told to reverse under the realistic accel model: it brakes first, and the
+   * direction flip happens once cur_speed reaches 0.
+   */
+  reversing = false;
+
+  /**
+   * Vehicle group (pX; group_cmd.cpp:524-551). DEFAULT_GROUP = ungrouped, which
+   * is what every vehicle stays at until a group command moves it.
+   */
+  groupId: number = DEFAULT_GROUP;
+
   constructor(depotTile: number) {
     this.id = nextTrainId++;
     this.depotTile = depotTile;
@@ -256,12 +287,33 @@ export class TrainManager {
   gameMonths = 0;
 
   /**
-   * Autoreplace rules: old engine id → new engine id. Applied when a train visits a
-   * depot (autoreplace.cpp). Empty by default → no replacement, behaviour unchanged.
+   * Autoreplace rules (pY, spec 38): the per-company renew list, keyed by
+   * (from-engine, group). Applied when a train visits a depot. Empty by default
+   * → no replacement, behaviour unchanged.
    */
-  autoreplace = new Map<number, number>();
+  readonly renewList = new RenewList();
+  /** Company autoreplace settings (company_settings.ini:51-88). */
+  autoreplaceSettings = defaultAutoreplaceSettings();
+  /**
+   * Group lookups the renew list needs (spec 38 §1). Defaulted to the
+   * no-groups answers so TrainManager still works standalone in tests;
+   * GameState points them at the real GroupManager.
+   */
+  groupDeps = {
+    inGroup: (search: number, g: number): boolean => search === g,
+    hasFlag: (_g: number, _f: GroupFlag): boolean => false,
+    isRealGroup: (_g: number): boolean => false,
+  };
+  /** Days since 1920-01-01, for IsEngineBuildable. Set by Simulation. */
+  dateDays = 0;
+
+  /**
+   * P11d compatibility: a bare engine→engine swap is an ALL_GROUP rule with no
+   * "when old" condition (spec 38 §8), so the old API and its tests keep working
+   * over the one renew-list code path.
+   */
   setAutoreplace(fromEngineId: number, toEngineId: number): void {
-    this.autoreplace.set(fromEngineId, toEngineId);
+    this.renewList.add(fromEngineId, toEngineId, ALL_GROUP, false);
   }
   /** Breakdown tick counter (own; drives daily rolls + the delay countdown). */
   private bdTick = 0;
@@ -289,6 +341,10 @@ export class TrainManager {
   enableAutorenew(months = 0): void {
     this.autorenewEnabled = true;
     this.autorenewMonths = months;
+    // pY: the same two settings under their upstream names, so the renew list
+    // and the P11f depot-visit path read one truth (spec 38 §3).
+    this.autoreplaceSettings.engineRenew = true;
+    this.autoreplaceSettings.engineRenewMonths = months;
   }
 
   /** Vehicle age in days from build tick (vehicle.cpp:1412 daily age++). */
@@ -636,6 +692,146 @@ export class TrainManager {
     return { ok: true, cost, trainId: newId };
   }
 
+  /* ------------------------------------------------ pV vehicle management */
+
+  /**
+   * CmdRenameVehicle (vehicle_cmd.cpp:1078-1101). Empty name resets to default;
+   * otherwise the name must pass the length cap + be unique among our trains.
+   * Spec docs/spec/35-vehicle-management.md §1.
+   */
+  renameTrain(trainId: number, name: string): boolean {
+    const train = this.trains.get(trainId);
+    if (!train || train.parts.length === 0) return false;
+    const others: string[] = [];
+    for (const t of this.trains.values()) if (t !== train && t.name !== '') others.push(t.name);
+    if (!isValidVehicleName(name, others)) return false;
+    train.name = name;
+    return true;
+  }
+
+  /**
+   * CmdChangeServiceInt (vehicle_cmd.cpp:1116-1140) — spec §2. Non-custom calls
+   * always succeed and install the company default; custom values outside the
+   * clamp range are rejected (upstream rejects rather than clamps).
+   */
+  setServiceInterval(trainId: number, interval: number, isCustom: boolean, isPercent: boolean): boolean {
+    const train = this.trains.get(trainId);
+    if (!train || train.parts.length === 0) return false;
+    const st: ServiceIntervalState | null = changeServiceInterval('train', interval, isCustom, isPercent);
+    if (!st) return false;
+    train.serviceInterval = st.interval;
+    train.servintIsCustom = st.isCustom;
+    train.servintIsPercent = st.isPercent;
+    return true;
+  }
+
+  /**
+   * CmdRefitVehicle (vehicle_cmd.cpp:493-560) — spec §7. The whole consist is
+   * refitted (`only_this` false, the depot-refit case); each part that can carry
+   * cargo and whose engine's refit mask contains the cargo is switched, and the
+   * per-part refit cost is summed. Legal only stopped in a depot; a crashed
+   * train is rejected. Cargo aboard is dumped (upstream empties on refit).
+   */
+  refitTrain(trainId: number, cargo: string): { ok: boolean; cost: number; capacity: number } {
+    const train = this.trains.get(trainId);
+    if (!train || train.parts.length === 0) return { ok: false, cost: 0, capacity: 0 };
+    // :516-521 — refit only when stopped in a depot; :523 crashed is destroyed.
+    if (train.state !== TrainState.InDepot) return { ok: false, cost: 0, capacity: 0 };
+    if (train.crashCtr > 0) return { ok: false, cost: 0, capacity: 0 };
+
+    let cost = 0;
+    let capacity = 0;
+    let anyRefit = false;
+    for (const part of train.parts) {
+      // :388 — engines that can't carry cargo are skipped entirely.
+      if (part.spec.capacity === 0) continue;
+      const isWagon = part.spec.vehType === RailVehType.Wagon;
+      const mask = refitMask(
+        isWagon
+          ? { kind: 'wagonOrRoad', defaultCargo: part.spec.cargo ?? '' }
+          : { kind: 'trainEngine' },
+      );
+      const current = part.refitCargo ?? part.spec.cargo;
+      if (!mask.includes(cargo)) {
+        // :393-397 — not refittable: its capacity still counts if the cargo matches.
+        if (current === cargo) capacity += part.spec.capacity;
+        continue;
+      }
+      // :429 GetRefitCost — refit_cost is 0 for every original engine (spec §7).
+      const base = this.prices.computeBase(
+        isWagon ? PR_BUILD_VEHICLE_WAGON : PR_BUILD_VEHICLE_TRAIN,
+      );
+      cost += refitCost(base, refitCostFactor(0, current, cargo), true);
+      part.refitCargo = cargo;
+      capacity += part.spec.capacity;
+      anyRefit = true;
+    }
+    if (!anyRefit) return { ok: false, cost: 0, capacity: 0 };
+    train.cargo = []; // refitting empties the vehicle
+    train.recache();
+    return { ok: true, cost, capacity };
+  }
+
+  /**
+   * CmdReverseTrainDirection, whole-train branch (train_cmd.cpp:2076,2106-2138)
+   * — spec §5. Rejects crashed / broken-down trains. Under the realistic accel
+   * model a moving train sets the Reversing flag and flips once it has braked to
+   * a stop (handled in the tick); otherwise it flips immediately.
+   */
+  reverseTrain(trainId: number): boolean {
+    const train = this.trains.get(trainId);
+    if (!train || train.parts.length === 0) return false;
+    // :2108 — crashed or broken down cannot be reversed.
+    if (train.state === TrainState.Crashed || train.crashCtr > 0) return false;
+    if (train.breakdown && train.breakdown.breakdownCtr !== 0) return false;
+
+    if (this.accelModel !== AccelModel.Original && train.speed.curSpeed !== 0) {
+      train.reversing = true; // :2129 flip once stopped
+      return true;
+    }
+    train.speed.curSpeed = 0;
+    train.speed.subspeed = 0;
+    this.reverse(train);
+    return true;
+  }
+
+  /**
+   * CmdMassStartStopVehicle (vehicle_cmd.cpp:666-690) — spec §3. `depotTile`
+   * undefined = list-window mode (every train); otherwise only trains whose
+   * chain sits in that depot. Trains already in the target state are skipped.
+   * Returns how many were toggled.
+   */
+  massStartStop(start: boolean, depotTile?: number): number {
+    let n = 0;
+    for (const train of this.trains.values()) {
+      if (train.parts.length === 0) continue;
+      // :681 — `Stopped != do_start` ⇒ only act on trains not already there.
+      const stopped = train.state === TrainState.Stopped || train.state === TrainState.InDepot;
+      if (stopped !== start) continue;
+      // :683 — depot mode requires the whole chain to be in this depot.
+      if (depotTile !== undefined &&
+          !(train.state === TrainState.InDepot && train.depotTile === depotTile)) continue;
+      if (this.startStop(train.id)) n++;
+    }
+    return n;
+  }
+
+  /**
+   * CmdDepotSellAllVehicles (vehicle_cmd.cpp:700-730) — spec §4. Sells every
+   * train sitting in `depotTile`; returns the summed refund and the count.
+   */
+  depotSellAll(depotTile: number): { refund: number; sold: number } {
+    if (getRailTileType(this.map, depotTile) !== RailTileType.Depot) return { refund: 0, sold: 0 };
+    let refund = 0;
+    let sold = 0;
+    for (const train of [...this.trains.values()]) {
+      if (train.state !== TrainState.InDepot || train.depotTile !== depotTile) continue;
+      const res = this.sellTrain(train.id);
+      if (res.ok) { refund += res.refund; sold++; }
+    }
+    return { refund, sold };
+  }
+
   /** Order train to a depot tile and start it. */
   startTrain(trainId: number, destDepot: number): boolean {
     const train = this.trains.get(trainId);
@@ -926,6 +1122,22 @@ export class TrainManager {
   private moveTrain(train: Train): void {
     this.updateSlopes(train);
 
+    // pV: a train told to reverse under realistic accel brakes first, then flips
+    // once stopped (VehicleRailFlag::Reversing, train_cmd.cpp:2129 + :4059).
+    if (train.reversing) {
+      if (train.speed.curSpeed !== 0) {
+        updateTrainSpeed(
+          train.speed, train.cache, train.parts, this.accelModel,
+          AccelStatus.Brake, train.engClass, 0,
+        );
+        return;
+      }
+      train.reversing = false;
+      train.speed.subspeed = 0;
+      this.reverse(train);
+      return;
+    }
+
     const canGo = this.mayAdvance(train);
     const maxSpeed = this.currentMaxSpeed(train);
     const advance = updateTrainSpeed(
@@ -1033,20 +1245,89 @@ export class TrainManager {
   private static readonly LOAD_CYCLE_TICKS = 40;
 
   /** Loading at a station: unload+pay, then load per cycle; depart when done. */
+  /** A roster spec as the autoreplace validity check sees it (spec 38 §2). */
+  private renewEngine(spec: RailEngineSpec): RenewEngine {
+    return {
+      id: spec.id, type: 'train', introDate: spec.introDate,
+      railType: spec.railType, isWagon: spec.vehType === RailVehType.Wagon,
+      refitMask: spec.cargo === null ? [] : [spec.cargo],
+      defaultCargo: spec.cargo,
+    };
+  }
+
+  /**
+   * GetNewEngineType for one consist part (autoreplace_cmd.cpp:281-317).
+   * `alwaysReplace` is the CmdAutoreplaceVehicle execute pass (spec 38 §3).
+   */
+  private replacementEngineFor(train: Train, spec: RailEngineSpec, alwaysReplace: boolean): number | null {
+    const v: RenewVehicle = {
+      engineId: spec.id, type: 'train', groupId: train.groupId,
+      ageDays: this.ageDays(train), maxAgeDays: this.maxAgeDays(train),
+      cargoes: train.cargo.map((c) => c.type),
+      isEngine: spec.vehType !== RailVehType.Wagon,
+    };
+    return newEngineType(v, this.renewList, this.autoreplaceSettings, alwaysReplace, {
+      ...this.groupDeps,
+      available: (id) => {
+        const s = this.roster[id];
+        return s !== undefined && isEngineBuildable(this.renewEngine(s), 'train', this.dateDays);
+      },
+    });
+  }
+
+  /**
+   * CmdAutoreplaceVehicle (autoreplace_cmd.cpp:739-822) — the manual "replace
+   * now" from the depot window. The chain must be stopped in a depot and not
+   * crashed; the replacement itself is the same in-depot path the automatic
+   * trigger uses, run with `alwaysReplace` so a "when old" rule fires too.
+   * Returns false for upstream's NOTHING_TO_DO / precondition errors.
+   */
+  autoreplaceVehicle(trainId: number): boolean {
+    const train = this.trains.get(trainId);
+    if (!train || train.parts.length === 0) return false;
+    if (train.crashCtr > 0) return false; // :747 crashed
+    if (train.state !== TrainState.InDepot) return false; // :759 IsChainInDepot
+    if (this.renewList.size === 0) return false;
+
+    // :770 — the group's ReplaceWagonRemoval overrides the company setting. We
+    // replace parts in place (spec 38 §9), so this is reported, not applied.
+    let changed = false;
+    let cost = 0;
+    for (const part of train.parts) {
+      const toId = this.replacementEngineFor(train, part.spec, true);
+      if (toId === null) continue;
+      const newSpec = this.roster[toId];
+      if (!newSpec || newSpec.id === part.spec.id) continue;
+      if (!checkAutoreplaceValidity(this.renewEngine(part.spec), this.renewEngine(newSpec), this.dateDays)) continue;
+      cost += engineBuyCost(newSpec, (base) => this.prices.computeBase(base))
+        - engineBuyCost(part.spec, (base) => this.prices.computeBase(base));
+      part.spec = newSpec;
+      changed = true;
+    }
+    if (!changed) return false; // :821 STR_ERROR_AUTOREPLACE_NOTHING_TO_DO
+    train.recache();
+    train.buildTick = this.hooks.currentTick?.() ?? train.buildTick;
+    if (cost !== 0) this.hooks.onIncome?.(-cost);
+    if (this.breakdownsEnabled) this.initBreakdown(train);
+    return true;
+  }
+
   /**
    * Apply autoreplace rules to a train sitting in a depot (autoreplace.cpp): swap
    * each part whose engine is in the replace map to the new engine, charging the
    * price difference (new build cost − old build cost) via the income hook.
    */
   private applyAutoreplaceInDepot(train: Train): void {
-    if (this.autoreplace.size === 0) return;
+    if (this.renewList.size === 0) return;
     let changed = false;
     let cost = 0;
     for (const part of train.parts) {
-      const toId = this.autoreplace.get(part.spec.id);
-      if (toId === undefined) continue;
+      const toId = this.replacementEngineFor(train, part.spec, false);
+      if (toId === null) continue;
       const newSpec = this.roster[toId];
-      if (!newSpec) continue;
+      if (!newSpec || newSpec.id === part.spec.id) continue;
+      // CheckAutoreplaceValidity (autoreplace_cmd.cpp:60-101) — spec 38 §2.
+      if (!checkAutoreplaceValidity(this.renewEngine(part.spec), this.renewEngine(newSpec), this.dateDays)) continue;
       cost += engineBuyCost(newSpec, (base) => this.prices.computeBase(base))
         - engineBuyCost(part.spec, (base) => this.prices.computeBase(base));
       part.spec = newSpec;

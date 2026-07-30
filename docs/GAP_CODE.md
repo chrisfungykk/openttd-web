@@ -1,146 +1,264 @@
-# GAP_CODE.md — Code/subsystem-level parity vs OpenTTD 15.3
+# GAP_CODE.md v2 — Function/command-level parity vs OpenTTD 15.3
 
-Subsystem-level diff of our ported code (PROVENANCE.md, 91 rows) against the upstream `src/` tree. Upstream pin: 15.3 `14ec60f2`. Counts by directory / top-level-cpp bucket only — **no `*.cpp` body reads**; key-missing column sourced from PROGRESS.md + ONEOFF deferred notes already known. `*_gui.cpp` excluded here (covered by GAP_SCREENS.md).
+Code-level diff of our ported sim against upstream `src/`, at **command + function granularity**. Upstream pin: 15.3 `14ec60f2` (see PROVENANCE.md).
 
-Ported % scale: **none / 25 / 50 / 75 / full**.
+**Method (v2, Phase F run v0.39.2)**: grep-only, no subagents, no `*.cpp` body reads beyond signatures.
+1. **Command surface** — `grep 'CommandCost Cmd…'` + tuple-returning `> Cmd…(` across `ref/openttd/src/*.cpp` → the full upstream player-command list (~130 `Cmd*` fns). Ours: `grep "registerCommand('…')"` across `src/sim/commands/*` → our 66 registered commands. The two lists joined below (`CmdX | upstream file | our command | status`).
+2. **Per-subsystem** — the v1 subsystem table retained, but each row's ported-% re-checked against the command-parity evidence and our spec docs (cited, not re-derived from C++).
+3. **Whole-subsystem absences** — upstream command list recorded once as an implementation spec seed.
 
-Upstream directory cpp counts (measured): `saveload/ 40 · network/ 36 · ai/ 6 · game/ 7 · script/ 80 · newgrf/ 40 · pathfinder/ 6 · linkgraph/ 8 · timer/ 6 · core/ 8 · spriteloader/ 3 · sound/ 6 · os/ 18 · video/ 9 · music/ 9 · blitter/ 14 · fontcache/ 3`. Top-level `src/*.cpp` (non-gui): 155 files.
+**v1→v2 change**: v1 was directory **file-count** only ("no `*.cpp` body reads"). v2 adds the actual command inventory, which corrected several v1 claims (notably **canals/locks are present**, not absent — see §Corrections).
+
+Ported-% scale: **none / 25 / 50 / 75 / full**. Command status: ✓ ported · ~ partial · ✗ missing · N/A (GS-only / app-level / editor-only not in our scope yet).
 
 ---
 
-## Simulation core (deterministic)
+## 1. Command-surface parity (the function-level core)
 
-| subsystem | upstream files (n) | our files | ported % | key missing functions | fidelity notes |
+Upstream player commands grouped by `*_cmd.cpp` subsystem. "our command" = `registerCommand` id in `src/sim/commands/`.
+
+### Rail — rail_cmd.cpp
+| upstream Cmd | our command | status |
+|---|---|---|
+| CmdBuildSingleRail | build_rail | ✓ |
+| CmdRemoveSingleRail | remove_rail | ✓ |
+| CmdBuildRailroadTrack | build_rail_line | ✓ |
+| CmdRemoveRailroadTrack | remove_rail_line | ✓ |
+| CmdBuildTrainDepot | build_rail_depot | ✓ |
+| CmdBuildSingleSignal | build_signal | ✓ |
+| CmdBuildSignalTrack | build_signal_line | ✓ |
+| CmdRemoveSingleSignal | remove_signal | ✓ |
+| CmdRemoveSignalTrack | — | ✗ |
+| CmdConvertRail | — | ✗ |
+| CmdRailTrackHelper / CmdSignalTrackHelper | (folded into drag) | ~ |
+
+### Road — road_cmd.cpp / roadveh_cmd.cpp
+| upstream Cmd | our command | status |
+|---|---|---|
+| CmdBuildRoad | build_road / build_crossing / build_tram | ✓ |
+| CmdBuildLongRoad | build_long_road | ✓ |
+| CmdRemoveLongRoad | remove_long_road / remove_road | ✓ |
+| CmdBuildRoadDepot | build_road_depot | ✓ |
+| CmdConvertRoad | — | ✗ |
+| CmdBuildRoadVehicle | buy_rv | ✓ |
+| CmdTurnRoadVeh | — | ✗ |
+| (one-way toggle) | toggle_road_oneway | ✓ (ours) |
+
+### Stations / waypoints — station_cmd.cpp / waypoint_cmd.cpp
+| upstream Cmd | our command | status |
+|---|---|---|
+| CmdBuildRailStation | build_station | ✓ |
+| CmdBuildRoadStop | build_bay_stop / build_drive_through_stop | ✓ |
+| CmdBuildAirport | build_airport | ✓ |
+| CmdBuildDock | build_dock | ✓ |
+| CmdBuildRailWaypoint | build_rail_waypoint | ✓ |
+| CmdBuildBuoy | build_buoy | ✓ |
+| CmdRemoveFromRailStation / RailWaypoint / RoadWaypoint | (via demolish) | ~ |
+| CmdRemoveRoadStop | — | ✗ |
+| CmdOpenCloseAirport | — | ✗ |
+| CmdRenameStation | — | ✗ |
+| CmdBuildRoadWaypoint | — | ✗ |
+| CmdRenameWaypoint / CmdMoveWaypointName | — | ✗ |
+| set-orders (station/rv/ship/aircraft stops) | set_orders / set_rv_stops / set_ship_stops / set_aircraft_stops | ✓ (ours) |
+
+### Water — water_cmd.cpp
+| upstream Cmd | our command | status |
+|---|---|---|
+| CmdBuildCanal | build_canal | ✓ **(v1 said absent — corrected)** |
+| CmdBuildLock | build_lock | ✓ **(v1 said absent — corrected)** |
+| CmdBuildShipDepot | — | ✗ |
+
+### Tunnels/bridges, terraform, landscape, trees
+| upstream Cmd | our command | status |
+|---|---|---|
+| CmdBuildBridge | build_bridge / build_road_bridge | ✓ |
+| CmdBuildTunnel | build_tunnel / build_road_tunnel | ✓ |
+| CmdTerraformLand | terraform | ✓ |
+| CmdLevelLand | level_land | ✓ |
+| CmdLandscapeClear | clear_land | ✓ |
+| CmdPlantTree | plant_tree | ✓ |
+| (demolish area) | demolish | ✓ |
+
+### Vehicles (build/sell/manage) — vehicle_cmd / train_cmd / ship_cmd / aircraft_cmd
+| upstream Cmd | our command | status |
+|---|---|---|
+| CmdBuildVehicle / CmdBuildRailVehicle | buy_vehicle | ✓ |
+| CmdBuildShip | buy_ship | ✓ |
+| CmdBuildAircraft | buy_aircraft | ✓ |
+| CmdBuildRoadVehicle | buy_rv | ✓ |
+| CmdSellVehicle / CmdSellRailWagon | sell_train | ~ (train only) |
+| CmdStartStopVehicle | vehicle_start_stop / start_train | ✓ |
+| CmdSendVehicleToDepot | vehicle_send_to_depot | ✓ |
+| CmdCloneVehicle | vehicle_clone | ✓ |
+| CmdMassStartStopVehicle | — | ✗ |
+| CmdDepotSellAllVehicles | — | ✗ |
+| CmdDepotMassAutoReplace | — | ✗ |
+| CmdRenameVehicle | — | ✗ |
+| CmdChangeServiceInt | — | ✗ |
+| CmdRefitVehicle / CmdOrderRefit | — | ✗ |
+| CmdMoveRailVehicle | — | ✗ |
+| CmdReverseTrainDirection | — | ✗ |
+| CmdForceTrainProceed | — | ✗ |
+| CmdTurnRoadVeh | — | ✗ |
+
+### Orders / timetable — order_cmd / timetable_cmd
+| upstream Cmd | our command | status |
+|---|---|---|
+| CmdInsertOrder | order_insert | ✓ |
+| CmdDeleteOrder | order_delete | ✓ |
+| CmdSkipToOrder | order_skip_to | ✓ |
+| CmdMoveOrder | order_move | ✓ |
+| CmdModifyOrder | order_set_flags | ✓ |
+| CmdCloneOrder | — | ✗ |
+| CmdOrderRefit | — | ✗ |
+| CmdClearOrderBackup | — | ✗ |
+| CmdChangeTimetable / BulkChange / SetVehicleOnTime / SetTimetableStart / AutofillTimetable | (sim-internal timetable, no player cmd) | ✗ (5 cmds; timetable runs in sim, not editable) |
+
+### Company / economy / misc — company_cmd / economy / misc_cmd / engine / depot
+| upstream Cmd | our command | status |
+|---|---|---|
+| CmdIncreaseLoan | increase_loan | ✓ |
+| CmdDecreaseLoan | repay_loan | ✓ |
+| CmdMoneyCheat | money_cheat | ✓ |
+| CmdSetCompanyMaxLoan | — | ✗ |
+| CmdChangeBankBalance | — | ✗ (editor/GS) |
+| CmdPause | (app-level toggle) | N/A |
+| CmdBuyCompany | — | ✗ (no buyout sim) |
+| CmdCompanyCtrl | — | ✗ (no company lifecycle) |
+| CmdSetCompanyManagerFace | — | ✗ |
+| CmdSetCompanyColour | — | ✗ |
+| CmdRenameCompany / CmdRenamePresident | — | ✗ |
+| CmdGiveMoney | — | ✗ |
+| CmdCompanyAllowListCtrl | — | ✗ (MP) |
+| CmdSetVehicleVisibility / CmdWantEnginePreview / CmdEngineCtrl / CmdRenameEngine | — | ✗ (engine meta) |
+| CmdRenameDepot | — | ✗ |
+
+### Towns / industries / signs / settings
+| upstream Cmd | our command | status |
+|---|---|---|
+| CmdFoundTown | place_town | ✓ |
+| CmdDoTownAction | town_action | ✓ |
+| CmdPlaceHouse | — | ✗ (editor) |
+| CmdRenameTown / CmdExpandTown / CmdDeleteTown | — | ✗ |
+| CmdTownCargoGoal / SetText / GrowthRate / Rating | — | N/A (GS-only) |
+| CmdBuildIndustry | place_industry | ✓ |
+| CmdIndustrySetProduction / Flags / Exclusivity / Text | — | N/A (GS/editor) |
+| CmdPlaceSign | place_sign | ✓ |
+| CmdRenameSign | rename_sign | ✓ |
+| CmdMoveSign | — | ✗ |
+| (owned-land purchase) | buy_land / sell_land | ✓ |
+| CmdBuildObject (HQ) | build_hq | ~ (HQ only, not generic objects) |
+| CmdChangeSetting | set_setting | ✓ |
+| CmdChangeCompanySetting | — | ✗ |
+
+### Whole-subsystem-absent command groups (spec seeds — none ported)
+- **Vehicle groups** — group_cmd.cpp: `CmdCreateGroup, CmdDeleteGroup, CmdAlterGroup, CmdAddVehicleGroup, CmdAddSharedVehicleGroup, CmdRemoveAllVehiclesGroup, CmdSetGroupLivery, CmdSetGroupFlag` (8). ✗
+- **Autoreplace** — autoreplace_cmd.cpp: `CmdMoveVehicle, CmdAutoreplaceVehicle, CmdSetAutoReplace` (3). ✗
+- **Generic objects** — object_cmd.cpp: `CmdBuildObject, CmdBuildObjectArea` (2). ✗ (HQ handled via our build_hq)
+- **Goal / story (GS runtime)** — goal.cpp: `CmdRemoveGoal, CmdSetGoalDestination/Text/Progress/Completed, CmdGoalQuestion, CmdGoalQuestionAnswer` (7); story.cpp: `CmdUpdateStoryPageElement, CmdSetStoryPageTitle/Date, CmdShowStoryPage, CmdRemoveStoryPage/Element, CmdStoryPageButton` (7). ✗
+- **League tables (GS runtime)** — league_cmd.cpp: `CmdCreateLeagueTable, CmdCreateLeagueTableElement, CmdUpdate…Data/Score, CmdRemoveLeagueTableElement` (5). ✗
+- **Subsidy (GS)** — subsidy.cpp: `CmdCreateSubsidy` (1). ✗ (subsidy award is sim-internal for us)
+- **Custom news (GS)** — news_gui.cpp: `CmdCustomNewsItem` (1). ✗
+
+**Command tally**: upstream ≈130 player commands; ours 66 registered. Of the ~95 upstream commands **in our gameplay scope** (excluding GS-only/MP/engine-meta): ~48 ✓, ~10 ~, ~37 ✗. The ✗ cluster into (a) vehicle management (rename/refit/service-int/mass-actions/reverse/turn/convert), (b) whole absent subsystems (groups, autoreplace, buyout, objects), (c) rename/remove secondary commands.
+
+---
+
+## 2. Simulation-core subsystems (re-checked)
+
+Retained from v1; ported-% adjusted where command evidence differs. **Bold** = changed from v1.
+
+| subsystem | upstream files | our files | ported % | key missing (function-level) | fidelity |
 |---|---|---|---|---|---|
-| Randomizer / tick | core/random_func + timer (~3) | src/sim/random.ts, tick.ts | full | — | Exact PRNG; oracle-tested. |
-| Map / tiles / slopes | map, tile_map, tilearea, map_func (~5) | src/sim/map.ts | full | — | Exact bit layout (SoA); spec 01. |
-| Terrain gen (TGP) | tgp, heightmap (2) | src/sim/tgp.ts, heightmap.ts | full | — | Full TGP + PNG heightmap import (E2); spec 02. |
-| Terraform / clear / land | terraform_cmd, clear_cmd, landscape (3) | src/sim/terraform.ts, clear.ts | 75 | landscape.cpp tile-loop misc, foundations edge cases | Core CmdTerraform/Level + generic demolish (B2). |
-| Trees / tile-loop | tree_cmd, landscape (loop) (~2) | src/sim/trees.ts, tileloop.ts | full | — | Snow/desert grounds landed; spec 04. |
-| Rail infra | rail, rail_cmd, elrail (3) | src/sim/rail.ts | 75 | elrail overhead sim, rail_cmd corner cases | Tracks/foundations/depots/costs; spec 05. |
-| Tunnels & bridges | tunnelbridge_cmd, tunnel_map, bridge_map (3) | src/sim/tunnelbridge.ts | 75 | aqueducts, some bridge-piece specifics | Rail + road/tram variants (B5). |
-| Signals | signal, pbs (2) | src/sim/signals.ts | 75 | full YAPF signal-cost model, path-reservation edge cases | Block + PBS + pre-signal entry/exit/combo (V4); spec 07. |
-| Roads | road, road_cmd, road_map, roadstop (4) | src/sim/road.ts | 75 | some roadstop/tram-junction cases | Trams, crossings, one-way, drive-through (B3), RV crashes (V2); spec 09. |
-| Stations & cargo | station, station_cmd, cargo*, cargotype (~6) | src/sim/station.ts, data/cargo.ts | 75 | cargo aging edge, articulated station tiles | Exact ratings + income; join/spread/waypoints/buoys (B4); spec 08. |
-| Pathfinding | pathfinder/ (6: yapf, npf, opf) | src/sim/pathfind.ts | 50 | **YAPF** (we use A* with partial signal costs), NPF, region pathfinder | Functional A*; not the exact YAPF cost model. |
-| Vehicles: trains | train_cmd, ground_vehicle, base_consist (3) | src/sim/train.ts, train_physics.ts | 75 | breakdowns (opt-in only), some consist/reverse cases | Both accel models, curves; spec 06. |
-| Vehicles: road | roadveh_cmd (1) | src/sim/road.ts (RV) | 75 | RV overtaking edge cases | Crashes (V2), drive-through respect. |
-| Vehicles: ships | ship_cmd (1) | src/sim/watervehicles.ts | 50 | canal/lock/depot-service pathing depth | Path/stop model + timetables (V1b). |
-| Vehicles: aircraft | aircraft_cmd, airport, airport_movement (3) | src/sim/watervehicles.ts, data/airport_fta.ts | 75 | **aircraft-tick FTA integration** (all 7 FTA tables transcribed V3a-d, not yet driving live movement) | 7/7 airport FSM graphs done; tick wiring deferred. |
-| Vehicles: shared | vehicle, vehicle_cmd, vehiclelist, depot, depot_cmd, order_cmd, order_backup, timetable_cmd, articulated_vehicles (~9) | src/sim/orders_edit.ts, timetable.ts, commands/orders.ts | 50 | **vehicle groups** (group_cmd), depot mass-actions, order_backup, articulated multi-part | Order editing (UI-I4) + 4-manager timetables (V1/V1b). |
-| Autoreplace | autoreplace, autoreplace_cmd (2) | — | none | **entire autoreplace subsystem absent** | Deferred; needs engine-reliability + group rules. |
-| Engines / reliability | engine, engine_gui-excl (1) | src/sim/data/*_engines.ts | 75 | engine reliability/introduction curve running in sim, engine preview offers | All default rosters ported; NewGRF overrides live (P14h). |
-| Economy / prices | economy, prices(table) (~2) | src/sim/prices.ts, state.ts, industry.ts | 75 | **no company bankruptcy/buyout**, share trading, some cargo-payment edges | Exact prices/inflation/income; 30-day-month deviation documented. |
-| Subsidies | subsidy (1) | src/sim/ (subsidy logic in industry/economy) | 50 | full subsidy award/expiry lifecycle detail | Subsidy list window exists. |
-| Cargo monitor / distribution | cargomonitor, cargoaction, cargopacket (3) | (cargopacket logic in station.ts) | 50 | **cargodist/linkgraph absent** (see below) | FIFO cargo aging present; no flow-based routing. |
-| Towns | town_cmd, townname (2) | src/sim/town.ts, town_tiers.ts, data/townnames.ts | 75 | town-growth bridges (T7), some authority actions | Cities, house-modernization, layouts, multi-tile (T5-T6); spec 10. |
-| Industries | industry_cmd (1) | src/sim/industry.ts, data/industries.ts | 75 | non-temperate full rosters, industry-chain edge cases | Temperate + dynamic opening; production model. |
-| Objects | object_cmd (1) | — | none | object (lighthouse/transmitter/HQ-as-object) placement | HQ handled via signs/build_hq; generic objects absent. |
-| Disasters | disaster_vehicle (1) | src/sim/disasters.ts | 75 | some disaster sub-types' vehicle choreography | Scheduler + year-gated types + subsidence (P17c); spec 21. |
-| Signs / land purchase | signs, signs_cmd, misc_cmd (purchase) (~2) | src/sim/signs.ts, commands/signs.ts | full | — | Signs + owned-land (B6). |
-| Cheats / console | cheat, console, console_cmds (3) | src/sim/cheats.ts, console.ts | 75 | some console commands, cheat-window-only cheats | Money cheat + console (P17b); spec 20. |
-| Company | company_cmd (1) | src/sim/state.ts | 50 | **bankruptcy, buyout, share trading, company face/colour, HQ relocation cost** | Loan model + editor spend; no company lifecycle. |
-| Water / canals | water_cmd (1) | src/sim/ (water in tgp/terraform) | 50 | canals, locks, ship depots as water tiles, river gen | Sea/shore + heightmap water; no canal build. |
+| Randomizer / tick | core/random_func, timer | random.ts, tick.ts | full | — | Exact PRNG, oracle-tested. |
+| Map / tiles / slopes | map, tile_map, tilearea | map.ts | full | — | Exact bit layout; spec 01. |
+| Terrain gen (TGP) | tgp, heightmap | tgp.ts, heightmap.ts | full | — | Full TGP + PNG import; spec 02. |
+| Terraform / clear | terraform_cmd, clear_cmd, landscape | terraform.ts, clear.ts | 75 | landscape tile-loop misc, foundation edges | CmdTerraform/Level/Clear ✓. |
+| Trees / tile-loop | tree_cmd, landscape loop | trees.ts, tileloop.ts | full | — | Snow/desert; spec 04. |
+| Rail infra | rail_cmd, elrail | rail.ts | 75 | **CmdConvertRail ✗, CmdRemoveSignalTrack ✗**, elrail overhead | Build/remove/depot/signal ✓; spec 05. |
+| Tunnels & bridges | tunnelbridge_cmd | tunnelbridge.ts | 75 | aqueducts, bridge-piece specifics | Rail+road/tram ✓ (B5). |
+| Signals | signal, pbs | signals.ts | 75 | full YAPF signal-cost, path-reservation edges | Block+PBS+pre-signals; spec 07. |
+| Roads | road_cmd, roadstop, roadveh_cmd | road.ts | 75 | **CmdConvertRoad ✗, CmdTurnRoadVeh ✗**, roadstop/tram-junction edges | Trams/crossings/one-way/drive-through (B3); spec 09. |
+| Stations & cargo | station_cmd, cargo* | station.ts, data/cargo.ts | 75 | **CmdRemoveRoadStop/OpenCloseAirport/RenameStation ✗**, cargo-aging edge | Exact ratings/income; join/spread (B4); spec 08. |
+| Water / canals | water_cmd | **water.ts** | **75** ⬆ | **CmdBuildShipDepot ✗** only | **Canals + locks PRESENT (P7c, build_canal/build_lock); v1 "absent" was wrong.** |
+| Pathfinding | pathfinder/ (6) | pathfind.ts | 50 | YAPF/NPF/region (we use A*) | Functional A*; intentional substitution. |
+| Trains | train_cmd, ground_vehicle | train.ts, train_physics.ts | 75 | **CmdMoveRailVehicle/Reverse/ForceProceed ✗**, breakdowns opt-in | Both accel models; spec 06. |
+| Road vehicles | roadveh_cmd | road.ts (RV) | 75 | CmdTurnRoadVeh ✗, overtaking edges | Crashes (V2). |
+| Ships | ship_cmd | watervehicles.ts | 50 | ship-depot pathing, canal/lock transit depth | Path/stop + timetables (V1b). |
+| Aircraft | aircraft_cmd, airport_movement | watervehicles.ts, data/airport_fta.ts | 75 | **aircraft-tick FTA integration** (7/7 tables transcribed, not driving live movement) | FSM graphs done; tick wiring deferred. |
+| Vehicles: shared/mgmt | vehicle_cmd, order_cmd, timetable_cmd, group_cmd, articulated | orders_edit.ts, timetable.ts, commands/orders.ts | 50 | **rename/refit/service-int/mass-actions ✗, clone-order/order-refit ✗, groups ✗, order_backup ✗** | Order editing (UI-I4) + timetables (V1/V1b). |
+| Autoreplace | autoreplace_cmd | — | none | **whole subsystem ✗** (3 cmds) | Deferred; needs reliability + group rules. |
+| Engines / reliability | engine | data/*_engines.ts | 75 | reliability curve in sim, preview offers (4 engine cmds ✗) | Rosters ported; NewGRF overrides (P14h). |
+| Economy / prices | economy, prices | prices.ts, state.ts, industry.ts | 75 | **CmdBuyCompany ✗**, bankruptcy, shares | Exact prices/inflation/income. |
+| Subsidies | subsidy | industry/economy | 50 | award/expiry lifecycle detail, CmdCreateSubsidy (GS) | List window exists. |
+| Cargo distribution | linkgraph/ (8), cargomonitor | station.ts (FIFO) | 50 | **cargodist/linkgraph absent** | FIFO by rating; no demand-flow. |
+| Towns | town_cmd, townname | town.ts, town_tiers.ts | 75 | **CmdRenameTown/Expand/Delete/PlaceHouse ✗**, growth bridges (T7) | Cities/layouts/multi-tile (T5-6); spec 10. |
+| Industries | industry_cmd | industry.ts, data/industries.ts | 75 | non-temperate rosters, SetProduction (editor/GS) | Temperate + dynamic; production model. |
+| Objects | object_cmd | build_hq only | 25 | **generic objects ✗** (lighthouse/transmitter/2 cmds) | HQ via build_hq. |
+| Disasters | disaster_vehicle | disasters.ts | 75 | some sub-type choreography | Scheduler + subsidence (P17c); spec 21. |
+| Signs / land | signs_cmd, misc_cmd | signs.ts, commands/signs.ts | 75 | **CmdMoveSign ✗** | Signs + owned-land (B6). |
+| Cheats / console | cheat, console_cmds | cheats.ts, console.ts | 75 | some console cmds, cheat-window cheats | Money cheat + console (P17b); spec 20. |
+| Company | company_cmd | state.ts | 50 | **7 company cmds ✗** (ctrl/face/colour/rename/give-money/allowlist), bankruptcy, HQ relocate | Loan model; no lifecycle. |
+| Groups | group_cmd | — | none | **whole subsystem ✗** (8 cmds) | Fleet grouping absent. |
+| Timetable (player edit) | timetable_cmd | timetable.ts (sim) | 50 | **5 edit cmds ✗** (change/start/autofill/on-time) | Runs in sim; no player editing. |
 
 ---
 
-## Save / load
+## 3. Save/load · rendering · MP · scripting · NewGRF (unchanged from v1)
 
-| subsystem | upstream files (n) | our files | ported % | key missing | fidelity notes |
+| subsystem | ported % | key missing |
+|---|---|---|
+| Native save format | full | — (own versioned format, hash-guarded) |
+| Upstream .sav import | 25 | slice 2: OTTX/LZMA, vehicles/orders/companies/industries payloads |
+| Sprite decode / palette | full | — (LZ + DOS palette, P14d/g) |
+| Viewport / drawing / font | N/A | Three.js reimpl, not native blitter/FreeType |
+| Sound / music | 50 / oos | music (MIDI jukebox) out-of-scope |
+| Network transport | 25 | most of network/ (lobby, master, admin, content, chat, desync log) |
+| AI/GS framework | 25 | AI config UI, GS goals/story runtime, multi-slot |
+| Script VM / API | 25 | Squirrel ScriptAPI (we use QuickJS + JS API — intentional) |
+| NewGRF loading / actions | 50 | Action 0 non-train features, Action 5/A/B/C, sound Act11, callback breadth |
+
+---
+
+## 4. Corrections to v1 (A/B-era claims found wrong)
+
+The file-count method produced these errors, now fixed:
+1. **Canals/locks "absent"** → **present** (P7c: `src/sim/water.ts` `buildCanal`/`buildLock`, commands `build_canal`/`build_lock`). Water row 50→75. Only `CmdBuildShipDepot` remains ✗.
+2. **Water row understated** — v1 "no canal build"; actually only ship-depots-as-water-tiles missing.
+3. **Objects "none"** → **25** — HQ placement exists (`build_hq`); only *generic* objects (object_cmd's 2 cmds) absent.
+
+All other v1 subsystem assessments held under function-level scrutiny. The v1 *summary* whole-subsystem-absence list was correct **except** canals (remove from the list).
+
+---
+
+## 5. Summary & re-ranked backlog
+
+**Sim-core parity high** (most subsystems 50–full). Corrected whole-subsystem absences (canals removed):
+- `linkgraph/` — **cargodist absent** (biggest sim-feel gap).
+- **autoreplace** (3 cmds), **vehicle groups** (8 cmds) — absent.
+- **company bankruptcy/buyout/shares** (CmdBuyCompany + 7 company cmds) — absent.
+- **generic objects** (2 cmds) — absent (HQ present).
+- **vehicle-management commands** — rename/refit/service-int/mass-actions/reverse/turn/convert-rail/convert-road (~10 cmds) — the densest *individually-shippable* code cluster.
+- `.sav` import **slice 2** — deferred.
+- **aircraft-tick FTA integration** — tables done, wiring deferred.
+- **player timetable editing** (5 cmds) — sim runs, no edit surface.
+
+**Intentional substitutions** (not missing): Three.js vs blitters; QuickJS+JS vs Squirrel; own save vs SlXvXX; A* vs YAPF; TS strings vs lang/string-id.
+
+**Re-ranked code backlog** (gameplay impact × effort; own future phases, not this run):
+
+| # | Item | upstream | impact | effort | notes |
 |---|---|---|---|---|---|
-| Native save format | (our own) | src/sim/save.ts (versioned, v6) | full | — | Non-upstream deterministic format; hash-guarded. |
-| Upstream .sav import | saveload/ (40) | src/sim/sav_import.ts | 25 | **slice 2: OTTX/LZMA, vehicles, orders, companies, industries payloads** | Slice 1: OTTN/OTTZ container + map + towns (E4); spec 34. |
+| 1 | Cargodist / linkgraph | linkgraph/ (8) | H | L | biggest sim-feel gap; demand-flow routing. |
+| — | ~~Vehicle-management commands [pV]~~ | rename/refit/service-int/mass/reverse/turn (~10) | — | — | **done v0.40.0** — spec 35; convert-rail/road remains (row 11). |
+| 3 | Aircraft-tick FTA integration | aircraft_cmd/airport_movement | M | M | tables ported; wire into movement. |
+| — | ~~Vehicle groups [pX]~~ | group_cmd (8) | — | — | **done v0.41.0** — spec 37; save v7. |
+| — | ~~Autoreplace [pY]~~ | autoreplace_cmd (3) | — | — | **done v0.41.1** — spec 38; the P11d map is now an ALL_GROUP rule. |
+| 6 | Company bankruptcy / buyout | CmdBuyCompany + company_cmd | M | M | unlocks WC_BUY_COMPANY + AI takeover. |
+| 7 | Player timetable editing | timetable_cmd (5) | M | S | sim exists; add edit commands + WC_VEHICLE_TIMETABLE. |
+| 8 | .sav import slice 2 | saveload/ | M | M | vehicles/orders/companies for full import. |
+| 9 | Generic objects | object_cmd (2) | L | S | lighthouse/transmitter; unblocks WC_BUILD_OBJECT. |
+| 10 | Ship depots | CmdBuildShipDepot | L | S | last water-build gap. |
+| 11 | Convert rail/road, move-sign | CmdConvertRail/Road, CmdMoveSign | L | S | small orphan commands. |
 
----
-
-## Rendering / presentation (non-deterministic, browser)
-
-Upstream `video/ 9 · blitter/ 14 · os/ 18 · fontcache/ 3 · spriteloader/ 3` are **N/A for a browser reimpl** — we render via Three.js (WebGPU→WebGL2), not native blitters. Fidelity is presentation-equivalent, not code-ported.
-
-| subsystem | upstream files (n) | our files | ported % | key missing | fidelity notes |
-|---|---|---|---|---|---|
-| Sprite decode / palette | spriteloader/ (3), table/palettes | src/sim/newgrf_sprite.ts, render/palette.ts | full | — | LZ + chunked decode; DOS palette (P14d/g). |
-| Viewport / drawing | viewport, gfx, blitter/ (~14) | src/render/* | N/A (reimpl) | native tile-sprite sorter | 3D isometric world; not sprite-blit. |
-| Font / text layout | fontcache/ (3), gfx_layout (~4) | (browser text / DOM) | N/A | — | HTML/CSS text, not FreeType. |
-| Sound / music | sound/ (6), music/ (9) | src/sim/sound.ts, audio/*, — | 50 / oos | **music (MIDI jukebox) out-of-scope** (owner assets) | .cat + WAV + WebAudio (P17a/d); no music. |
-| Screenshot | screenshot* (4) | (browser capture) | oos | — | Browser-native. |
-
----
-
-## Multiplayer / network
-
-| subsystem | upstream files (n) | our files | ported % | key missing | fidelity notes |
-|---|---|---|---|---|---|
-| Network transport | network/ (36) | src/net/*, server/index.mjs | 25 | **most of network/**: server list/master, admin port, content download, chat, company password, desync logging | Lockstep client + ws relay + dedicated server (P16a/b); spec 16/19. No lobby/game-coordinator. |
-
----
-
-## Scripting (AI / Game Script)
-
-| subsystem | upstream files (n) | our files | ported % | key missing | fidelity notes |
-|---|---|---|---|---|---|
-| AI/GS framework | ai/ (6), game/ (7) | src/ai/manager.ts, api.ts, bus_ai.ts | 25 | AI config UI, GS goals/story runtime, multiple AI slots | Deterministic API + reference AI (P15a); spec 18. |
-| Script VM / API surface | script/ (80: squirrel + full ScriptAPI) | src/ai/sandbox.ts | 25 | **Squirrel API surface** (we use QuickJS + a small JS API, not the ~80-file Squirrel ScriptAPI) | Isolated QuickJS over ScriptApi (P15b); intentional substitution. |
-
----
-
-## NewGRF
-
-| subsystem | upstream files (n) | our files | ported % | key missing | fidelity notes |
-|---|---|---|---|---|---|
-| NewGRF loading / actions | newgrf/ (40) + ~30 top-level `newgrf_*` | src/sim/newgrf*.ts (container, act0, var2, sprite, groups, control, apply) | 50 | Action 0 for non-train features (houses/industries/stations/airports/objects), Action 5/A/B/C, sound Action 11, cargo/badge tables, callback breadth | Container + Action 0(trains)/1/2/3/6/7/9/D + VarAction2 VM + live wiring (P14a-h); specs 11-17. |
-
----
-
-## Cargo distribution (link graph)
-
-| subsystem | upstream files (n) | our files | ported % | key missing | fidelity notes |
-|---|---|---|---|---|---|
-| Link graph / cargodist | linkgraph/ (8) | — | none | **entire subsystem absent**: demand model, flow assignment, multi-commodity routing, refresh scheduler | Cargo routes FIFO by station rating, not demand-flow. |
-
----
-
-## Engine meta / infrastructure (mostly N/A or thin)
-
-| subsystem | upstream files (n) | our files | ported % | key missing | fidelity notes |
-|---|---|---|---|---|---|
-| Timers / calendar | timer/ (6) | src/sim/tick.ts + calendar in industry.ts | 75 | daylength, exact wall-calendar month lengths | 30-day-month deviation documented (ADR-adjacent). |
-| Settings | settings, settings_table, ini, ini_load (~4) | src/sim/ (settings as commands) | 50 | full settings tree, ini persistence, per-game config | Core gameplay settings as commands (UI-I5). |
-| Command framework | command (1) | src/sim/commands/*, simulation.ts | full | — | Command-stream mutation model (determinism spine). |
-| Gamelog / survey / social | gamelog, survey, social_integration (3) | — | none | change-log, telemetry, Discord/Steam RPC | Out-of-scope for a browser reimpl. |
-| Strings / text | strings, string, stringfilter, textbuf, texteff, newgrf_text (~6) | (TS strings / DOM) | N/A | full string-code + language-file system | We use TS + DOM text, not the string-id/lang system. |
-| Core utils | core/ (8), debug, ini, hotkeys, cpu, crashlog (~13) | (TS stdlib + src/sim helpers) | N/A | — | Provided by the JS runtime. |
-| OS / driver / video / blitter | os/ (18), video/ (9), blitter/ (14), driver (~40) | (browser) | N/A | — | Browser platform; not applicable. |
-| Highscore / league | highscore, league_cmd (2) | src/ui companystats (partial) | 25 | high-score persistence, league-admin | Figures shown; no persistence/endscreen. |
-| Goal / story | goal, story (2) | — | none | GS goal/story runtime + windows | Needs GS runtime (see scripting). |
-
----
-
-## Summary
-
-**Sim-core parity is high** (most gameplay subsystems 50-full): map, terrain, rail/road/signals/stations, towns, industries, economy, vehicles+timetables, NewGRF action pipeline, disasters, build tools.
-
-**Whole-subsystem absences** (feature not present, by design or deferral):
-- `linkgraph/` — **cargodist absent** (biggest sim gap; changes cargo routing feel).
-- **autoreplace** — absent.
-- **vehicle groups** (`group_cmd`) — absent.
-- **company bankruptcy / buyout / shares** — absent.
-- **canals / locks / ship depots** — absent (water build).
-- **generic objects** (`object_cmd`) — absent.
-- `.sav` import **slice 2** (vehicles/orders/companies/OTTX) — deferred.
-- **aircraft-tick FTA integration** — tables done, live movement wiring deferred.
-- **music** — out-of-scope (owner assets).
-
-**Intentional substitutions** (not "missing", different by design): Three.js render vs native blitters; QuickJS+JS API vs Squirrel ScriptAPI; our own save format vs SlXvXX; A* vs YAPF; TS strings vs the lang/string-id system.
-
-## Ranked candidates feeding Phase D
-
-Code-side items are mostly M/L (sim work, per-phase). The Phase-D quick wins are UI-only (see GAP_SCREENS.md quick-wins). Larger code-side backlog, ranked by gameplay impact (own future phases, **not** this run):
-
-1. **Cargodist / linkgraph** (L, high impact) — biggest sim-feel gap.
-2. **Aircraft-tick FTA integration** (M, medium) — tables already ported; wire into movement.
-3. **Autoreplace + vehicle groups** (M each) — fleet-management depth.
-4. **Company bankruptcy / buyout** (M) — unlocks WC_BUY_COMPANY + AI takeover.
-5. **.sav import slice 2** (M) — vehicles/orders/companies for full import.
-
-See GAP_SCREENS.md "Ranked backlog" for the UI-side impact × effort table (Phase-D quick-wins pD1-pD4 delivered UI-only; the code-side items above remain future phases).
+Cross-ref: GAP_SCREENS.md v2 backlog covers the UI-side; code items 2/4/5/7 directly unblock its rows 6/10/18 and the vehicle-management feature top-tier. Rows 2/4/5 are struck (v0.40.0 / v0.41.0 / v0.41.1), and their screen rows 6/10/18 with them. **Densest remaining: row 1 (cargodist/linkgraph), then 3 (aircraft FTA) and 6 (bankruptcy/buyout).**

@@ -55,3 +55,22 @@ export { WaterAirManager, Ship, Aircraft, VState, resetWaterAirIds, stationTypeA
 export { SHIP_ENGINES, AIRCRAFT_ENGINES } from './data/water_air_engines';
 export { LinkGraph, FleetManager, DistributionMode } from './linkgraph';
 export { CARGO_SPECS, transportedGoodsIncome, CARGO_AGING_TICKS } from './data/cargo';
+export {
+  isValidVehicleName, serviceIntervalClamped, changeServiceInterval, refitMask,
+  refitCost, refitCostFactor, CargoClass, CARGO_CLASSES, DEF_SERVINT_DAYS,
+  MIN_SERVINT_DAYS, MAX_SERVINT_DAYS, MIN_SERVINT_PERCENT, MAX_SERVINT_PERCENT,
+  MAX_LENGTH_VEHICLE_NAME_CHARS, type VehicleKind, type RefitEngineKind,
+} from './vehicle_manage';
+export {
+  Group, GroupManager, GroupFlag, FreeNumberGenerator,
+  ALL_GROUP, DEFAULT_GROUP, NEW_GROUP, INVALID_GROUP, INVALID_COLOUR, COLOUR_END,
+  MAX_LENGTH_GROUP_NAME_CHARS, VEHICLE_PROFIT_MIN_AGE,
+  isAllGroupId, isDefaultGroupId, isRealGroupId,
+  type GroupVehicle, type GroupVehicleType, type GroupStatistics, type GroupManagerState,
+} from './groups';
+export {
+  RenewList, checkAutoreplaceValidity, defaultAutoreplaceSettings, enginesHaveCargoInCommon,
+  isEngineBuildable, needsAutorenewing, newCargoTypeForReplace, newEngineType,
+  NO_REFIT, CARGO_IMPOSSIBLE,
+  type AutoreplaceSettings, type EngineRenew, type RenewEngine, type RenewVehicle,
+} from './autoreplace';

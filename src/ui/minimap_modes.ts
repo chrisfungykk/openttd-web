@@ -122,3 +122,127 @@ export function minimapViewRect(
   if (y + h > dispH) h = dispH - y;
   return { x, y, w: Math.max(0, w), h: Math.max(0, h) };
 }
+
+/* ---------------------------------------------------------------- pU legend */
+
+/**
+ * A smallmap legend row (pU) — GAP_SCREENS v2 backlog row 5
+ * (`WID_SM_LEGEND` / `ENABLE_ALL` / `DISABLE_ALL` / `TOGGLETOWNNAME` /
+ * `SHOW_HEIGHT`).
+ *
+ * Upstream: `smallmap_gui.cpp:46-55` (LegendAndColour) + the per-mode tables
+ * `_legend_land_contours:84`, `_legend_vehicles:109`, `_legend_routes:120`,
+ * `_legend_vegetation:133`, `_legend_land_owners:150`. Ours carries the colour
+ * we actually paint (minimapColor above) rather than an upstream palette index.
+ */
+export interface LegendEntry {
+  label: string;
+  colour: RGB;
+  /** `show_on_map` (smallmap_gui.cpp:52) — cleared by a legend-row click. */
+  shown: boolean;
+}
+
+/**
+ * Per-mode legend rows, matching the upstream tables' order and wording. Rows
+ * name what `minimapColor` actually paints for that mode, so the legend and the
+ * canvas cannot drift apart.
+ */
+export function legendFor(mode: MinimapMode): LegendEntry[] {
+  const mk = (label: string, colour: RGB): LegendEntry => ({ label, colour, shown: true });
+  switch (mode) {
+    case MinimapMode.Contour: // _legend_land_contours:84
+      return [
+        mk('Roads', [70, 70, 75]),
+        mk('Railroads', [150, 150, 155]),
+        mk('Stations / airports / docks', [240, 90, 90]),
+        mk('Buildings / industries', [190, 160, 110]),
+        mk('Trees', [25, 70, 30]),
+        mk('Water', WATER),
+      ];
+    case MinimapMode.Vehicles: // _legend_vehicles:109
+      return [
+        mk('Transport routes', [230, 230, 90]),
+        mk('Water', WATER),
+        mk('Other land', DIM),
+      ];
+    case MinimapMode.Industry:
+      return [
+        mk('Industries', [255, 140, 40]),
+        mk('Stations', [240, 90, 90]),
+        mk('Water', WATER),
+      ];
+    case MinimapMode.Routes: // _legend_routes:120
+    case MinimapMode.LinkStats:
+      return [
+        mk('Stations', [240, 90, 90]),
+        mk('Transport routes', [200, 200, 205]),
+        mk('Water', WATER),
+      ];
+    case MinimapMode.Vegetation: // _legend_vegetation:133
+      return [
+        mk('Trees', [20, 110, 30]),
+        mk('Grass land', CLEAR),
+        mk('Bare land', [90, 90, 80]),
+        mk('Water', WATER),
+      ];
+    case MinimapMode.Owner: // _legend_land_owners:150
+      return [
+        mk('Water', WATER),
+        mk('No owner / town', [80, 80, 80]),
+        mk('Company-owned', [140, 100, 160]),
+      ];
+    default:
+      return [];
+  }
+}
+
+/** `WID_SM_ENABLE_ALL` / `WID_SM_DISABLE_ALL` (smallmap_gui.cpp legend buttons). */
+export function setAllShown(rows: readonly LegendEntry[], shown: boolean): LegendEntry[] {
+  return rows.map((r) => ({ ...r, shown }));
+}
+
+/** A legend-row click toggles that row's `show_on_map`. */
+export function toggleLegendRow(rows: readonly LegendEntry[], index: number): LegendEntry[] {
+  return rows.map((r, i) => (i === index ? { ...r, shown: !r.shown } : { ...r }));
+}
+
+/**
+ * Ctrl-click a legend row: isolate it (that row on, every other off). If it is
+ * already the only row shown, the click restores all rows — upstream's
+ * click-to-isolate / click-again-to-restore behaviour.
+ */
+export function isolateLegendRow(rows: readonly LegendEntry[], index: number): LegendEntry[] {
+  const onlyThis = rows.every((r, i) => r.shown === (i === index));
+  if (onlyThis) return setAllShown(rows, true);
+  return rows.map((r, i) => ({ ...r, shown: i === index }));
+}
+
+/** Overlay label toggles (`WID_SM_TOGGLETOWNNAME`, `SHOW_HEIGHT`, `SHOW_IND_NAMES`). */
+export interface MinimapOverlays {
+  townNames: boolean;
+  heights: boolean;
+  industryNames: boolean;
+}
+
+export const DEFAULT_MINIMAP_OVERLAYS: MinimapOverlays = {
+  townNames: false,
+  heights: false,
+  industryNames: false,
+};
+
+/**
+ * Colour lookup honouring the legend: a tile whose legend row is hidden falls
+ * back to the dim "not shown" colour, which is how upstream's `show_on_map`
+ * filtering reads on the canvas.
+ */
+export function minimapColorFiltered(
+  map: GameMap,
+  t: number,
+  mode: MinimapMode,
+  legend: readonly LegendEntry[],
+): RGB {
+  const c = minimapColor(map, t, mode);
+  const row = legend.find((r) => r.colour[0] === c[0] && r.colour[1] === c[1] && r.colour[2] === c[2]);
+  if (row && !row.shown) return DIM;
+  return c;
+}

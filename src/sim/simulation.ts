@@ -13,6 +13,11 @@ import { clearTileLoop } from './tileloop';
 import { registerLandscapeCommands } from './commands/landscape';
 import { registerRailCommands } from './commands/rail';
 import { registerTrainCommands } from './commands/train';
+import { registerVehicleManageCommands } from './commands/vehicle_manage';
+import { registerGroupCommands } from './commands/groups';
+import { DEFAULT_GROUP, type GroupManager } from './groups';
+import { registerAutoreplaceCommands } from './commands/autoreplace';
+import type { RenewList, AutoreplaceSettings } from './autoreplace';
 import { registerSignalCommands } from './commands/signal';
 import { registerStationCommands } from './commands/station';
 import { registerOrderCommands } from './commands/orders';
@@ -31,6 +36,89 @@ import { TgpGenerator, DEFAULT_TGP, TgpSettings } from './tgp';
 import { applyHeightmap, type HeightmapOptions } from './heightmap';
 
 let commandsRegistered = false;
+
+/** FNV-1a over a string's code units — for hashing the few string-valued fields. */
+function hashString(s: string): number {
+  let h = 0x811c9dc5;
+  for (let i = 0; i < s.length; i++) {
+    h = (h ^ (s.charCodeAt(i) & 0xff)) >>> 0;
+    h = Math.imul(h, 0x01000193) >>> 0;
+  }
+  return h >>> 0;
+}
+
+/**
+ * Vehicle-management state (pV) common to every vehicle kind. Each field is
+ * hashed only when it differs from its default, so a game that never issues a
+ * management command hashes exactly as it did before pV — the pinned corpus
+ * snapshots are untouched (spec docs/spec/35-vehicle-management.md §9).
+ */
+function hashVehicleManage(
+  h: StateHasher,
+  v: { name: string; serviceInterval: number; servintIsCustom: boolean; servintIsPercent: boolean;
+       refitCargo?: string | null; groupId?: number },
+): void {
+  if (v.name !== '') h.u32(hashString(v.name));
+  if (v.servintIsCustom) {
+    h.u32(v.serviceInterval >>> 0);
+    h.u32(v.servintIsPercent ? 1 : 0);
+  }
+  if (v.refitCargo !== null && v.refitCargo !== undefined) h.u32(hashString(v.refitCargo));
+  // Group membership (pX) — every vehicle starts at DEFAULT_GROUP, so this only
+  // contributes once a group command has moved one (spec 37 §7).
+  if (v.groupId !== undefined && v.groupId !== DEFAULT_GROUP) h.u32(v.groupId >>> 0);
+}
+
+/**
+ * Group table (pX, spec 37 §7). Skipped entirely while no group exists, so a
+ * run that never issues a group command hashes exactly as it did before pX.
+ * Groups are walked in ascending id (= insertion) order.
+ */
+function hashGroups(h: StateHasher, groups: GroupManager): void {
+  if (groups.groups.size === 0) return;
+  for (const g of groups.groups.values()) {
+    h.u32(g.id);
+    h.u32(g.number >>> 0);
+    h.u32(g.parent >>> 0);
+    h.u32(g.flags >>> 0);
+    h.u32(g.livery.colour1 >>> 0);
+    h.u32(g.livery.colour2 >>> 0);
+    h.u32((g.livery.primaryInUse ? 1 : 0) | (g.livery.secondaryInUse ? 2 : 0));
+    if (g.name !== '') h.u32(hashString(g.name));
+  }
+}
+
+/**
+ * Autoreplace state (pY, spec 38 §8). The rule list is walked in its own order
+ * (newest-first, as upstream's head insertion produces) and skipped entirely
+ * while empty; the settings contribute only when they differ from the defaults.
+ * So a run that never sets a rule hashes exactly as it did before pY.
+ */
+function hashAutoreplace(h: StateHasher, list: RenewList, s: AutoreplaceSettings): void {
+  if (list.size > 0) {
+    for (const r of list.all()) {
+      h.u32(r.from >>> 0);
+      h.u32(r.to >>> 0);
+      h.u32(r.groupId >>> 0);
+      h.u32(r.replaceWhenOld ? 1 : 0);
+    }
+  }
+  if (s.engineRenew) {
+    h.u32(1);
+    h.u32(s.engineRenewMonths | 0);
+    h.u32(s.engineRenewMoney >>> 0);
+  }
+  if (s.renewKeepLength) h.u32(1);
+}
+
+/**
+ * Days since 1920-01-01, the epoch the engine roster's `introDate` uses
+ * (rail_engines.ts:12). Our calendar is 12 × 30-day months over a 365-day year,
+ * which is the same approximation the roster tables were built against.
+ */
+function gameDateDays(e: { year: number; month: number; day: number }): number {
+  return (e.year - 1920) * 365 + e.month * 30 + e.day;
+}
 
 export interface SimulationOptions extends GameStateOptions {
   /** NewGRFs to apply at boot, in load order (P14h wiring — GRF-selection config). */
@@ -61,9 +149,14 @@ export class Simulation {
       registerEditorCommands();
       registerOrderCommands();
       registerSettingsCommands();
+      registerVehicleManageCommands();
+      registerGroupCommands();
+      registerAutoreplaceCommands();
       commandsRegistered = true;
     }
     this.state = new GameState(seed, opts);
+    // pY: seed the engine-availability date so tick 0 already knows the year.
+    this.state.trainManager.dateDays = gameDateDays(this.state.economy);
     // Apply boot-selected NewGRFs before any gameplay so the roster is overridden
     // from tick 0 (deterministic; recorded in state.loadedGrfs for save/load).
     if (opts.grfs) {
@@ -122,6 +215,10 @@ export class Simulation {
 
     // Calendar + monthly economy events
     const cal = s.economy.tick();
+    // pY: days since 1920-01-01 — the roster's introDate epoch, driving the
+    // IsEngineBuildable date test (engine.cpp:1246-1280, spec 38 §2). Daily so
+    // an engine becomes replaceable the day it enters service.
+    if (cal.newDay) s.trainManager.dateDays = gameDateDays(s.economy);
     if (cal.newMonth) {
       s.economy.addInflation();
       s.prices.inflationPrices = s.economy.inflationPrices;
@@ -134,6 +231,8 @@ export class Simulation {
       s.trainManager.gameMonths = (s.economy.year - 1970) * 12 + s.economy.month;
       s.roadVehicles.gameMonths = s.trainManager.gameMonths;
       s.waterAir.gameMonths = s.trainManager.gameMonths;
+      // Group statistics track the renew rules (GroupStatistics::UpdateAutoreplace).
+      if (s.trainManager.renewList.size > 0) s.groups.updateAutoreplace();
       // Subsidy offers/awards tick monthly (P9c).
       if (s.subsidyManager) {
         const inds = [...s.industryManager.industries.values()].map((i) => ({
@@ -217,6 +316,10 @@ export class Simulation {
         h.u32(rv.crashCtr >>> 0);
         h.u32(rv.victims >>> 0);
       }
+      // RV management state (pV) — hashed only once a management command has
+      // actually set something, so default runs stay byte-identical.
+      hashVehicleManage(h, rv);
+      if (rv.reverseCtr > 0) h.u32(rv.reverseCtr >>> 0);
     }
     h.u32(s.economy.inflationPrices >>> 0);
     h.u32(s.economy.year);
@@ -246,6 +349,8 @@ export class Simulation {
         h.u32(ship.timetableStart >>> 0);
         h.u32(ship.timetableStarted ? 1 : 0);
       }
+      // Ship management state (pV) — guarded on "differs from default".
+      hashVehicleManage(h, ship);
     }
     for (const plane of s.waterAir.aircraft.values()) {
       h.u32(plane.id);
@@ -279,6 +384,8 @@ export class Simulation {
       if (s.waterAir.airportFtaEnabled) {
         h.u32(plane.ftaHeld | 0);
       }
+      // Aircraft management state (pV) — guarded on "differs from default".
+      hashVehicleManage(h, plane);
     }
     for (const t of s.townManager.towns.values()) {
       h.u32(t.id);
@@ -360,7 +467,15 @@ export class Simulation {
         h.u32(train.crashCtr >>> 0);
         h.u32(train.victims >>> 0);
       }
+      // Train management state (pV) — guarded on "differs from default".
+      hashVehicleManage(h, train);
+      if (train.reversing) h.u32(1);
+      for (const p of train.parts) {
+        if (p.refitCargo !== null && p.refitCargo !== undefined) h.u32(hashString(p.refitCargo));
+      }
     }
+    hashGroups(h, s.groups);
+    hashAutoreplace(h, s.trainManager.renewList, s.trainManager.autoreplaceSettings);
     h.array(s.map.type);
     h.array(s.map.height);
     h.array(s.map.m1);

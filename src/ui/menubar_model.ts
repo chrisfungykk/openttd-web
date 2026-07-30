@@ -17,12 +17,16 @@ export interface MenuItem {
   hotkey?: string;
   /** Non-focusable divider row. */
   separator?: boolean;
+  /** Optional icon id (pure data; DOM layer maps to an inline SVG). No DOM here. */
+  icon?: string;
 }
 
 export interface Menu {
   id: string;
   label: string;
   items: MenuItem[];
+  /** Optional icon id for the menu head glyph. Pure data. */
+  icon?: string;
 }
 
 export interface MenubarState {
@@ -45,54 +49,62 @@ export function buildMenubarModel(): Menu[] {
     {
       id: 'build',
       label: 'Build',
+      icon: 'build',
       items: [
-        { id: 'build.land', label: 'Land' },
-        { id: 'build.rail', label: 'Rail' },
-        { id: 'build.road', label: 'Road' },
-        { id: 'build.water', label: 'Water' },
-        { id: 'build.air', label: 'Air' },
+        { id: 'build.land', label: 'Land', icon: 'land' },
+        { id: 'build.rail', label: 'Rail', icon: 'rail' },
+        { id: 'build.road', label: 'Road', icon: 'road' },
+        { id: 'build.water', label: 'Water', icon: 'water' },
+        { id: 'build.air', label: 'Air', icon: 'air' },
         sep(),
-        { id: 'build.editor', label: 'Editor' },
+        { id: 'build.editor', label: 'Editor', icon: 'editor' },
       ],
     },
     {
       id: 'windows',
       label: 'Windows',
+      icon: 'windows',
       items: [
-        { id: 'win.news', label: 'News' },
-        { id: 'win.finances', label: 'Finances' },
-        { id: 'win.graphs', label: 'Graphs' },
-        { id: 'win.subsidies', label: 'Subsidies' },
-        { id: 'win.company', label: 'Company' },
-        { id: 'win.costats', label: 'Co Stats' },
+        { id: 'win.news', label: 'News', icon: 'news' },
+        { id: 'win.finances', label: 'Finances', icon: 'finances' },
+        { id: 'win.graphs', label: 'Graphs', icon: 'graphs' },
+        { id: 'win.subsidies', label: 'Subsidies', icon: 'subsidies' },
+        { id: 'win.company', label: 'Company', icon: 'company' },
+        { id: 'win.costats', label: 'Co Stats', icon: 'costats' },
+      { id: 'win.infrastructure', label: 'Infrastructure', icon: 'infrastructure' },
         sep(),
-        { id: 'win.fleet', label: 'Fleet' },
-        { id: 'win.towns', label: 'Towns' },
-        { id: 'win.stations', label: 'Stations' },
-        { id: 'win.industries', label: 'Industries' },
+        { id: 'win.fleet', label: 'Fleet', icon: 'fleet' },
+      { id: 'win.depots', label: 'Depots', icon: 'depots' },
+        { id: 'win.groups', label: 'Groups', icon: 'groups' },
+        { id: 'win.autoreplace', label: 'Autoreplace', icon: 'autoreplace' },
+        { id: 'win.towns', label: 'Towns', icon: 'towns' },
+        { id: 'win.stations', label: 'Stations', icon: 'stations' },
+        { id: 'win.industries', label: 'Industries', icon: 'industries' },
         sep(),
-        { id: 'win.settings', label: 'Settings' },
-        { id: 'win.help', label: 'Help' },
+        { id: 'win.settings', label: 'Settings', icon: 'settings' },
+        { id: 'win.help', label: 'Help', icon: 'help' },
       ],
     },
     {
       id: 'view',
       label: 'View',
+      icon: 'view',
       items: [
-        { id: 'view.map', label: 'Map / Minimap' },
-        { id: 'view.rotateCCW', label: 'Rotate left', hotkey: 'Q' },
-        { id: 'view.rotateCW', label: 'Rotate right', hotkey: 'E' },
-        { id: 'view.iso', label: 'Isometric', hotkey: 'I' },
-        { id: 'view.perf', label: 'Perf HUD', hotkey: 'P' },
+        { id: 'view.map', label: 'Map / Minimap', icon: 'map' },
+        { id: 'view.rotateCCW', label: 'Rotate left', hotkey: 'Q', icon: 'rotateCCW' },
+        { id: 'view.rotateCW', label: 'Rotate right', hotkey: 'E', icon: 'rotateCW' },
+        { id: 'view.iso', label: 'Isometric', hotkey: 'I', icon: 'iso' },
+        { id: 'view.perf', label: 'Perf HUD', hotkey: 'P', icon: 'perf' },
       ],
     },
     {
       id: 'game',
       label: 'Game',
+      icon: 'game',
       items: [
-        { id: 'game.save', label: 'Save game', hotkey: 'Ctrl+S' },
+        { id: 'game.save', label: 'Save game', hotkey: 'Ctrl+S', icon: 'save' },
         sep(),
-        { id: 'game.menu', label: 'Main menu' },
+        { id: 'game.menu', label: 'Main menu', icon: 'menu' },
       ],
     },
   ];

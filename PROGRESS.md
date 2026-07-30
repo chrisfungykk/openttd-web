@@ -1,6 +1,180 @@
 # Progress
 
-## RUN: Gap analysis (A/B) → Menubar (C) → Top-gap fixes (D) (active, started 2026-07-24)
+## RUN: Implement the v0.39 gap backlogs — V / U / W (active, started 2026-07-25)
+
+Fed by the v2 gap docs from RUN v0.39: `docs/GAP_CODE.md` backlog row 2
+(vehicle-management commands — "densest individually-shippable cluster") and
+`docs/GAP_SCREENS.md` backlog rows 1–5 + 6/9/10 (the secondary features on
+done-at-core-only windows). Per-phase 5-gate + commit + tag `v0.40.x`.
+
+### V — Vehicle-management commands (2026-07-25, tag v0.40.0-pV)
+
+GAP_CODE v2 backlog **row 2** delivered: the ~10-command management cluster, ported
+from upstream bodies into a new spec + pure module + per-manager methods + commands.
+
+- `docs/spec/35-vehicle-management.md` (new) — full port spec with `file:line`
+  citations: CmdRenameVehicle (`vehicle_cmd.cpp:1078`), CmdChangeServiceInt (`:1116`)
+  + `GetServiceIntervalClamped` (`order_cmd.cpp:1865`) + `CompanyServiceInterval`
+  (`company_cmd.cpp:1280`) + the DEF/MIN/MAX servint constants (`order_func.h:29-45`),
+  CmdMassStartStopVehicle (`:666`), CmdDepotSellAllVehicles (`:700`),
+  CmdReverseTrainDirection (`train_cmd.cpp:2076`), CmdTurnRoadVeh (`roadveh_cmd.cpp:362`),
+  CmdRefitVehicle (`:493`) + `RefitVehicle` (`:362`) + `GetRefitCost` (`:305`) +
+  the `CalculateRefitMasks` default class tables (`newgrf.cpp:647-770`) + cargo
+  classes (`cargo_const.h:57-86`).
+- `src/sim/vehicle_manage.ts` (new, pure + integer-only) — `isValidVehicleName`
+  (code-point length cap 32 + uniqueness), `serviceIntervalClamped` /
+  `changeServiceInterval` (custom values **rejected** not clamped; non-custom
+  installs the per-type company default 150/150/360/100 d), `refitMask` (the full
+  aircraft / ferry / tanker / cargo-ship / train-engine / wagon-or-road class
+  tables incl. the `ctt_exclude_mask` rule that leaves original wagons+RVs
+  refittable only to their own default cargo), `refitCost` / `refitCostFactor`
+  (`(price*factor)>>10`, train factor doubled; stock roster `refit_cost` 0 ⇒ free).
+- **TrainManager**: `renameTrain` · `setServiceInterval` · `refitTrain` (whole
+  consist, depot-only, empties cargo) · `reverseTrain` (crashed/broken-down
+  guards + the realistic-accel deferred flip via a new `reversing` flag applied in
+  `moveTrain`) · `massStartStop` (depot + list modes) · `depotSellAll`.
+- **RoadVehicleManager**: `renameRv` · `setServiceInterval` · `refitRv` ·
+  `turnRv` (all upstream reject conditions incl. one-way tiles + wormholes; arms
+  `reverseCtr = 180`, applied by a new tick countdown → `applyTurn`) ·
+  `massStartStop` · `depotSellAll`. `RoadVehicle.cargoType` getter routes
+  load/unload through the refit override.
+- **WaterAirManager**: `renameShip` / `renameAircraft` · ship + aircraft
+  `setServiceInterval` · `refitShip` · `massStartStopShips` / `…Aircraft`.
+- `src/sim/commands/vehicle_manage.ts` (new) — 7 commands, kind-routed:
+  `vehicle_rename`, `vehicle_service_int`, `vehicle_mass_start_stop`,
+  `depot_sell_all`, `train_reverse`, `rv_turn`, `vehicle_refit`. Command surface
+  66 → **73**.
+- **Determinism**: every new field is hashed only when it differs from default
+  (`hashVehicleManage` + the `reversing` / `reverseCtr` / per-part `refitCargo`
+  guards), so the pinned corpus is byte-identical — proven by a replay test that
+  shows two sims diverge only *after* a rename and re-converge when both issue it.
+
+**Gate**: typecheck · lint · **748 tests** (+35 pV oracles) · determinism 3/3
+byte-identical · build green.
+
+### U — Screen-gap top tier: rows 1–5 (2026-07-25, tag v0.40.1-pU)
+
+GAP_SCREENS v2 backlog **rows 1–5** — the secondary features on done-at-core-only
+windows that v1's name-match method could not see. All presentation-layer or
+read-only-sim ⇒ determinism byte-identical by construction.
+
+- **Row 1 — catchment highlight** (`WID_SV_CATCHMENT`, `station_gui.cpp:1435`).
+  `src/ui/catchment.ts` (new, pure): `catchmentRect` = the exact
+  `Station::GetCatchmentRect` port (`station.cpp:366-381` — tile bbox grown by the
+  per-type radius, clamped to `Map::MaxX/Y`), `catchmentTiles`, `toggleCatchment`
+  (single `_viewport_highlight_station`, re-click clears). `src/render/catchment.ts`
+  (new): translucent per-tile quad overlay laid on the terrain. Station view gained
+  a **Catchment** action button.
+- **Row 2 — servicing-interval control** (`WID_VD_INCREASE/DECREASE_SERVICING_INTERVAL`,
+  `vehicle_gui.cpp:2711-2733`). `vehicle_details.ts` gained `serviceIntervalStep`
+  (±10, ±5 with ctrl), `nextServiceInterval` (clamped; null ⇒ upstream's early-out),
+  `serviceIntervalLine`, `serviceIntervalDropdownIndex`. Wired as **Serv −/+**
+  buttons on the train pane, posting the pV `vehicle_service_int` command.
+- **Row 3 — vehicle-list sort/group/filter** (`WID_VL_*`). `src/ui/vehicle_list_sort.ts`
+  (new, pure): all **13** upstream sort criteria in dropdown order
+  (`vehicle_gui.cpp:98-111`, bodies `:1434-1552`) each with the
+  `VehicleNumberSorter` tie-break, sort-order reversal, `GroupBy` NONE/SHARED_ORDERS
+  (`vehicle_gui_base.h:69`), cargo filter, plus line-flattening + click→vehicle
+  mapping. `window_list.ts` gained a `controls` header row; the Fleet window now
+  carries Sort / Asc-Desc / Group / Cargo buttons.
+- **Row 4 — graph timeframe picker** (`WID_GRAPH_SCALE_MATRIX`). `src/ui/graph_scale.ts`
+  (new, pure): the three calendar scales (`graph_gui.cpp:204-208`) with
+  months-per-point 1/3/12 derived from the nested `HistoryRange` divisions
+  (`history_type.hpp:34-37`), gap-aware `rescaleSeries` (24-point cap, partial
+  oldest bucket, all-gap bucket stays a gap), `xLabelIncrement`, `scaleAvailable`
+  (masked ranges). Every graph window gained a scale-cycle button.
+- **Row 5 — smallmap legend + labels** (`WID_SM_LEGEND` / `ENABLE_ALL` /
+  `DISABLE_ALL` / `TOGGLETOWNNAME` / `SHOW_HEIGHT`). `minimap_modes.ts` gained
+  per-mode `legendFor` tables (mirroring `smallmap_gui.cpp:84-157`),
+  `setAllShown` / `toggleLegendRow` / `isolateLegendRow` (ctrl-click isolate,
+  click-again restore) and `minimapColorFiltered` (a hidden row dims its tiles).
+  The minimap window renders clickable swatch rows, Show-all / Hide-all, and
+  town-name / height overlay toggles.
+
+**Gate**: typecheck · lint · **796 tests** (+48 pU oracles) · determinism 3/3
+byte-identical · build green.
+
+### W — Depot bulk · infrastructure · refit pane (2026-07-25, tag v0.40.2-pW)
+
+GAP_SCREENS v2 backlog **rows 6, 9, 10** — the three windows the pV command
+surface unblocked. New spec `docs/spec/36-depot-infrastructure-refit.md`.
+
+- **Row 6 — depot window** (`WID_D_*`, `depot_widget.h:14-33`).
+  `src/ui/depot_model.ts` (new, pure): `depotContents` (the `IsChainInDepot`
+  filter), `depotButtons` (sell / sell-all / start-all / stop-all / clone /
+  rename enable states, following upstream's `Stopped != do_start` rule),
+  `depotRows`, `depotVehicleAt`. `src/ui/pix/window_depot.ts` (new) renders the
+  matrix + action rows; every button enqueues an existing command
+  (`sell_train`, pV `depot_sell_all` / `vehicle_mass_start_stop{tile}`,
+  `vehicle_clone`). Full `WID_D_*` coverage table in the spec, with autoreplace
+  and sell-chain recorded as the two remaining gaps.
+- **Row 9 — company infrastructure** (`WID_CI_LIST`, `company_gui.cpp:1596-1682`).
+  `src/sim/infrastructure.ts` (new, read-only + integer-only): `intSqrt` (the
+  exact `core/math_func.cpp:42-62` bitwise root **with round-to-nearest**), all
+  six maintenance formulas — rail `>>11`, signals `>>8`, road/tram `>>12`, water
+  `>>6`, stations `>>7`, airports `>>3` — with the `PR_INFRASTRUCTURE_*` bases
+  (`pricebase.h:77-81`) and the rail 8/12/16/24 + road 16 / tram 24 multipliers;
+  `countInfrastructure` (map walk, per-track-bit counting) and
+  `infrastructureRows` (upstream's section order, zero-count skipping, summed
+  total). Wired as a **Windows ▸ Infrastructure** list window.
+- **Row 10 — vehicle refit pane** (`WID_VR_*`, `vehicle_widget.h:35-45`).
+  `src/ui/refit_pane.ts` (new, pure): `refitOptions` over the sim's refit mask
+  with the `WID_VR_INFO` query-cost preview (`vehicle_gui.cpp:1006-1013` — the
+  same `refitCost` pipeline the command applies, so the preview cannot disagree
+  with the result), `refitInfoLine`, `moveRefitSelection`. Opened from the depot
+  window's **Refit** button; REFIT posts the pV `vehicle_refit` command.
+- Menubar gained **Infrastructure** + **Depots** entries (with icons); the
+  hook-exhaustiveness oracle updated to match.
+
+**Gate**: typecheck · lint · **831 tests** (+35 pW oracles) · determinism 3/3
+byte-identical · build green.
+
+**RUN v0.40 complete** — V (vehicle-management commands) + U (screen-gap rows
+1–5) + W (rows 6/9/10). Both v2 backlogs' top tiers are now delivered: GAP_CODE
+row 2 struck, GAP_SCREENS rows 1–6/9/10 struck.
+
+## RUN: Menubar redesign (M) → Deep screen gap (S) → Deep code gap (F) (done 2026-07-25)
+
+Plan `~/.claude/plans/i-had-a-initial-magical-willow.md`: modern graphical redesign of the Phase-C menubar, then rewrite both gap docs from real upstream body evidence (screen = per-window WID feature inventory; code = function-level). Per-phase 5-gate + commit + tag `v0.39.x`; final STOP (no auto-continue into implementing found gaps).
+
+### M — Menubar modern visual redesign (2026-07-25, tag v0.39.0-pM)
+
+Presentation-only; pure model + keyboard nav unchanged, so the 10 `menubar_model` oracles stay green (model gained one optional `icon?` field).
+
+- `src/ui/menubar_model.ts` — `MenuItem`/`Menu` gain optional `icon?: string` (pure data, no DOM). All items + menu heads tagged with icon ids; ids/hooks unchanged → hook-exhaustiveness oracle unaffected.
+- `src/ui/menubar_icons.ts` (new) — zero-dep inline-SVG glyph map (24 viewBox, `currentColor`, 1.8 stroke): per-menu heads (build/windows/view/game) + per-item glyphs; `iconSvg(id)` (unknown → '' fallback) + `chevronSvg()`.
+- `src/ui/menubar.ts` — brand signal-dot mark at far left; heads render `[icon] label [chevron]`; item rows render `[icon-slot] label …spacer… hotkey-chip`; pause/speed as SVG glyphs; segmented control group; speed exposes `data-speed`.
+- `src/ui/theme.ts` — real redesign: 40px bar, `blur(16px) saturate(1.4)` glass + `#11161dcc`, hairline border + soft shadow; pill hover heads with accent-underline on open + rotating chevron; dropdowns radius-10, detached 4px, blur, `winpop` pop, 30px icon rows, bordered mono hotkey chips, inset separators; joined segmented pause/speed group, paused pulses amber, active speed tints green.
+
+**Gate**: typecheck · lint · **713 tests** (menubar oracles green) · determinism 3/3 (UI-only, no `src/sim` touch) · build green.
+
+### S — Deep screen-level gap analysis, full sweep (2026-07-25, tag v0.39.1-pS)
+
+Rewrote `docs/GAP_SCREENS.md` → **v2, feature (widget) granularity** from real `*_gui.cpp` body evidence (v1 was `WC_` name-match only). All 60 upstream `*_gui.cpp` skeleton-extracted by 3 parallel `cavecrew-investigator` subagents (sonnet, ~20 files each; the run's only subagent use, CLAUDE.md-sanctioned narrow ref/ location): per window the `WID_*` widget enum members (= the feature list, cited `widgets/*_widget.h`) + notable OnClick/dropdown/hotkey behaviours. Main agent joined against our inventory + PROGRESS.
+
+- Per **done/partial** window → feature checklist (`feature | upstream WID/behaviour | ours | ✓/~/✗`); **missing** windows → upstream feature list recorded as spec seed.
+- Key finding: several v1-**done** windows are done-at-core-only, missing secondary features (catchment highlight, servicing-interval, refit-in-order, graph timeframe picker, smallmap legend toggle, vehicle-list sort/group/filter) — now **backlog v2 top tier** (rows 1–5, cheapest determinism-safe wins, invisible to v1's name-only method).
+- Backlog re-ranked (22 rows); delivered pD/pM rows struck; no v1 missing/out-of-scope assessment flipped.
+
+**Gate**: docs-only — typecheck · lint · **713 tests** · determinism 3/3 · build green (tree unchanged).
+
+### F — Deep code-level gap analysis, function level (2026-07-25, tag v0.39.2-pF)
+
+Rewrote `docs/GAP_CODE.md` → **v2, command/function granularity** (v1 was directory file-count only). Grep-only, no subagents, no body reads beyond signatures.
+
+- **Command surface**: grepped all upstream `CommandCost Cmd…` + tuple-returning `> Cmd…(` (~130 player commands) vs our `registerCommand('…')` (66). Full parity table per `*_cmd.cpp` subsystem (`upstream Cmd | our command | ✓/~/✗`). In-scope tally ~48 ✓ · ~10 ~ · ~37 ✗.
+- **v1 corrections found**: **canals/locks are PRESENT** (P7c `water.ts` build_canal/build_lock; v1 said absent → water row 50→75, removed from absence list); objects none→25 (HQ via build_hq). All other v1 rows held.
+- Whole-subsystem absences recorded with upstream command lists as spec seeds: groups (8), autoreplace (3), objects (2), goal/story (14), league (5).
+- Re-ranked code backlog (11 rows); densest shippable cluster = **vehicle-management commands** (rename/refit/service-int/mass/reverse/turn/convert, ~10 cmds) — cheap, unblocks depot + vehicle-detail UI.
+- Struck delivered detail-panes item in ONEOFF_BACKLOG.md.
+
+**Gate**: docs-only — typecheck · lint · **713 tests** · determinism 3/3 · build green (tree unchanged).
+
+**RUN v0.39 complete** — M (menubar redesign) + S (screen gap v2) + F (code gap v2). STOP gate: no auto-continue into implementing found gaps (next run, fed by the v2 backlogs).
+
+---
+
+## RUN: Gap analysis (A/B) → Menubar (C) → Top-gap fixes (D) (2026-07-24)
 
 Plan `~/.claude/plans/i-had-a-initial-declarative-cocke.md`: merge the parallel UI systems into one modern top menu bar, backed by two gap-analysis docs (screen-level + code-level vs OpenTTD 15.3), then knock out ranked quick-win fixes. Ordering A→B→C→D; per-phase gate + commit + tag `v0.38.x`.
 
@@ -2772,3 +2946,133 @@ live wiring of overrides into GameState boot (needs GRF-selection config/UI).
 ## Next
 
 **P1 — World & terrain**: tile array (exact upstream bit layout from `docs/landscape_grid.html`), heights/slopes/water class, TGP terrain generator port, map sizes 64²–4096², chunked 3D terrain mesh, orbit/iso camera, tile picking. Gate: 1024² gen <5 s, 60 fps pan, gen hash stable across runs.
+
+## RUN: v2 backlog next tier — X / Y / Z (active, started 2026-07-25)
+
+Fed by the same v2 gap docs after RUN v0.40 struck both top tiers.
+`docs/GAP_CODE.md` backlog **rows 4 → 5** (vehicle groups → autoreplace, the
+chain that also unblocks `docs/GAP_SCREENS.md` row 18). Per-phase 5-gate +
+commit + tag `v0.41.x`.
+
+### X — Vehicle groups (2026-07-25, tag v0.41.0-pX)
+
+GAP_CODE v2 backlog **row 4** delivered: the 8-command `group_cmd.cpp` cluster,
+ported into a new spec + pure manager + per-vehicle field + commands.
+
+- `docs/spec/37-vehicle-groups.md` (new) — full port spec with `file:line`
+  citations: the sentinels (`group_type.h:15-22`), `Group`/`GroupStatistics`/
+  `GroupFlag` (`group.h:24-90`), the whole of `group_cmd.cpp` (create `:348`,
+  delete `:393`, alter `:449`, add-vehicle `:561`, add-shared `:626`,
+  remove-all `:657`, set-livery `:687`, set-flag `:742`, plus the statistics
+  machinery `:152-263`, the recursive queries `:819-889` and `GroupIsInGroup`
+  `:909`), the `FreeUnitIDGenerator` group-number allocator
+  (`vehicle.cpp:1829-1868`), `VEHICLE_PROFIT_MIN_AGE` (`vehicle_func.h:37`) and
+  the `Colours`/`Livery` tables. §Single-company note records every
+  `_current_company` guard that is trivially satisfied here, so a later
+  multi-company phase knows where they belong.
+- `src/sim/groups.ts` (new, pure + integer-only) — `FreeNumberGenerator` (the
+  1-based lowest-free scan **with reuse after release**), `GroupStatistics` +
+  `CountVehicle`/`CountEngine`/`UpdateNumEngineGroup`/`UpdateProfits`/
+  `UpdateAutoreplace`, the four recursive queries, `GroupIsInGroup`, livery
+  inheritance (`GetParentLivery` + `PropagateChildLivery`) and all eight
+  command bodies, incl. the `:483` cycle guard and the `:369` "child inherits
+  the parent's whole flag set" rule. Vehicles enter through a structural
+  `GroupVehicle` view, so the manager imports no vehicle module.
+- **GameState**: `groups` manager, `groupFleet()` (all four kinds; trains
+  contribute each non-wagon part as an engine-countable unit) and `assignGroup`.
+- Every vehicle class gained `groupId = DEFAULT_GROUP`.
+- `src/sim/commands/groups.ts` (new) — 8 commands: `group_create`,
+  `group_delete`, `group_alter`, `group_add_vehicle`, `group_add_shared`,
+  `group_remove_all`, `group_set_flag`, `group_set_livery`. Command surface
+  73 → **81**.
+- **Save v6 → v7**: the group table (written only when a group exists) plus the
+  per-vehicle management fields pV had left unpersisted (name, service interval
+  + flags, refit cargo, reverse/turn counters) and `groupId`. Pre-v7 saves load
+  on `??` defaults; the group load rebuilds `children` from parents and recounts
+  every statistic (`UpdateAfterLoad`, `:112-145`).
+- **Determinism**: the group table is skipped while empty and `groupId` is
+  hashed only when it differs from `DEFAULT_GROUP`, so the pinned corpus is
+  byte-identical — proven by a replay test where two sims diverge only after a
+  `group_create` and re-converge once both issue one.
+
+**Gate**: typecheck · lint · **884 tests** (+53 pX oracles) · determinism 3/3
+byte-identical · build green.
+
+### Y — Autoreplace / autorenew (2026-07-25, tag v0.41.1-pY)
+
+GAP_CODE v2 backlog **row 5** delivered, on top of pX's groups — the renew list
+is keyed by (from-engine, **group**), so it could not exist before them.
+
+- `docs/spec/38-autoreplace.md` (new) — full port spec with `file:line`
+  citations: the renew list (`autoreplace.cpp:26-150` — `GetEngineReplacement`,
+  the `ALL_GROUP` fallback that `ReplaceProtection` opts out of, the
+  `replace_when_old` resolution incl. the "same model ⇒ forced when-old" rule,
+  head-insertion `Add`, exact-group `Remove`), `CheckAutoreplaceValidity`
+  (`autoreplace_cmd.cpp:60-101`) + `EnginesHaveCargoInCommon` (`:46`),
+  `GetNewCargoTypeForReplace` (`:231`), `GetNewEngineType` (`:281`),
+  `BuildReplacementVehicle` (`:320`), `CmdAutoreplaceVehicle` (`:739`),
+  `CmdSetAutoReplace` (`:827`), `NeedsAutorenewing` (`vehicle.cpp:156`),
+  `IsEngineBuildable` (`engine.cpp:1246`) and the four company settings
+  (`company_settings.ini:51-88`).
+- `src/sim/autoreplace.ts` (new, pure + integer-only) — `RenewList` (all four
+  list operations + `removeGroup` for the group-delete hook), the validity
+  guards per vehicle type (rail compat + wagon-ness, tram flag, `AIR_CTOL`),
+  `newCargoTypeForReplace`, `needsAutorenewing` (signed `engine_renew_months`,
+  wagons excluded), `newEngineType` (explicit rule > when-old wait > autorenew).
+- **TrainManager**: the P11d engine→engine map is **gone** — `setAutoreplace`
+  now writes an `ALL_GROUP` rule, so there is one code path. Depot-visit
+  autoreplace runs the real `GetNewEngineType` + validity check; new
+  `autoreplaceVehicle` is `CmdAutoreplaceVehicle` (in-depot, not-crashed,
+  NOTHING_TO_DO). `dateDays` (days since 1920-01-01) drives engine availability,
+  set at construction and each new day.
+- **GameState**: the renew list resolves through the real group tree
+  (`isInGroup`/`hasFlag`), a group delete drops its rules, and the group
+  statistics probe reads the rule list.
+- `src/sim/commands/autoreplace.ts` (new) — `autoreplace_set` (omitted `to`
+  removes, as the GUI does), `autoreplace_vehicle`, `autoreplace_settings`
+  (clamped −12..12 / 0..2000000). Command surface 81 → **84**.
+- **Save**: the renew list + settings ride v7, written only once a rule exists
+  or `engine_renew` is on.
+- **Determinism**: rules are hashed only when the list is non-empty and settings
+  only when they differ from the (renew-off) defaults ⇒ the pinned corpus is
+  byte-identical, proven by the same diverge/re-converge replay test.
+
+**Gate**: typecheck · lint · **928 tests** (+44 pY oracles) · determinism 3/3
+byte-identical · build green.
+
+### Z — Autoreplace window + group-list pane (2026-07-25, tag v0.41.2-pZ)
+
+GAP_SCREENS v2 backlog **row 18** — the last row blocked on a missing
+subsystem, unblocked by pY (and its group pane by pX). Both are
+presentation-layer or read-only-sim ⇒ determinism byte-identical by
+construction.
+
+- **Autoreplace window** (`WC_REPLACE_VEHICLE`, `autoreplace_widget.h:14-42`).
+  `src/ui/autoreplace_pane.ts` (new, pure): the two matrices
+  (`WID_RV_LEFT/RIGHT_MATRIX`) with the in-service counts and the `→ engine`
+  arrow, three sort criteria with an id tie-break plus the ascending/descending
+  toggle, `replaceInfoLine` = upstream's three `WID_RV_INFO_TAB` states
+  (`autoreplace_gui.cpp:437-453`), `replaceButtons` = the START/STOP disabled
+  rules **including the loop guard** (`:476-477` — the right-hand engine must
+  not itself have a replacement), and `replacementCandidates`, which filters the
+  right matrix through the sim's own `checkAutoreplaceValidity` so the window
+  cannot offer a choice the command would refuse. Wired as a window with
+  Start / When old / Stop / Sort / Asc-Desc / Group (the group cycle covers
+  ALL → ungrouped → each real train group), posting `autoreplace_set`.
+- **Group-list pane** (`WID_GL_*`, `group_widget.h:14-39`).
+  `src/ui/group_list.ts` (new, pure): `groupLines` flattens the forest —
+  the two pseudo-group entries first, then each root depth-first with children
+  in ascending id, indent + fold + the recursive `GetGroupNumVehicle` count +
+  a protection lock; a group whose parent is missing is treated as a root.
+  `groupButtons` keeps delete/rename/livery/protection off the pseudo-groups.
+  Wired with New / Delete / Rename / Protect / Start all / Stop all over the pX
+  commands, re-click folding a selected group.
+- Menubar gained **Groups** and **Autoreplace** entries (+ two icons); the
+  menubar oracle's exhaustive hook list was extended with them.
+
+**Gate**: typecheck · lint · **946 tests** (+18 pZ oracles) · determinism 3/3
+byte-identical · build green.
+
+**Both v2 backlogs' next tier is now struck**: GAP_CODE rows 2/4/5, GAP_SCREENS
+rows 1–6/9/10/18. Densest remaining is GAP_CODE row 1 (cargodist/linkgraph),
+then row 3 (aircraft-tick FTA) and row 6 (bankruptcy/buyout).

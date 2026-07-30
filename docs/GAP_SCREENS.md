@@ -1,266 +1,436 @@
-# GAP_SCREENS.md — Screen/window-level parity vs OpenTTD 15.3
+# GAP_SCREENS.md v2 — Feature-level screen parity vs OpenTTD 15.3
 
-Comparison of every upstream window class (`WC_*`, from `ref/openttd/src/window_type.h`, 110 entries) against our UI inventory. Upstream pin: 15.3 `14ec60f2` (see PROVENANCE.md). 67 upstream `*_gui.cpp` files back these windows.
+Comparison of every upstream window (`WC_*`) against our UI inventory, **at feature (widget) granularity**. Upstream pin: 15.3 `14ec60f2` (see PROVENANCE.md).
 
-**Method**: status decided from the `WC_` name + our known inventory (`src/ui/pix/*`, `src/ui/*`); no `*_gui.cpp` body reads. Status vocabulary: **done** (functional equivalent shipped), **partial** (some coverage, gaps noted), **missing** (no equivalent), **out-of-scope** (owner-asset / native-platform / upstream-internal, N/A for a browser reimpl).
+**Method (v2, Phase S run v0.39.1)**: rewritten from **actual `*_gui.cpp` body evidence**, not `WC_` names. All 60 `ref/openttd/src/*_gui.cpp` files were skeleton-extracted (3 parallel `cavecrew-investigator` subagents, sonnet): per window, the `WID_*` widget enum members (from `src/widgets/*_widget.h`) — **the widget-enum names ARE the feature list** (every button/pane/field is a `WID_` entry) — plus notable `OnClick`/`OnDropdownSelect`/hotkey behaviours. Main agent joined that against our inventory (`src/ui/pix/*`, `src/ui/*`, PROGRESS claims).
 
-Our files: pix engine windows live in `src/ui/pix/`, HTML console windows in `src/ui/` (`toolbar.ts` window host, `landing.ts`, `perf_hud.ts`, `windows.ts`).
+**v1→v2 change**: v1 decided status from `WC_` name + inventory only ("no `*_gui.cpp` body reads"). v2 records, per done/partial window, a **feature checklist** (`feature | upstream WID/behaviour | ours | status`); missing windows get the **upstream feature list recorded as a spec seed** for future implementation.
+
+Status vocab: **done** (functional equivalent shipped), **partial** (some features, gaps listed), **missing** (no equivalent; feature list = spec seed), **out-of-scope** (owner-asset / native-platform / upstream-internal). Feature status: ✓ present · ~ partial · ✗ absent.
+
+Our files: pix-engine windows in `src/ui/pix/`, HTML windows in `src/ui/` (`toolbar.ts` hosts finances/company/settings/news/subsidies/console; `landing.ts`, `perf_hud.ts`, `minimap_modes.ts`, `news_history.ts`, `payment_rates.ts`, `vehicle_details.ts`, `menubar.ts`).
 
 ---
 
 ## Core chrome
 
-| WC id | upstream gui | ours | status | notes |
-|---|---|---|---|---|
-| WC_MAIN_WINDOW | main_gui.cpp | src/render (3D viewport) | done | Three.js isometric world view. |
-| WC_MAIN_TOOLBAR | toolbar_gui.cpp | src/ui/menubar.ts + toolbar.ts | **done** | ~~partial~~ → unified top menubar (Build/Windows/View/Game) (pC v0.38.2). |
-| WC_STATUS_BAR | statusbar_gui.cpp | src/ui/toolbar.ts (status bar) | done | Date/money/speed + message ticker. |
-| WC_SMALLMAP | smallmap_gui.cpp | src/ui/minimap_modes.ts | done | Minimap, 7 modes. |
-| WC_EXTRA_VIEWPORT | viewport_gui.cpp | — | missing | Secondary detached viewport window. |
-| WC_TOOLTIPS | misc_gui.cpp | (native title attrs) | partial | Browser tooltips only; no rich hover panel. |
-| WC_ERRMSG | error_gui.cpp | src/ui (openErrorWindow) | done | Error popup. |
-| WC_DROPDOWN_MENU | dropdown.cpp | src/ui/menubar.ts | **done** | ~~missing~~ → HTML dropdown menus (pC v0.38.2). |
-| WC_OSK | osk_gui.cpp | (native keyboard) | out-of-scope | On-screen keyboard; browser has native input. |
-| WC_QUERY_STRING | misc_gui.cpp | (browser prompt) | partial | Text entry via native prompt, no styled window. |
-| WC_CONFIRM_POPUP_QUERY | misc_gui.cpp | (browser confirm) | partial | Yes/no via native confirm. |
-| WC_TOOLTIPS | misc_gui.cpp | — | partial | (see above) |
-| WC_INVALID | — | — | out-of-scope | Sentinel, not a window. |
-| WC_NONE | — | — | out-of-scope | Sentinel, not a window. |
+### WC_MAIN_TOOLBAR — toolbar_gui.cpp · ours: menubar.ts + toolbar.ts — **done** (redesigned pM v0.39.0)
+Upstream `WID_TN_*` (toolbar_widget.h): PAUSE, FAST_FORWARD, SETTINGS, SAVE, SMALL_MAP, TOWNS, SUBSIDIES, STATIONS, FINANCES, COMPANIES, STORY, GOAL, GRAPHS, LEAGUE, INDUSTRIES, TRAINS/ROADVEHS/SHIPS/AIRCRAFT, ZOOM_IN/OUT, RAILS/ROADS/TRAMS/WATER/AIR, LANDSCAPE, MUSIC_SOUND, MESSAGES, HELP, SWITCH_BAR. Each icon = dropdown menu (`PopupMainToolbMenu`); F1–F12 hotkeys.
+
+| feature | upstream | ours | status |
+|---|---|---|---|
+| Pause / fast-forward | TN_PAUSE, TN_FAST_FORWARD | segmented pause + speed cycle | ✓ |
+| Sub-window openers | TN_TOWNS…TN_INDUSTRIES + dropdowns | Windows menu (news/finances/graphs/subsidies/company/costats/fleet/towns/stations/industries/settings/help) | ✓ |
+| Build-mode toolbars | TN_RAILS/ROADS/TRAMS/WATER/AIR/LANDSCAPE | Build menu → pix toolbars | ✓ |
+| Vehicle-type lists | TN_TRAINS/ROADVEHS/SHIPS/AIRCRAFT | Fleet (cross-type list) | ~ (one merged list, no per-type icons) |
+| Zoom in/out | TN_ZOOM_IN/OUT | wheel/camera | ✓ |
+| Save | TN_SAVE | Game→Save | ✓ |
+| Music/sound | TN_MUSIC_SOUND | — | ✗ (owner-asset, out-of-scope) |
+| Overflow collapse | TN_SWITCH_BAR | (menu never overflows) | n/a |
+| Editor toolbar variant | `WID_TE_*` (date stepper, land/town/industry gen) | toolbar_editor.ts | ~ |
+
+### WC_STATUS_BAR — statusbar_gui.cpp · ours: toolbar.ts status bar — **done**
+`WID_S_LEFT/MIDDLE/RIGHT`: LEFT=date, MIDDLE=news/save/pause overlay, RIGHT=company balance click→finances. Ours: date/money/speed + message ticker. RIGHT-click→finances ~ (ticker present; click-to-finances via menu).
+
+### WC_SMALLMAP — smallmap_gui.cpp · ours: minimap_modes.ts — **done**
+`WID_SM_*`: CONTOUR, VEHICLES, INDUSTRIES, LINKSTATS, ROUTES, VEGETATION, OWNERS (7 modes), ZOOM_IN/OUT, CENTERMAP, TOGGLETOWNNAME, ENABLE_ALL/DISABLE_ALL, SHOW_HEIGHT, SHOW_IND_NAMES, legend row toggle (ctrl-click isolate), MAP drag-pan.
+
+| feature | upstream | ours | status |
+|---|---|---|---|
+| 7 display modes | CONTOUR…OWNERS | 7 modes | ✓ |
+| Zoom / center | ZOOM_IN/OUT, CENTERMAP | ✓ | ✓ |
+| Legend toggle + isolate | LEGEND rows, ENABLE/DISABLE_ALL, ctrl-isolate | — | ✗ |
+| Overlay labels | TOGGLETOWNNAME, SHOW_HEIGHT, SHOW_IND_NAMES | — | ~ |
+| LINKSTATS mode | LINKSTATS | — | ✗ (no linkgraph sim) |
+
+### WC_ERRMSG — error_gui.cpp · ours: openErrorWindow — **done**
+`WID_EM_CAPTION/FACE/MESSAGE`; MESSAGE/FACE click scroll to error tile. Ours: error popup ✓; click-to-locate ✗.
+
+### WC_DROPDOWN_MENU — dropdown.cpp · ours: menubar.ts — **done** (pC).
+
+### Others: WC_EXTRA_VIEWPORT missing (viewport_gui.cpp — `WID_EV_ZOOM_IN/OUT, MAIN_TO_VIEW, VIEW_TO_MAIN`; secondary detached viewport, spec seed). WC_TOOLTIPS partial (native title attrs; upstream `WID_TT_BACKGROUND` rich hover). WC_OSK out-of-scope (osk_gui.cpp full on-screen keyboard `WID_OSK_*` — native input). WC_QUERY_STRING partial (misc_gui `WID_QS_CAPTION/TEXT/DEFAULT/CANCEL/OK/MOVE` — native prompt; MOVE=reposition station name ✗). WC_CONFIRM_POPUP_QUERY partial (`WID_Q_YES/NO` — native confirm).
 
 ---
 
 ## Build & terraform
 
-| WC id | upstream gui | ours | status | notes |
-|---|---|---|---|---|
-| WC_BUILD_TOOLBAR | rail/road/dock/airport_gui.cpp | src/ui/pix/toolbar_{rail,road,water,air,land}.ts | done | Per-mode build strips. |
-| WC_SCEN_BUILD_TOOLBAR | toolbar_gui.cpp | src/ui/pix/toolbar_editor.ts | done | Scenario editor toolbar. |
-| WC_BUILD_SIGNAL | rail_gui.cpp | (inline in toolbar_rail) | partial | Signal build inline; no signal-type picker window. |
-| WC_BUILD_STATION | station_gui.cpp | (inline in sub-toolbars) | partial | Station placement inline; no layout picker. |
-| WC_BUILD_DEPOT | depot_gui.cpp | (inline) | partial | Depot placement inline; no orientation picker window. |
-| WC_BUILD_WAYPOINT | waypoint_gui.cpp | (inline) | partial | Waypoint placement inline; no type picker. |
-| WC_BUILD_BRIDGE | bridge_gui.cpp | (inline) | partial | Bridge build inline; no bridge-type selection list. |
-| WC_BUILD_TREES | tree_gui.cpp | src/ui/pix/toolbar_land.ts (partial) | partial | Tree placement in land toolbar; no dedicated tree picker. |
-| WC_BUILD_VEHICLE | build_vehicle_gui.cpp | src/ui/pix/window_hangar.ts + depot | partial | Depot/hangar build lists; no full buy-vehicle window with spec preview. |
-| WC_BUILD_INDUSTRY | industry_gui.cpp | src/ui/pix/toolbar_editor.ts (partial) | partial | Industry funding via editor; no player fund-industry window. |
-| WC_BUILD_OBJECT | object_gui.cpp | — | missing | Object (lighthouse/transmitter) placement. |
-| WC_BUILD_HOUSE | (house picker) | — | missing | Editor house placement. |
-| WC_FOUND_TOWN | town_gui.cpp | src/ui/pix/toolbar_editor.ts (partial) | partial | Found-town in editor; no player found-town window. |
-| WC_SCEN_LAND_GEN | genworld_gui.cpp | src/ui/landing.ts (partial) | partial | Landscape gen at landing; no in-editor land-gen toolbar. |
-| WC_GENERATE_LANDSCAPE | genworld_gui.cpp | src/ui/landing.ts | done | New-game generation + heightmap. |
-| WC_SELECT_STATION | station_gui.cpp | (auto-join) | partial | Auto-join to nearest; no adjacent-station picker. |
+### WC_BUILD_TOOLBAR (rail/road/dock/airport/terraform) — ours: pix toolbar_{rail,road,water,air,land}.ts — **done**
+- **rail** (`WID_RAT_*`): BUILD_NS/X/EW/Y, AUTORAIL, DEMOLISH, BUILD_DEPOT/WAYPOINT/STATION/SIGNALS/BRIDGE/TUNNEL, REMOVE, CONVERT_RAIL, hotkeys 1-9,S,B,T,R,C. Ours: toolbar_rail.ts ✓ (signal/station/depot/waypoint inline).
+- **road** (`WID_ROT_*`): ROAD_X/Y, AUTOROAD, DEMOLISH, DEPOT, BUILD_WAYPOINT, BUS/TRUCK_STATION, ONE_WAY, BRIDGE/TUNNEL, REMOVE, CONVERT_ROAD. Ours: toolbar_road.ts ✓.
+- **dock** (`WID_DT_*`): CANAL, LOCK, DEMOLISH, DEPOT, STATION, BUOY, RIVER, BUILD_AQUEDUCT. Ours: toolbar_water.ts ✓.
+- **airport** (`WID_AT_AIRPORT/DEMOLISH`). Ours: toolbar_air.ts ✓.
+- **terraform** (`WID_TT_LOWER/RAISE/LEVEL_LAND, DEMOLISH, BUY_LAND, PLANT_TREES, PLACE_SIGN, PLACE_OBJECT`; hotkeys Q/W/E/D/U/I/O/P). Ours: toolbar_land.ts ✓ (place-object ~).
+
+### WC_BUILD_STATION / WC_BUILD_RAIL_STATION — station_gui/rail_gui.cpp (PickerWindow) — **partial**
+Upstream `WID_BRAS_*`: PLATFORM_DIR_X/Y, PLATFORM_NUM_1..7, PLATFORM_LEN_1..7, PLATFORM_DRAG_N_DROP, HIGHLIGHT_OFF/ON, COVERAGE_TEXTS. Plus PickerWindow base (`WID_PW_*`): CLASS_LIST/FILTER, TYPE_MATRIX/ITEM, MODE_ALL/USED/SAVED, SHRINK/EXPAND, CONFIGURE_BADGES.
+
+| feature | upstream | ours | status |
+|---|---|---|---|
+| Place station | (inline) | inline in sub-toolbars | ✓ |
+| Platform num/len picker | PLATFORM_NUM/LEN_1..7 | — | ✗ |
+| Drag-n-drop sizing | PLATFORM_DRAG_N_DROP | — | ✗ |
+| Coverage highlight | HIGHLIGHT_OFF/ON, COVERAGE_TEXTS | — | ✗ |
+| Station-class/type picker | CLASS_LIST, TYPE_MATRIX (picker) | — | ✗ |
+
+### WC_BUILD_SIGNAL — rail_gui.cpp — **partial**
+`WID_BS_*`: SEMAPHORE_NORM/ENTRY/EXIT/COMBO/PBS/PBS_OWAY, ELECTRIC_(same 6), CONVERT, DRAG_SIGNALS_DENSITY_DECREASE/INCREASE. Ours: signal build inline; no signal-type/variant picker or drag-density (✗ all rows = spec seed).
+
+### WC_BUILD_BRIDGE — bridge_gui.cpp — **partial**
+`WID_BBS_*`: DROPDOWN_ORDER (sort dir), DROPDOWN_CRITERIA, BRIDGE_LIST (click builds), SCROLLBAR. Ours: bridge inline, no type-selection list ✗.
+
+### WC_BUILD_DEPOT (rail/road/dock) — **partial**
+`WID_BRAD_DEPOT_NE/SE/SW/NW` (orientation). Ours: inline placement, no orientation picker window ✗.
+
+### WC_BUILD_WAYPOINT — waypoint/picker — **partial** (inline; no type picker ✗).
+
+### WC_BUILD_VEHICLE — build_vehicle_gui.cpp — **partial**
+`WID_BV_*`: SORT_ASCENDING_DESCENDING, SORT_DROPDOWN, CARGO_FILTER_DROPDOWN, FILTER, SHOW_HIDDEN_ENGINES, LIST, PANEL (spec), BUILD, SHOW_HIDE, RENAME, CONFIGURE_BADGES, BADGE_FILTER.
+
+| feature | upstream | ours | status |
+|---|---|---|---|
+| Engine list | LIST | window_hangar.ts / depot build list | ~ |
+| Build engine | BUILD | ✓ | ✓ |
+| Spec-preview panel | PANEL | — | ✗ |
+| Sort / cargo filter | SORT_DROPDOWN, CARGO_FILTER_DROPDOWN, FILTER | — | ✗ |
+| Show/hide engine, rename | SHOW_HIDE, RENAME | — | ✗ |
+
+### WC_BUILD_TREES — tree_gui.cpp — **partial**
+`WID_BT_*`: TYPE_RANDOM, MODE_NORMAL/FOREST_SM/FOREST_LG, MANY_RANDOM, TYPE_BUTTON grid. Ours: tree placement in land toolbar; no type-grid/forest-mode picker (~).
+
+### WC_BUILD_INDUSTRY — industry_gui.cpp — **partial**
+`WID_DPI_*`: MATRIX (industry list), INFOPANEL, FUND_WIDGET, DISPLAY_WIDGET, SCENARIO_EDITOR_PANE, CREATE_RANDOM/REMOVE_ALL. Ours: editor funding only; no player fund-industry window (~).
+
+### WC_FOUND_TOWN — town_gui.cpp — **partial**
+`WID_TF_*`: NEW_TOWN, RANDOM_TOWN, MANY_RANDOM_TOWNS, LOAD_FROM_FILE, TOWN_NAME_EDITBOX/RANDOM, SIZE_SMALL/MEDIUM/LARGE/RANDOM, CITY, LAYOUT_ORIGINAL/BETTER/GRID2/GRID3/RANDOM, EXPAND_BUILDINGS/ROADS. Ours: found-town in editor; no player window with size/layout/city options (~ → spec seed).
+
+### WC_GENERATE_LANDSCAPE — genworld_gui.cpp — **done** (landing.ts)
+`WID_GL_*`: TEMPERATE/ARCTIC/TROPICAL/TOYLAND, MAPSIZE_X/Y, TOWN/INDUSTRY/TERRAIN/WATER/RIVER/SMOOTHNESS/VARIETY/BORDERS pulldowns, START_DATE/SNOW/DESERT steppers, HEIGHTMAP fields, WATER_NW/NE/SE/SW, AI/GS/NEWGRF buttons, GENERATE.
+
+| feature | upstream | ours | status |
+|---|---|---|---|
+| Climate select | TEMPERATE…TOYLAND | ✓ | ✓ |
+| Map size | MAPSIZE_X/Y | ✓ (?size=) | ✓ |
+| Town/industry density | TOWN/INDUSTRY_PULLDOWN | ~ | ~ |
+| Terrain/water/river/smoothness/variety | *_PULLDOWN | ~ (TGP params) | ~ |
+| Heightmap import | HEIGHTMAP_* | ✓ | ✓ |
+| AI/GS/NewGRF config | AI/GS/NEWGRF_BUTTON | — | ✗ |
+
+### Missing build windows (spec seeds)
+- **WC_BUILD_OBJECT** — object_gui.cpp (PickerWindow): `WID_BO_OBJECT_MATRIX/SPRITE/SIZE/INFO`; CMD_BUILD_OBJECT + drag-sizing. missing.
+- **WC_BUILD_HOUSE** — town_gui.cpp BuildHouseWindow (picker): `WID_BH_INFO/PROTECT_TOGGLE/REPLACE_TOGGLE`. missing (editor).
+- **WC_SELECT_STATION** — station_gui.cpp: `WID_JS_PANEL/SCROLLBAR` join-station list. partial (auto-join only).
+- **WC_SCEN_LAND_GEN** — terraform_gui.cpp editor `WID_ETT_*` (place rocks/desert, brush size, reset landscape). partial.
 
 ---
 
 ## Company & finance
 
-| WC id | upstream gui | ours | status | notes |
-|---|---|---|---|---|
-| WC_FINANCES | company_gui.cpp | src/ui/toolbar.ts (finances window) | done | Balance sheet + loan. |
-| WC_COMPANY | company_gui.cpp | src/ui (company window) | done | Company info. |
-| WC_INCOME_GRAPH | graph_gui.cpp | src/ui/pix/window_graph.ts | done | UI-I4 graph. |
-| WC_OPERATING_PROFIT | graph_gui.cpp | src/ui/pix/window_graph.ts | done | UI-I4 graph. |
-| WC_DELIVERED_CARGO | graph_gui.cpp | src/ui/pix/window_graph.ts | done | UI-I4 graph. |
-| WC_COMPANY_VALUE | graph_gui.cpp | src/ui/pix/window_graph.ts | done | UI-I4 graph. |
-| WC_PERFORMANCE_HISTORY | graph_gui.cpp | src/ui/pix/window_graph.ts | done | UI-I4 graph. |
-| WC_PERFORMANCE_DETAIL | graph_gui.cpp | src/ui/pix/window_companystats.ts | partial | Rating breakdown shown; no interactive detail rows. |
-| WC_COMPANY_LEAGUE | league_gui.cpp | src/ui/pix/window_companystats.ts (partial) | partial | Company ranking shown in stats; no standalone league table. |
-| WC_PAYMENT_RATES | graph_gui.cpp | src/ui/payment_rates.ts | **done** | ~~missing~~ → cargo payment-rates graph (pD4 v0.38.6). |
-| WC_GRAPH_LEGEND | graph_gui.cpp | src/ui/pix/chart.ts (legend) | **done** | ~~partial~~ → legend click-to-exclude (pD1 v0.38.3). |
-| WC_COMPANY_COLOUR | company_gui.cpp | — | missing | Livery selection. |
-| WC_COMPANY_MANAGER_FACE | company_gui.cpp | — | missing | Face designer. |
-| WC_COMPANY_INFRASTRUCTURE | company_gui.cpp | — | missing | Infrastructure counts/costs window. |
-| WC_BUY_COMPANY | company_gui.cpp | — | missing | Buyout dialog (no bankruptcy/buyout sim yet). |
-| WC_CUSTOM_CURRENCY | settings_gui.cpp | — | missing | Custom currency editor. |
+### WC_FINANCES — company_gui.cpp — **done** (toolbar.ts finances window)
+`WID_CF_*`: EXPS_CATEGORY, EXPS_PRICE1-3, TOTAL_PANEL, BALANCE_VALUE, LOAN_VALUE, OWN_VALUE, INTEREST_RATE, MAXLOAN_VALUE, INCREASE_LOAN, REPAY_LOAN, INFRASTRUCTURE, TOGGLE_SIZE.
+
+| feature | upstream | ours | status |
+|---|---|---|---|
+| Expenses breakdown (3 yrs) | EXPS_PRICE1-3, EXPS_CATEGORY | balance sheet | ~ (single period) |
+| Balance / loan / value | BALANCE/LOAN/OWN_VALUE | ✓ | ✓ |
+| Increase / repay loan | INCREASE_LOAN, REPAY_LOAN | ✓ | ✓ |
+| Infra button, collapse | INFRASTRUCTURE, TOGGLE_SIZE | — | ✗ |
+
+### WC_COMPANY — company_gui.cpp — **done** (partial features)
+`WID_C_*`: FACE, DESC_*, NEW_FACE, COLOUR_SCHEME, PRESIDENT_NAME, COMPANY_NAME, VIEW_HQ, BUILD_HQ, RELOCATE_HQ, VIEW_INFRASTRUCTURE, GIVE_MONEY, HOSTILE_TAKEOVER, COMPANY_JOIN.
+
+| feature | upstream | ours | status |
+|---|---|---|---|
+| Company info panel | DESC_* | ✓ | ✓ |
+| Manager face + designer | FACE, NEW_FACE | — | ✗ |
+| Livery / colour scheme | COLOUR_SCHEME | — | ✗ |
+| Rename company/president | COMPANY_NAME, PRESIDENT_NAME | ~ | ~ |
+| Build/relocate/view HQ | BUILD_HQ, RELOCATE_HQ, VIEW_HQ | — | ✗ |
+| Give money / takeover | GIVE_MONEY, HOSTILE_TAKEOVER | — | ✗ (no buyout sim) |
+
+### WC_*_GRAPH (income/opprofit/delivered/value/perf-history) — graph_gui.cpp — **done** (window_graph.ts)
+`WID_GRAPH_*`: KEY_BUTTON, GRAPH, ENABLE/DISABLE_CARGOES, MATRIX (cargo toggle), RANGE_MATRIX (timeframe), SCALE_MATRIX. Ours: 5 graph types ✓; legend click-to-exclude ✓ (pD1); RANGE/SCALE timeframe picker ✗; ENABLE/DISABLE_CARGOES ✗.
+
+### WC_GRAPH_LEGEND — graph_gui.cpp — **done** (chart.ts legend, pD1)
+`WID_GL_FIRST_COMPANY..LAST_COMPANY` company-visibility toggles. Ours: legend row click-to-exclude ✓.
+
+### WC_PAYMENT_RATES — graph_gui.cpp — **done** (payment_rates.ts, pD4)
+`WID_GRAPH_*` shared (BaseCargoGraphWindow: ENABLE/DISABLE_CARGOES, MATRIX, RANGE). Ours: payment-rates graph ✓; per-cargo enable/disable ~.
+
+### WC_PERFORMANCE_DETAIL — graph_gui.cpp — **partial** (window_companystats.ts)
+`WID_PRD_SCORE_FIRST..LAST` (rating rows), `COMPANY_FIRST..LAST`. Ours: rating breakdown shown; no interactive per-company detail rows (~).
+
+### WC_COMPANY_LEAGUE — league_gui.cpp — **partial**
+`WID_PLT_BACKGROUND` (performance table), `WID_SLT_*` (script league, HandleLinkClick). Ours: ranking in stats; no standalone league table (~).
+
+### Missing finance windows (spec seeds)
+- **WC_COMPANY_INFRASTRUCTURE** — company_gui.cpp: `WID_CI_LIST/SCROLLBAR` (rail/road/station/airport counts + monthly upkeep). missing.
+- **WC_SELECT_COMPANY_LIVERY / WC_COMPANY_COLOUR** — `WID_SCL_CLASS_GENERAL/RAIL/ROAD/SHIP/AIRCRAFT, GROUPS_*, PRI/SEC_COL_DROPDOWN, MATRIX`. missing.
+- **WC_COMPANY_MANAGER_FACE** — face designer (`WID_C_FACE`+face bits). missing.
+- **WC_BUY_COMPANY** — `WID_BC_FACE/QUESTION/NO/YES`. missing (no bankruptcy/buyout sim).
+- **WC_CUSTOM_CURRENCY** — settings_gui.cpp CustomCurrencyWindow (rate/separator/prefix/suffix/year fields). missing.
 
 ---
 
 ## Vehicles
 
-| WC id | upstream gui | ours | status | notes |
-|---|---|---|---|---|
-| WC_TRAINS_LIST | train_gui.cpp | src/ui/pix/window_list.ts | done | Cross-type fleet list. |
-| WC_ROADVEH_LIST | roadveh_gui.cpp | src/ui/pix/window_list.ts | done | Fleet list. |
-| WC_SHIPS_LIST | ship_gui.cpp | src/ui/pix/window_list.ts | done | Fleet list. |
-| WC_AIRCRAFT_LIST | aircraft_gui.cpp | src/ui/pix/window_list.ts | done | Fleet list. |
-| WC_VEHICLE_DETAILS | vehicle_gui.cpp | src/ui/pix/window_vehicledetails.ts | **done** | ~~partial~~ → RV/ship/aircraft panes + actions (pD2 v0.38.4). |
-| WC_VEHICLE_ORDERS | order_gui.cpp | src/ui/pix/window_orders.ts | done | Interactive order editing (UI-I4). |
-| WC_VEHICLE_VIEW | vehicle_gui.cpp | — | missing | Per-vehicle follow-cam window. |
-| WC_VEHICLE_DEPOT | depot_gui.cpp | src/ui/pix/window_hangar.ts | partial | Hangar list; no full depot window (sell/clone/service rows). |
-| WC_VEHICLE_REFIT | vehicle_gui.cpp | — | missing | Cargo refit (autorefit sim partial). |
-| WC_VEHICLE_TIMETABLE | timetable_gui.cpp | (sim only) | partial | Timetable sim exists; no edit pane. |
-| WC_REPLACE_VEHICLE | autoreplace_gui.cpp | — | missing | Autoreplace (autoreplace sim absent). |
-| WC_ENGINE_PREVIEW | engine_gui.cpp | — | missing | New-engine offer popup. |
+### WC_TRAINS/ROADVEH/SHIPS/AIRCRAFT_LIST — {train,roadveh,ship,aircraft}_gui.cpp (VehicleListWindow) — **done** (window_list.ts)
+`WID_VL_*`: GROUP_BY_PULLDOWN, SORT_ORDER, SORT_BY_PULLDOWN, FILTER_BY_CARGO, LIST, AVAILABLE_VEHICLES, MANAGE_VEHICLES_DROPDOWN (replace-all/send-to-depot), STOP_ALL, START_ALL.
+
+| feature | upstream | ours | status |
+|---|---|---|---|
+| Vehicle list | LIST | ✓ (cross-type) | ✓ |
+| Sort / group / cargo filter | SORT_BY/GROUP_BY/FILTER_BY_CARGO | ~ | ~ |
+| Bulk stop/start | STOP_ALL, START_ALL | ~ | ~ |
+| Manage dropdown | MANAGE_VEHICLES_DROPDOWN | — | ✗ |
+| Open build window | AVAILABLE_VEHICLES | ~ | ~ |
+
+### WC_VEHICLE_DETAILS — vehicle_gui.cpp — **done** (window_vehicledetails.ts, pD2)
+`WID_VD_*`: TOP_DETAILS, INCREASE/DECREASE_SERVICING_INTERVAL, SERVICE_INTERVAL_DROPDOWN, MATRIX, DETAILS_CARGO_CARRIED/TRAIN_VEHICLES/CAPACITY_OF_EACH/TOTAL_CARGO (train tabs).
+
+| feature | upstream | ours | status |
+|---|---|---|---|
+| Detail panes (RV/ship/aircraft) | TOP/MIDDLE_DETAILS | ✓ (pD2) | ✓ |
+| Start/Stop/Depot/Clone actions | (from VV) | ✓ (pD2) | ✓ |
+| Servicing interval +/- + mode | INCREASE/DECREASE_SERVICING_INTERVAL, SERVICE_INTERVAL_DROPDOWN | — | ✗ |
+| Train detail tabs (cargo/veh/capacity/total) | DETAILS_* | — | ✗ (train chain) |
+
+### WC_VEHICLE_ORDERS — order_gui.cpp — **done** (window_orders.ts)
+`WID_O_*`: ORDER_LIST, SKIP, DELETE, STOP_SHARING, NON_STOP, GOTO, FULL_LOAD, UNLOAD, REFIT, DEPOT_ACTION, COND_VARIABLE/COMPARATOR/VALUE, TIMETABLE_VIEW, SHARED_ORDER_LIST; hotkeys D/F/G/H/J/K.
+
+| feature | upstream | ours | status |
+|---|---|---|---|
+| Order list + add/skip/delete | ORDER_LIST, SKIP, DELETE, GOTO | ✓ | ✓ |
+| Load/unload flags | FULL_LOAD, UNLOAD, NON_STOP | ✓ | ✓ |
+| Conditional orders | COND_VARIABLE/COMPARATOR/VALUE | ~ | ~ |
+| Refit-in-order | REFIT, REFIT_DROPDOWN | — | ✗ |
+| Depot action / unbunching | DEPOT_ACTION, DEPOT_UNBUNCHING | ~ | ~ |
+| Stop sharing / shared list | STOP_SHARING, SHARED_ORDER_LIST | — | ✗ |
+
+### WC_VEHICLE_DEPOT — depot_gui.cpp — **partial** (window_hangar.ts)
+`WID_D_*`: MATRIX, SELL, SELL_CHAIN, SELL_ALL, AUTOREPLACE, BUILD, CLONE, LOCATION, RENAME, STOP_ALL, START_ALL, VEHICLE_LIST.
+
+| feature | upstream | ours | status |
+|---|---|---|---|
+| Depot vehicle list | MATRIX | ✓ (hangar list) | ~ |
+| Build / clone | BUILD, CLONE | ~ | ~ |
+| Sell / sell-chain / sell-all | SELL, SELL_CHAIN, SELL_ALL | — | ✗ |
+| Bulk start/stop | STOP_ALL, START_ALL | — | ✗ |
+| Autoreplace, location, rename | AUTOREPLACE, LOCATION, RENAME | — | ✗ |
+
+### Missing vehicle windows (spec seeds)
+- **WC_VEHICLE_VIEW** — vehicle_gui.cpp VehicleViewWindow: `WID_VV_VIEWPORT, START_STOP, RENAME, LOCATION, GOTO_DEPOT, REFIT, SHOW_ORDERS, SHOW_DETAILS, CLONE, TURN_AROUND, FORCE_PROCEED, HONK_HORN`. missing (per-vehicle follow-cam).
+- **WC_VEHICLE_REFIT** — vehicle_gui.cpp RefitWindow: `WID_VR_MATRIX (cargo select), VEHICLE_PANEL_DISPLAY, REFIT, INFO`. missing (refit command surface absent).
+- **WC_VEHICLE_TIMETABLE** — timetable_gui.cpp: `WID_VT_TIMETABLE_PANEL, START_DATE, CHANGE_TIME, CLEAR_TIME, RESET_LATENESS, AUTOFILL, EXPECTED, CHANGE_SPEED, CLEAR_SPEED`. partial (sim only, no edit pane).
+- **WC_REPLACE_VEHICLE** — autoreplace_gui.cpp: `WID_RV_LEFT/RIGHT_MATRIX, START/STOP_REPLACE, RAIL/ROAD_TYPE_DROPDOWN, TRAIN_WAGONREMOVE_TOGGLE, SORT_DROPDOWN`. missing (autoreplace sim absent).
+- **WC_ENGINE_PREVIEW** — engine_gui.cpp: `WID_EP_QUESTION/NO/YES`. missing (new-engine offer popup).
 
 ---
 
 ## World objects
 
-| WC id | upstream gui | ours | status | notes |
-|---|---|---|---|---|
-| WC_TOWN_DIRECTORY | town_gui.cpp | src/ui (town directory) | done | Town list. |
-| WC_TOWN_VIEW | town_gui.cpp | src/ui/pix/window_townview.ts | done | Per-town view. |
-| WC_TOWN_AUTHORITY | town_gui.cpp | src/ui/pix/window_townauthority.ts | done | Local authority + actions. |
-| WC_TOWN_CARGO_GRAPH | town_gui.cpp | — | missing | Town cargo-supplied graph. |
-| WC_STATION_LIST | station_gui.cpp | src/ui (station list) | done | Station list. |
-| WC_STATION_VIEW | station_gui.cpp | src/ui/pix/window_stationview.ts | done | Station cargo/ratings. |
-| WC_WAYPOINT_VIEW | waypoint_gui.cpp | src/ui/pix/window_signs.ts (partial) | partial | Waypoint rename only; no full view. |
-| WC_INDUSTRY_DIRECTORY | industry_gui.cpp | src/ui (industry directory) | done | Industry list. |
-| WC_INDUSTRY_VIEW | industry_gui.cpp | src/ui/pix/window_industryview.ts | done | Per-industry production. |
-| WC_INDUSTRY_PRODUCTION | industry_gui.cpp | (in industryview) | partial | Production shown; no editor production-override pane. |
-| WC_INDUSTRY_CARGOES | industry_gui.cpp | — | missing | Cargo-flow chain diagram. |
-| WC_LAND_INFO | misc_gui.cpp | src/ui/pix/window_landinfo.ts | done | Tile info popup. |
-| WC_SIGN_LIST | signs_gui.cpp | src/ui/pix/window_signs.ts | done | Sign list + rename. |
-| WC_BUS_STATION | station_gui.cpp | (inline build) | partial | Bus-stop placement inline; no picker. |
-| WC_TRUCK_STATION | station_gui.cpp | (inline build) | partial | Truck-stop placement inline; no picker. |
+### WC_TOWN_VIEW — town_gui.cpp — **done** (window_townview.ts)
+`WID_TV_*`: VIEWPORT, INFO, CENTER_VIEW, SHOW_AUTHORITY, CHANGE_NAME, CATCHMENT, EXPAND(+BUILDINGS/ROADS), DELETE, GRAPH.
+
+| feature | upstream | ours | status |
+|---|---|---|---|
+| Town info + viewport | INFO, VIEWPORT | ✓ | ✓ |
+| Center view / show authority | CENTER_VIEW, SHOW_AUTHORITY | ✓ | ✓ |
+| Rename | CHANGE_NAME | ~ | ~ |
+| Catchment highlight | CATCHMENT | — | ✗ |
+| Cargo graph | GRAPH | — | ✗ (TOWN_CARGO_GRAPH) |
+| Editor expand/delete | EXPAND_BUILDINGS/ROADS, DELETE | — | ✗ (editor) |
+
+### WC_TOWN_AUTHORITY — town_gui.cpp — **done** (window_townauthority.ts)
+`WID_TA_*`: ZONE_BUTTON, RATING_INFO, COMMAND_LIST, ACTION_INFO, EXECUTE.
+
+| feature | upstream | ours | status |
+|---|---|---|---|
+| Rating info | RATING_INFO | ✓ | ✓ |
+| Local actions list + execute | COMMAND_LIST, EXECUTE (statue/fund/bribe/…) | ✓ | ✓ |
+| Authority-zone highlight | ZONE_BUTTON | — | ✗ |
+
+### WC_TOWN_DIRECTORY — town_gui.cpp — **done** (`WID_TD_LIST/SORT_ORDER/SORT_CRITERIA/FILTER/WORLD_POPULATION`; sort/filter ~).
+
+### WC_STATION_VIEW — station_gui.cpp — **done** (window_stationview.ts)
+`WID_SV_*`: WAITING, ACCEPT_RATING_LIST, GROUP_BY, SORT_ORDER/BY, ACCEPTS_RATINGS (toggle view), LOCATION, RENAME, CATCHMENT, CLOSE_AIRPORT, TRAINS/ROADVEHS/SHIPS/PLANES (open filtered list).
+
+| feature | upstream | ours | status |
+|---|---|---|---|
+| Waiting cargo + accepts/ratings | WAITING, ACCEPTS_RATINGS | ✓ | ✓ |
+| Group/sort waiting list | GROUP_BY, SORT_BY/ORDER | ~ | ~ |
+| Location / rename | LOCATION, RENAME | ~ | ~ |
+| Catchment highlight | CATCHMENT | — | ✗ |
+| Per-type vehicle-list buttons | TRAINS/ROADVEHS/SHIPS/PLANES | — | ✗ |
+| Close airport | CLOSE_AIRPORT | — | ✗ |
+
+### WC_STATION_LIST — station_gui.cpp — **done** (`WID_STL_*`: facility filter TRAIN/TRUCK/BUS/AIRPLANE/SHIP, CARGODROPDOWN, SORTBY; filters ~).
+
+### WC_INDUSTRY_VIEW — industry_gui.cpp — **done** (window_industryview.ts)
+`WID_IV_*`: VIEWPORT, INFO, GOTO, DISPLAY, GRAPH; INFO prod-line click toggles rate ± (editor).
+
+| feature | upstream | ours | status |
+|---|---|---|---|
+| Production info + viewport | INFO, VIEWPORT | ✓ | ✓ |
+| Goto / center | GOTO | ✓ | ✓ |
+| Production graph | GRAPH | — | ✗ |
+| Prod-rate override (editor) | INFO ± multiplier | — | ✗ (INDUSTRY_PRODUCTION) |
+
+### WC_INDUSTRY_DIRECTORY — industry_gui.cpp — **done** (`WID_ID_*`: DROPDOWN_ORDER/CRITERIA, FILTER_BY_ACC/PROD_CARGO, LIST; filters ~).
+
+### WC_LAND_INFO — misc_gui.cpp — **done** (window_landinfo.ts; `WID_LI_LOCATION/BACKGROUND`).
+
+### WC_SIGN_LIST — signs_gui.cpp — **done** (window_signs.ts; `WID_SIL_LIST/FILTER_TEXT/FILTER_MATCH_CASE_BTN`; match-case ~).
+
+### WC_WAYPOINT_VIEW — waypoint_gui.cpp — **partial** (window_signs.ts rename only)
+`WID_W_*`: VIEWPORT, CENTER_VIEW, RENAME, SHOW_VEHICLES, CATCHMENT. Ours: rename only; viewport/center/show-vehicles/catchment ✗.
+
+### Missing world-object windows (spec seeds)
+- **WC_TOWN_CARGO_GRAPH** — town_gui.cpp TV_GRAPH (per-town supplied cargo series). missing.
+- **WC_INDUSTRY_CARGOES** — industry_gui.cpp: `WID_IC_PANEL/CARGO_DROPDOWN/IND_DROPDOWN/NOTIFY` (accept→produce chain diagram, click nodes to recenter). missing.
+- **WC_BUS_STATION / WC_TRUCK_STATION** — road_gui.cpp BuildRoadStationWindow `WID_BROS_STATION_NE/SE/SW/NW, LT_OFF/ON, ACCEPTANCE`. partial (inline).
 
 ---
 
 ## Game meta & options
 
-| WC id | upstream gui | ours | status | notes |
-|---|---|---|---|---|
-| WC_NEWS_WINDOW | news_gui.cpp | src/ui (news window) | done | News popups. |
-| WC_MESSAGE_HISTORY | news_gui.cpp | src/ui/news_history.ts | **done** | ~~partial~~ → scrollable history list, row reopens item (pD3 v0.38.5). |
-| WC_SUBSIDIES_LIST | subsidy_gui.cpp | src/ui (subsidies window) | done | Subsidy list. |
-| WC_GAME_OPTIONS | settings_gui.cpp | src/ui (settings window) | partial | Core settings; not full options tree. |
-| WC_CHEATS | cheat_gui.cpp | (console commands) | partial | Cheats via console; no cheat window. |
-| WC_CONSOLE | console_gui.cpp | src/ui/toolbar.ts (console) | done | Dev console. |
-| WC_SAVELOAD | fios_gui.cpp | src/ui (download/upload) | partial | Browser file save/load; no in-game file browser. |
-| WC_SAVE_PRESET | fios_gui.cpp | — | missing | Settings-preset save. |
-| WC_SELECT_GAME | intro_gui.cpp | src/ui/landing.ts | done | Main/intro menu. |
-| WC_HELPWIN | help_gui.cpp | src/ui (help) | done | Help window. |
-| WC_TEXTFILE | textfile_gui.cpp | — | missing | README/changelog viewer. |
-| WC_HIGHSCORE | highscore_gui.cpp | — | missing | High-score table. |
-| WC_ENDSCREEN | highscore_gui.cpp | — | missing | End-of-game screen. |
-| WC_SET_DATE | date_gui.cpp | — | missing | Date picker (timetable start). **Phase D optional.** |
-| WC_TRANSPARENCY_TOOLBAR | transparency_gui.cpp | — | missing | Transparency toggles. **Phase D optional.** |
-| WC_MODAL_PROGRESS | genworld_gui.cpp | (landing spinner) | partial | Gen progress via landing UI; no generic modal-progress window. |
-| WC_FRAMERATE_DISPLAY | framerate_gui.cpp | src/ui/perf_hud.ts | done | Perf HUD. |
-| WC_FRAMETIME_GRAPH | framerate_gui.cpp | src/ui/perf_hud.ts | done | Frametime graph in HUD. |
-| WC_SCREENSHOT | screenshot_gui.cpp | (browser capture) | out-of-scope | Native screenshot; browser has its own. |
-| WC_MUSIC_WINDOW | music_gui.cpp | — | out-of-scope | Owner-asset MIDI jukebox. |
-| WC_MUSIC_TRACK_SELECTION | music_gui.cpp | — | out-of-scope | Owner-asset MIDI playlist. |
-| WC_BOOTSTRAP | bootstrap_gui.cpp | — | out-of-scope | First-run base-set download; N/A (assets bundled). |
+### WC_NEWS_WINDOW — news_gui.cpp — **done** (toolbar.ts)
+`WID_N_*` (5 layouts: normal/vehicle/company/thin/small): PANEL, HEADLINE, CLOSEBOX, VIEWPORT, MGR_FACE/NAME, VEH_SPR/INFO, SHOW_GROUP. Ours: news popups ✓; vehicle/company rich layouts ~; SHOW_GROUP ✗.
+
+### WC_MESSAGE_HISTORY — news_gui.cpp — **done** (news_history.ts, pD3)
+`WID_MH_STICKYBOX/BACKGROUND/SCROLLBAR`; row click reopens item. Ours: scrollable list, row reopens ✓.
+
+### WC_SUBSIDIES_LIST — subsidy_gui.cpp — **done** (`WID_SUL_PANEL/SCROLLBAR`; row centers on source/dest — center ~).
+
+### WC_GAME_OPTIONS — settings_gui.cpp — **partial**
+`WID_GO_*`: TAB_GENERAL/GRAPHICS/SOUND/SOCIAL/ADVANCED, CURRENCY/DISTANCE/AUTOSAVE/LANG/RESOLUTION_DROPDOWN, GUI_SCALE, FULLSCREEN, BASE_GRF/SFX/MUSIC, VIDEO_ACCEL/VSYNC, FILTER, OPTIONSPANEL (settings tree), EXPAND_ALL/COLLAPSE_ALL/RESET_ALL, RESTRICT/TYPE_DROPDOWN.
+
+| feature | upstream | ours | status |
+|---|---|---|---|
+| Core settings | (tree) | settings window subset | ~ |
+| Tabbed categories | TAB_* | — | ✗ |
+| Settings tree + filter | OPTIONSPANEL, FILTER, EXPAND/COLLAPSE/RESET_ALL | — | ✗ |
+| Graphics/sound/video opts | GUI_SCALE, RESOLUTION, VIDEO_ACCEL, BASE_* | — | ✗ (browser-native) |
+
+### WC_CONSOLE — console_gui.cpp — **done** (toolbar.ts; `WID_C_BACKGROUND` text console).
+
+### WC_SELECT_GAME — intro_gui.cpp — **done** (landing.ts)
+`WID_SGI_*`: GENERATE_GAME, LOAD_GAME, PLAY_SCENARIO/HEIGHTMAP, EDIT_SCENARIO, PLAY_NETWORK, OPTIONS, HIGHSCORE, HELP, CONTENT_DOWNLOAD, EXIT. Ours: main menu ✓; network/scenario/content ~.
+
+### WC_HELPWIN — help_gui.cpp — **done** (`WID_HELP_*`: README/CHANGELOG/LICENSE/WEBSITE/WIKI/BUGTRACKER/COMMUNITY; textfile viewer ✗).
+
+### WC_SAVELOAD — fios_gui.cpp — **partial**
+`WID_SL_*`: SORT_BYNAME/BYDATE, FILTER, DRIVES_DIRECTORIES_LIST, LOAD_BUTTON, SAVE_GAME, DELETE_SELECTION, HOME_BUTTON, CONTENT_DOWNLOAD, NEWGRF_INFO. Ours: browser download/upload; no in-game file browser (list/sort/filter/delete ✗).
+
+### WC_FRAMERATE_DISPLAY / WC_FRAMETIME_GRAPH — framerate_gui.cpp — **done** (perf_hud.ts; `WID_FRW_*` timer rows, FrametimeGraphWindow).
+
+### Missing / out-of-scope meta windows (spec seeds)
+- **WC_CHEATS** — cheat_gui.cpp: `WID_C_PANEL/SETTINGS` (money/all-vehicles/no-jetcrash/sandbox toggles). partial (via console).
+- **WC_TEXTFILE** — textfile_gui.cpp: `WID_TF_NAVBACK/FORWARD, WRAPTEXT, JUMPLIST, hyperlinks`. missing.
+- **WC_HIGHSCORE / WC_ENDSCREEN** — highscore_gui.cpp `WID_H_BACKGROUND`. missing.
+- **WC_SET_DATE** — date_gui.cpp: `WID_SD_DAY/MONTH/YEAR/SET_DATE`. missing (timetable-start picker; backlog #5).
+- **WC_TRANSPARENCY_TOOLBAR** — transparency_gui.cpp: `WID_TT_SIGNS/TREES/HOUSES/INDUSTRIES/BUILDINGS/BRIDGES/STRUCTURES/CATENARY/TEXT` (ctrl-click locks). missing (backlog #6).
+- **WC_SAVE_PRESET** — newgrf_gui.cpp SavePresetWindow. missing.
+- **WC_STATUS: MODAL_PROGRESS** — genworld GenerateProgressWindow (`WID_GP_PROGRESS_BAR/TEXT/ABORT`). partial (landing spinner).
+- **WC_SCREENSHOT** — screenshot_gui.cpp (`WID_SC_TAKE/TAKE_ZOOMIN/WORLD/HEIGHTMAP/MINIMAP`). out-of-scope (browser capture).
+- **WC_MUSIC_WINDOW / WC_MUSIC_TRACK_SELECTION** — music_gui.cpp (`WID_M_*`, `WID_MTS_*` jukebox/playlist). out-of-scope (owner-asset MIDI).
+- **WC_BOOTSTRAP** — bootstrap_gui.cpp. out-of-scope (assets bundled).
 
 ---
 
-## Goals & story (Game Script)
+## Goals & story (Game Script) — all missing (GS framework P15 exists, no GUI)
 
-| WC id | upstream gui | ours | status | notes |
-|---|---|---|---|---|
-| WC_GOALS_LIST | goal_gui.cpp | — | missing | GS goals window (GS framework P15 exists, no GUI). |
-| WC_GOAL_QUESTION | goal_gui.cpp | — | missing | GS question dialog. |
-| WC_STORY_BOOK | story_gui.cpp | — | missing | GS story book. |
+- **WC_GOALS_LIST** — goal_gui.cpp: `WID_GOAL_GLOBAL_BUTTON/COMPANY_BUTTON/LIST` (scope switch, row→locate goal). spec seed.
+- **WC_GOAL_QUESTION** — goal_gui.cpp: `WID_GQ_QUESTION/BUTTON_1/2/3` (send answer). spec seed.
+- **WC_STORY_BOOK** — story_gui.cpp: `WID_SB_SEL_PAGE/PAGE_PANEL/PREV_PAGE/NEXT_PAGE` (page nav, embedded button/goal/text elements → script callback). spec seed.
 
 ---
 
-## Multiplayer
+## Multiplayer — all missing (P16b transport exists; no lobby/chat UI)
 
-MP transport exists (P16b lockstep + ws relay); no lobby/chat UI yet — all missing.
-
-| WC id | upstream gui | ours | status | notes |
-|---|---|---|---|---|
-| WC_NETWORK_WINDOW | network/network_gui.cpp | — | missing | Server browser / lobby. |
-| WC_CLIENT_LIST | network/network_gui.cpp | — | missing | Connected-clients list. |
-| WC_NETWORK_STATUS_WINDOW | network/network_gui.cpp | — | missing | Connection-progress window. |
-| WC_SEND_NETWORK_MSG | network/network_chat_gui.cpp | — | missing | Chat entry. |
-| WC_NETWORK_ASK_RELAY | network/network_gui.cpp | — | missing | Relay-consent dialog. |
-| WC_NETWORK_ASK_SURVEY | network/network_gui.cpp | — | missing | Survey-consent dialog. |
+`WC_NETWORK_WINDOW` (server browser), `WC_CLIENT_LIST`, `WC_NETWORK_STATUS_WINDOW`, `WC_SEND_NETWORK_MSG` (chat), `WC_NETWORK_ASK_RELAY`, `WC_NETWORK_ASK_SURVEY` — network/network_gui.cpp + network_chat_gui.cpp. Own UI phase later.
 
 ---
 
-## NewGRF
+## NewGRF — all missing (sim GRF loading P14a-h exists; no management GUI)
 
-Sim-side GRF loading exists (P14a-h); no management GUI — all missing.
-
-| WC id | upstream gui | ours | status | notes |
-|---|---|---|---|---|
-| WC_NEWGRF_INSPECT | newgrf_debug_gui.cpp | — | missing | NewGRF object inspector. |
-| WC_GRF_PARAMETERS | newgrf_gui.cpp | — | missing | GRF param editor + load order. |
-| WC_SPRITE_ALIGNER | newgrf_debug_gui.cpp | — | missing | Sprite-align debug tool. |
+- **WC_GRF_PARAMETERS** — newgrf_gui.cpp: NewGRFWindow `WID_NS_*` (ADD/REMOVE/MOVE_UP/DOWN active list, PRESET_SAVE/DELETE, SET/VIEW_PARAMETERS, APPLY_CHANGES, TOGGLE_PALETTE, RESCAN, CONTENT_DOWNLOAD) + NewGRFParametersWindow `WID_NP_*` (NUMPAR_DEC/INC, SETTING_DROPDOWN, RESET, DESCRIPTION). spec seed.
+- **WC_NEWGRF_INSPECT** — newgrf_debug_gui.cpp: `WID_NGRFI_PARENT/VEH_PREV/NEXT/CHAIN/MAINPANEL` (hex var inspect). spec seed.
+- **WC_SPRITE_ALIGNER** — newgrf_debug_gui.cpp: `WID_SA_PREVIOUS/NEXT/GOTO/PICKER/UP/LEFT/RIGHT/DOWN/ZOOM/RESET_REL/CENTRE` (nudge sprite offsets). spec seed.
 
 ---
 
-## AI / Game Script management
+## AI / Game Script management — all missing (P15 framework exists; no GUI)
 
-AI framework (P15) exists; no GUI — all missing.
-
-| WC id | upstream gui | ours | status | notes |
-|---|---|---|---|---|
-| WC_SCRIPT_LIST | script/script_gui.cpp | — | missing | AI/GS selection list. |
-| WC_SCRIPT_SETTINGS | script/script_gui.cpp | — | missing | AI/GS parameters. |
-| WC_SCRIPT_DEBUG | script/script_gui.cpp | — | missing | AI/GS debug console. |
+`WC_SCRIPT_LIST`, `WC_SCRIPT_SETTINGS`, `WC_SCRIPT_DEBUG` — script/script_gui.cpp. Own UI phase.
 
 ---
 
-## Cargo distribution (link graph)
+## Cargo distribution (link graph) — missing by feature-absence
 
-No cargodist/linkgraph subsystem (see GAP_CODE.md) — window is missing by absence of the feature.
-
-| WC id | upstream gui | ours | status | notes |
-|---|---|---|---|---|
-| WC_LINKGRAPH_LEGEND | linkgraph/linkgraph_gui.cpp | — | missing | Cargo-flow overlay legend; no linkgraph sim. |
+`WC_LINKGRAPH_LEGEND` — linkgraph/linkgraph_gui.cpp. No cargodist/linkgraph sim (see GAP_CODE.md).
 
 ---
 
-## Upstream gui files with no distinct `WC_` window
+## Upstream gui files with no distinct `WC_` window / helper-only
 
-Not every `*_gui.cpp` maps 1:1 to a window class; these back shared/embedded widgets, already covered above, or are pure helpers: `dropdown.cpp` (→ WC_DROPDOWN_MENU), `picker_gui.cpp` (shared picker base for build/tree/object/house/station), `settingentry_gui.cpp` (settings-row widget inside WC_GAME_OPTIONS), `newgrf_badge_gui.cpp` (badge widget), `engine_gui.cpp` (shared engine-list widget), `network_content_gui.cpp` (BaNaNaS content download — out-of-scope, assets bundled), `terraform_gui.cpp` (terraform toolbar, folded into our land strip), `misc_gui.cpp` (LAND_INFO/QUERY/TOOLTIPS/ERRMSG — split above), `intro_gui.cpp` (SELECT_GAME/landing), `airport_gui.cpp`/`dock_gui.cpp` (build strips). No separate rows needed.
+`aircraft_gui.cpp`, `roadveh_gui.cpp`, `ship_gui.cpp`, `train_gui.cpp` — **draw helpers only** (DrawXDetails/DrawXImage), no window/widgets; feed VehicleDetails/build_vehicle. `settingentry_gui.cpp` — settings-row model consumed by GameOptionsWindow. `newgrf_badge_gui.cpp` — dropdown badge-row factories. `picker_gui.cpp` — PickerWindow base (`WID_PW_*`, shared by object/house/rail-station/waypoint/road-station). `engine_gui.cpp` — EnginePreviewWindow + shared engine-list draw. `dropdown.cpp` → WC_DROPDOWN_MENU. `main_gui.cpp` — MainWindow global-hotkey dispatch (`WID_M_VIEWPORT`, GHK_* hotkeys). `osk_gui.cpp` → WC_OSK (out-of-scope).
 
 ---
 
-## Summary counts
+## Summary counts (v2)
 
-Counts after the Phase C menubar + Phase D quick-wins (7 rows advanced to **done**: MAIN_TOOLBAR, DROPDOWN_MENU, GRAPH_LEGEND, VEHICLE_DETAILS, MESSAGE_HISTORY, PAYMENT_RATES):
+Recomputed from feature-level evidence. Window-level status unchanged from v1's totals (the pM/pD advances already applied); v2 adds the per-feature breakdown showing that several **done** windows are done-at-core but missing secondary features (catchment highlights, per-type buttons, servicing-interval, refit-in-order, settings tree).
 
 | Status | Count | Notes |
 |---|---|---|
-| **done** | 39 | Core chrome, unified menubar, graphs (+payment rates, legend-exclude), fleet/detail panes, orders, news history, landing. |
-| **partial** | 26 | Build-picker windows inline, settings subset, browser-backed save/query. |
-| **missing** | 37 | MP (6), NewGRF (3), AI/GS (3), goals/story (3), autoreplace/refit, buyout. |
-| **out-of-scope** | 8 | Music (2), OSK, screenshot, bootstrap, 2 sentinels, content-download. |
+| **done** | 39 | Core chrome + menubar, 5 graphs (+legend/payment-rates), fleet list, vehicle details, orders, town/station/industry view+directory, land info, signs, news+history, subsidies, landing, help, console, perf HUD. |
+| **partial** | 26 | Build-picker windows (inline, no platform/type/coverage pickers), depot (no sell/clone/bulk), settings (subset, no tree), saveload (browser), waypoint view, company (no face/livery/HQ), build-vehicle (no spec panel), timetable/cheats. |
+| **missing** | 37 | MP (6), NewGRF (3), AI/GS (3), goals/story (3), autoreplace/refit/vehicle-view/engine-preview, buyout/infrastructure/livery/face, object/house, transparency/date/textfile/highscore/currency, town-cargo/industry-cargoes graphs, linkgraph. |
+| **out-of-scope** | 8 | Music (2), OSK, screenshot, bootstrap, content-download, 2 sentinels. |
 | **total** | 110 | |
 
-(Counts approximate — a few `WC_` share a gui file; duplicate WC_TOOLTIPS row is a single window.)
-
-Dominant missing clusters: **Multiplayer UI**, **NewGRF management UI**, **AI/GS management UI**, **Game-Script goals/story** — all "framework exists, no GUI" and large (own phases later). The high-value *individually shippable* gaps are the graph/detail-pane items.
-
-## Quick-win candidates feeding Phase D
-
-Small, existing-seam, UI-only / read-only-sim (determinism byte-identical):
-
-1. **WC_GRAPH_LEGEND** partial → done — chart legend click-to-exclude (`src/ui/pix/chart.ts`, hit-test in `onClickAt`).
-2. **WC_VEHICLE_DETAILS** partial → done — RV/ship/aircraft detail panes + Start/Stop/Depot/Clone (commands exist).
-3. **WC_MESSAGE_HISTORY** partial → done — news-history list window via `openListWindow` over the news archive.
-4. **WC_PAYMENT_RATES** missing → done — payment-rates graph from ported cargo-income formula.
-5. Optional: **WC_SET_DATE** (timetable-start date picker) or **WC_TRANSPARENCY_TOOLBAR**.
-
-See "Ranked backlog" section below for impact × effort scoring.
+**Feature-level insight (new in v2)**: the highest-value *incremental* gaps are secondary features on already-**done** windows — cheap, high-touch, determinism-safe:
+- Catchment-area highlight (STATION_VIEW / TOWN_VIEW / WAYPOINT_VIEW `CATCHMENT`).
+- Servicing-interval +/- + mode dropdown (VEHICLE_DETAILS `VD_*_SERVICING_INTERVAL`).
+- Refit-in-order + shared-order list (VEHICLE_ORDERS `REFIT`, `SHARED_ORDER_LIST`).
+- Graph timeframe/scale picker + cargo enable/disable (GRAPH `RANGE_MATRIX/SCALE_MATRIX/ENABLE_CARGOES`).
+- Smallmap legend toggle + overlay labels (`SM_ENABLE_ALL/TOGGLETOWNNAME/SHOW_HEIGHT`).
+- Vehicle-list sort/group/cargo-filter + manage dropdown (`VL_SORT/GROUP/FILTER/MANAGE`).
 
 ---
 
-## Ranked backlog (impact × effort)
+## Ranked backlog v2 (impact × effort)
 
-Effort S/M/L; impact H/M/L. UI-only / read-only-sim items are determinism byte-identical. Phase-D quick-wins marked **[pD]** with their tag.
+Effort S/M/L; impact H/M/L. UI-only / read-only-sim = determinism byte-identical. Re-ranked from feature evidence; delivered rows struck through. **New top tier** = secondary features on done windows (cheapest wins, were invisible to v1's name-only method).
 
-| # | Item | WC | impact | effort | notes |
+| # | Item | window / feature | impact | effort | notes |
 |---|---|---|---|---|---|
-| 1 | Chart legend click-to-exclude **[pD1 ✓ v0.38.3]** | GRAPH_LEGEND | M | S | legend hit-test in graph postDraw. |
-| 2 | RV/ship/aircraft detail panes **[pD2 ✓ v0.38.4]** | VEHICLE_DETAILS | M | S | per-type rows + start/stop/depot/clone. |
-| 3 | Message/news history window **[pD3 ✓ v0.38.5]** | MESSAGE_HISTORY | M | S | list over news archive. |
-| 4 | Payment-rates graph **[pD4 ✓ v0.38.6]** | PAYMENT_RATES | M | S | sample ported cargo-income formula. |
-| 5 | Timetable-start date picker | SET_DATE | L | S | wraps existing CmdSetTimetableStart. |
-| 6 | Transparency toggles | TRANSPARENCY_TOOLBAR | L | S | render-layer opacity flags. |
-| 7 | Company infrastructure window | COMPANY_INFRASTRUCTURE | M | M | counts + upkeep from sim. |
-| 8 | Vehicle refit pane | VEHICLE_REFIT | M | M | needs refit command surface. |
-| 9 | Build-vehicle spec-preview window | BUILD_VEHICLE | H | M | full buy window w/ engine stats. |
-| 10 | Town cargo graph | TOWN_CARGO_GRAPH | L | M | per-town supplied series. |
-| 11 | Industry cargo-chain diagram | INDUSTRY_CARGOES | M | M | flow graph of accept/produce. |
-| 12 | Autoreplace window | REPLACE_VEHICLE | H | L | blocked on autoreplace sim (see GAP_CODE). |
-| 13 | Multiplayer lobby/chat UI | NETWORK_* (6) | H | L | transport exists; needs full UI phase. |
-| 14 | NewGRF management UI | NEWGRF/GRF_PARAMS (3) | M | L | sim GRF loading exists; needs GUI phase. |
-| 15 | AI/GS management UI | SCRIPT_* (3) | M | L | framework exists; needs GUI phase. |
-| 16 | Goals / story book | GOALS/STORY (3) | M | L | blocked on GS runtime. |
+| — | ~~Chart legend click-to-exclude [pD1]~~ | GRAPH_LEGEND | — | — | done v0.38.3 |
+| — | ~~RV/ship/aircraft detail panes [pD2]~~ | VEHICLE_DETAILS | — | — | done v0.38.4 |
+| — | ~~Message/news history [pD3]~~ | MESSAGE_HISTORY | — | — | done v0.38.5 |
+| — | ~~Payment-rates graph [pD4]~~ | PAYMENT_RATES | — | — | done v0.38.6 |
+| — | ~~Menubar redesign [pM]~~ | MAIN_TOOLBAR | — | — | done v0.39.0 |
+| — | ~~Catchment highlight [pU]~~ | STATION `CATCHMENT` | — | — | done v0.40.1 |
+| — | ~~Servicing-interval control [pU]~~ | VEHICLE_DETAILS `VD_*_SERVICING_INTERVAL` | — | — | done v0.40.1 (over pV `vehicle_service_int`) |
+| — | ~~Vehicle-list sort/group/filter [pU]~~ | `VL_SORT/GROUP/FILTER` | — | — | done v0.40.1 (13 sorters + GB_SHARED_ORDERS) |
+| — | ~~Graph timeframe/scale [pU]~~ | GRAPH `RANGE/SCALE_MATRIX` | — | — | done v0.40.1 (cargo-toggle rides pD1 legend) |
+| — | ~~Smallmap legend toggle + labels [pU]~~ | `SM_ENABLE_ALL/TOGGLETOWNNAME/SHOW_HEIGHT` | — | — | done v0.40.1 |
+| — | ~~Depot window sell/clone/bulk [pW]~~ | DEPOT `SELL/CLONE/START_ALL/STOP_ALL` | — | — | done v0.40.2 (autoreplace + sell-chain remain) |
+| 7 | Timetable-start date picker | WC_SET_DATE `SD_*` | L | S | wraps CmdSetTimetableStart. |
+| 8 | Transparency toggles | WC_TRANSPARENCY_TOOLBAR `TT_*` | L | S | render-layer opacity flags. |
+| — | ~~Company infrastructure window [pW]~~ | WC_COMPANY_INFRASTRUCTURE `CI_LIST` | — | — | done v0.40.2 (all 6 maintenance formulas) |
+| — | ~~Vehicle refit pane [pW]~~ | WC_VEHICLE_REFIT `VR_MATRIX/REFIT` | — | — | done v0.40.2 (over pV `vehicle_refit`) |
+| 11 | Build-vehicle spec-preview | WC_BUILD_VEHICLE `BV_PANEL/SORT/FILTER` | H | M | full buy window w/ engine stats. |
+| 12 | Vehicle-view follow-cam | WC_VEHICLE_VIEW `VV_VIEWPORT/…` | M | M | per-vehicle camera + action row. |
+| 13 | Extra viewport | WC_EXTRA_VIEWPORT `EV_*` | L | M | second detached render target. |
+| 14 | Settings tree window | WC_GAME_OPTIONS `GO_OPTIONSPANEL/FILTER` | M | M | full options tree + filter. |
+| 15 | Rail station platform/type picker | WC_BUILD_RAIL_STATION `BRAS_PLATFORM_*` + picker | M | M | platform num/len + class list. |
+| 16 | Industry cargoes chain diagram | WC_INDUSTRY_CARGOES `IC_PANEL` | M | M | flow graph of accept/produce. |
+| 17 | Town cargo graph | WC_TOWN_CARGO_GRAPH | L | M | per-town supplied series. |
+| — | ~~Autoreplace window [pZ]~~ | WC_REPLACE_VEHICLE `RV_*` | — | — | done v0.41.2 (over pY `autoreplace_set`); the group-list pane (`WID_GL_*`) shipped with it over pX. |
+| 19 | Multiplayer lobby/chat UI | WC_NETWORK_* (6) | H | L | transport exists; full UI phase. |
+| 20 | NewGRF management UI | WC_GRF_PARAMETERS/NEWGRF/SPRITE_ALIGNER (3) | M | L | sim GRF loading exists; GUI phase. |
+| 21 | AI/GS management UI | WC_SCRIPT_* (3) | M | L | framework exists; GUI phase. |
+| 22 | Goals / story book | WC_GOALS/STORY (3) | M | L | blocked on GS runtime GUI. |
 
-Rows 1-4 delivered in this run (Phase D). Rows 5+ are future phases.
+**v1 claims corrected by v2**: v1 marked several windows **done** on name-match that are done-at-core-only — STATION_VIEW/TOWN_VIEW (no catchment), VEHICLE_DETAILS (no servicing-interval / train tabs), VEHICLE_ORDERS (no refit/shared-list), the graphs (no timeframe picker), smallmap (no legend toggle). These secondary features are now backlog rows 1–5 (top tier: they were invisible to the name-only method). No v1 **missing/out-of-scope** row flipped — those assessments held.

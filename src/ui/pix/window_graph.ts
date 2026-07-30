@@ -8,13 +8,18 @@
  */
 
 import { PixWindow, type PixWindowManager } from './window';
-import { vbox, label, panel } from './widget';
+import { vbox, label, panel, textBtn } from './widget';
 import {
   drawChart, legendRects, type ChartSeries, type ChartRect, type LegendRect, type ChartOpts,
 } from './chart';
 import type { NWidgetPart } from './types';
+import {
+  GraphScale, GRAPH_SCALE_NAMES, rescaleSeries, scaleAvailable, xLabelIncrement,
+} from '../graph_scale';
 
 const CHART_ID = 910;
+/** pU: the timeframe-scale button (`WID_GRAPH_SCALE_MATRIX`). */
+const SCALE_ID = 911;
 const CHART_W = 260;
 const CHART_H = 132;
 
@@ -36,11 +41,27 @@ export function openGraph(
   // rects (widget-local) are captured for the click hit-test.
   const hidden = new Set<string>();
   let legendBoxes: LegendRect[] = [];
+  // pU (GAP_SCREENS row 4): the timeframe picker (`WID_GRAPH_SCALE_MATRIX`,
+  // graph_gui.cpp:732-782). Cycles months → quarters → years, resampling the
+  // existing series; unavailable scales (too little history) are skipped.
+  let scale = GraphScale.Months;
 
   const build = (): { root: NWidgetPart; postDraw?: DrawPass } => {
-    const { series, xLabels } = provider();
+    const raw = provider();
+    const months = Math.max(...raw.series.map((s) => s.values.length), 0);
+    if (!scaleAvailable(months, scale)) scale = GraphScale.Months;
+    const series: ChartSeries[] = raw.series.map((s) => ({
+      ...s,
+      values: rescaleSeries(s.values, scale),
+    }));
+    const xLabels = raw.xLabels
+      ? { ...raw.xLabels, increment: xLabelIncrement(scale) }
+      : undefined;
     const hasData = series.some((s) => s.values.length > 0);
-    const children = [label(title, { minWidth: CHART_W, minHeight: 16 })];
+    const children = [
+      label(title, { minWidth: CHART_W, minHeight: 16 }),
+      textBtn(SCALE_ID, GRAPH_SCALE_NAMES[scale]!, { minWidth: CHART_W, minHeight: 16 }),
+    ];
     if (hasData) {
       children.push(panel({ id: CHART_ID, minWidth: CHART_W, minHeight: CHART_H }));
     } else {
@@ -86,6 +107,16 @@ export function openGraph(
     if (!hit) return;
     if (hidden.has(hit.label)) hidden.delete(hit.label);
     else hidden.add(hit.label);
+    win.refresh?.();
+  });
+  // pU: cycle the timeframe (months → quarters → years), skipping scales the
+  // available history cannot fill (graph_gui.cpp:769-778 masked ranges).
+  win.onClick(SCALE_ID, () => {
+    const months = Math.max(...provider().series.map((s) => s.values.length), 0);
+    for (let i = 1; i <= GRAPH_SCALE_NAMES.length; i++) {
+      const next = (scale + i) % GRAPH_SCALE_NAMES.length;
+      if (scaleAvailable(months, next)) { scale = next; break; }
+    }
     win.refresh?.();
   });
   win.refresh = (): void => {

@@ -24,6 +24,10 @@ import {
   serviceVehicle, startupEngineReliability, type EngineReliability, type VehicleBreakdown,
 } from './breakdown';
 import { isRoadTunnelBridge, getOtherTunnelBridgeEnd } from './tunnelbridge';
+import {
+  changeServiceInterval, isValidVehicleName, refitCost, refitCostFactor, refitMask,
+} from './vehicle_manage';
+import { DEFAULT_GROUP } from './groups';
 import { ttUpdate, ttWaitRemaining, ttSetStart } from './timetable';
 
 export enum RoadBits {
@@ -405,6 +409,27 @@ export class RoadVehicle {
   /** UI-I5 cont: VS_STOPPED — a stopped RV holds (never true in the corpus). */
   stopped = false;
 
+  /** Custom name (pV; CmdRenameVehicle). Empty = the default engine name. */
+  name = '';
+  /** Service interval + flags (pV; CmdChangeServiceInt, vehicle_cmd.cpp:1116). */
+  serviceInterval = 0;
+  servintIsCustom = false;
+  servintIsPercent = false;
+  /**
+   * reverse_ctr (roadveh_cmd.cpp:386): CmdTurnRoadVeh sets 180; the RV turns at
+   * the next opportunity within that many ticks. 0 = not turning.
+   */
+  reverseCtr = 0;
+  /** Refitted cargo (pV; CmdRefitVehicle). Null = the spec's default cargo. */
+  refitCargo: string | null = null;
+  /** Vehicle group (pX; group_cmd.cpp:524-551). DEFAULT_GROUP = ungrouped. */
+  groupId: number = DEFAULT_GROUP;
+
+  /** The cargo this RV actually carries — the refit override, else the spec's. */
+  get cargoType(): string {
+    return this.refitCargo ?? this.spec.cargo;
+  }
+
   constructor(spec: RoadEngineSpec, depotTile: number) {
     this.id = nextRvId++;
     this.spec = spec;
@@ -444,6 +469,8 @@ const RV_BREAKDOWN_SALT = 0x00d0eac0;
 const RV_CRASH_SALT = 0x00c2a5b0;
 /** RoadVehIsCrashed removes the wreck at crashed_ctr ≥ 2220 (roadveh_cmd.cpp:531). */
 const RV_CRASH_MAX = 2220;
+/** CmdTurnRoadVeh arms reverse_ctr = 180 (roadveh_cmd.cpp:386). */
+const RV_TURN_TICKS = 180;
 
 export class RoadVehicleManager {
   vehicles = new Map<number, RoadVehicle>();
@@ -575,6 +602,100 @@ export class RoadVehicleManager {
     return res;
   }
 
+  /* ------------------------------------------------ pV vehicle management */
+
+  /** CmdRenameVehicle (vehicle_cmd.cpp:1078) — spec 35 §1. */
+  renameRv(rvId: number, name: string): boolean {
+    const rv = this.vehicles.get(rvId);
+    if (!rv) return false;
+    const others: string[] = [];
+    for (const v of this.vehicles.values()) if (v !== rv && v.name !== '') others.push(v.name);
+    if (!isValidVehicleName(name, others)) return false;
+    rv.name = name;
+    return true;
+  }
+
+  /** CmdChangeServiceInt (vehicle_cmd.cpp:1116) — spec 35 §2. */
+  setServiceInterval(rvId: number, interval: number, isCustom: boolean, isPercent: boolean): boolean {
+    const rv = this.vehicles.get(rvId);
+    if (!rv) return false;
+    const st = changeServiceInterval('road', interval, isCustom, isPercent);
+    if (!st) return false;
+    rv.serviceInterval = st.interval;
+    rv.servintIsCustom = st.isCustom;
+    rv.servintIsPercent = st.isPercent;
+    return true;
+  }
+
+  /**
+   * CmdTurnRoadVeh (roadveh_cmd.cpp:362-392) — spec 35 §6. Rejects stopped,
+   * crashed, broken-down, in-depot and loading RVs, plus one-way road tiles and
+   * tunnel/bridge heads entered head-on. On success arms the 180-tick turn
+   * countdown; the tick loop flips the path when it fires.
+   */
+  turnRv(rvId: number): boolean {
+    const rv = this.vehicles.get(rvId);
+    if (!rv) return false;
+    // :373-379 — every disqualifying vehicle state.
+    if (rv.stopped || rv.crashed) return false;
+    if (rv.breakdown && rv.breakdown.breakdownCtr !== 0) return false;
+    if (rv.state === RvState.InDepot || rv.state === RvState.AtStop) return false;
+    const tile = rv.path[rv.pathIdx];
+    if (tile === undefined) return false;
+    // :381 — a one-way road tile can't be turned on.
+    if (isRoadTile(this.map, tile) && getRoadTileType(this.map, tile) === RoadTileType.Normal &&
+        getDisallowedRoadDirections(this.map, tile) !== 0) return false;
+    // :383 — inside a tunnel/bridge (wormhole) is out too.
+    if (isRoadTunnelBridge(this.map, tile)) return false;
+    rv.reverseCtr = RV_TURN_TICKS; // :386
+    return true;
+  }
+
+  /**
+   * CmdRefitVehicle for a road vehicle (vehicle_cmd.cpp:493) — spec 35 §7.
+   * An RV is a single unit, so this refits it alone: legal only in a depot, and
+   * only to a cargo in the engine's default-class refit mask.
+   */
+  refitRv(rvId: number, cargo: string): { ok: boolean; cost: number; capacity: number } {
+    const rv = this.vehicles.get(rvId);
+    if (!rv) return { ok: false, cost: 0, capacity: 0 };
+    if (rv.state !== RvState.InDepot || rv.crashed) return { ok: false, cost: 0, capacity: 0 };
+    const mask = refitMask({ kind: 'wagonOrRoad', defaultCargo: rv.spec.cargo });
+    if (!mask.includes(cargo)) return { ok: false, cost: 0, capacity: 0 };
+    const base = this.prices.computeBase(PR_BUILD_VEHICLE_ROAD);
+    // refit_cost is 0 for every original road engine (table/engines.h:68 MR).
+    const cost = refitCost(base, refitCostFactor(0, rv.cargoType, cargo), false);
+    rv.refitCargo = cargo;
+    rv.cargoAmount = 0; // refitting empties the vehicle
+    return { ok: true, cost, capacity: rv.spec.capacity };
+  }
+
+  /** CmdMassStartStopVehicle (vehicle_cmd.cpp:666) — spec 35 §3. */
+  massStartStop(start: boolean, depotTile?: number): number {
+    let n = 0;
+    for (const rv of this.vehicles.values()) {
+      if (rv.crashed) continue;
+      if (rv.stopped !== start) continue; // already in the target state
+      if (depotTile !== undefined && !(rv.state === RvState.InDepot && rv.depotTile === depotTile)) continue;
+      if (this.startStop(rv.id)) n++;
+    }
+    return n;
+  }
+
+  /** CmdDepotSellAllVehicles (vehicle_cmd.cpp:700) — spec 35 §4. */
+  depotSellAll(depotTile: number): { refund: number; sold: number } {
+    if (getRoadTileType(this.map, depotTile) !== RoadTileType.Depot) return { refund: 0, sold: 0 };
+    let refund = 0;
+    let sold = 0;
+    for (const rv of [...this.vehicles.values()]) {
+      if (rv.state !== RvState.InDepot || rv.depotTile !== depotTile) continue;
+      refund += roadEngineBuyCost(rv.spec, (b) => this.prices.computeBase(b));
+      this.vehicles.delete(rv.id);
+      sold++;
+    }
+    return { refund, sold };
+  }
+
   /** BFS route over road tiles + bay stops (P7: unweighted shortest). */
   private route(from: number, toStation: number): number[] | null {
     const map = this.map;
@@ -665,6 +786,12 @@ export class RoadVehicleManager {
         if (cur !== undefined && this.map.getTileType(cur) === TileType.Water) { this.crashRv(rv, true); continue; }
       }
       if (rv.stopped) continue; // UI-I5 cont: VS_STOPPED halts the RV
+      // pV: an armed turn (CmdTurnRoadVeh reverse_ctr) runs down and flips the
+      // RV back along the tiles it came from (roadveh_cmd.cpp:386 + :1584).
+      if (rv.reverseCtr > 0) {
+        rv.reverseCtr--;
+        if (rv.reverseCtr === 0) this.applyTurn(rv);
+      }
       if (this.timetablesEnabled) rv.currentOrderTime++; // per-tick order timer
       if (rv.state === RvState.Moving) {
         if (this.breakdownsEnabled && rv.breakdown && this.stepBreakdown(rv, newDay)) continue;
@@ -773,12 +900,30 @@ export class RoadVehicleManager {
     rv.progress = advance;
   }
 
+  /**
+   * Execute an armed turn (pV): the RV heads back the way it came, then resumes
+   * the route to its current stop from there. Upstream reverses the vehicle's
+   * direction in place (roadveh_cmd.cpp:1584 RoadVehicle turn handling); with our
+   * tile-path movement model the equivalent is walking the travelled prefix
+   * backwards and re-routing from the far end.
+   */
+  private applyTurn(rv: RoadVehicle): void {
+    if (rv.state !== RvState.Moving) return;
+    const travelled = rv.path.slice(0, rv.pathIdx + 1);
+    if (travelled.length < 2) return;
+    rv.path = travelled.reverse();
+    rv.pathIdx = 0;
+    rv.progress = 0;
+    rv.curSpeed = 0;
+    rv.subspeed = 0;
+  }
+
   private loadUnload(rv: RoadVehicle, tick: number): void {
     const stopStation = rv.stops[rv.currentStop]!;
 
     // Unload + pay
     if (rv.cargoAmount > 0 && rv.cargoSource !== stopStation) {
-      const income = this.hooks.deliver?.(rv.spec.cargo, rv.cargoAmount, rv.cargoSource, stopStation, rv.cargoLoadTick, tick) ?? 0;
+      const income = this.hooks.deliver?.(rv.cargoType, rv.cargoAmount, rv.cargoSource, stopStation, rv.cargoLoadTick, tick) ?? 0;
       this.hooks.onIncome?.(income);
       rv.cargoAmount = 0;
       return;
@@ -786,7 +931,7 @@ export class RoadVehicleManager {
 
     // Load
     if (rv.cargoAmount < rv.spec.capacity) {
-      const res = this.hooks.takeCargo?.(stopStation, rv.spec.cargo, rv.spec.capacity - rv.cargoAmount, tick);
+      const res = this.hooks.takeCargo?.(stopStation, rv.cargoType, rv.spec.capacity - rv.cargoAmount, tick);
       if (res && res.amount > 0) {
         if (rv.cargoAmount === 0) rv.cargoLoadTick = res.enqueueTick;
         rv.cargoAmount += res.amount;

@@ -9,7 +9,11 @@ import { Simulation } from '../sim/simulation';
 import { TrainState } from '../sim/train';
 import { WindowManager } from './windows';
 import { GameMap } from '../sim/map';
-import { minimapColor, minimapClickToTile, minimapViewRect, MinimapMode, MINIMAP_MODE_NAMES } from './minimap_modes';
+import {
+  minimapClickToTile, minimapViewRect, MinimapMode, MINIMAP_MODE_NAMES,
+  minimapColorFiltered, legendFor, setAllShown, toggleLegendRow, isolateLegendRow,
+  DEFAULT_MINIMAP_OVERLAYS, type LegendEntry, type MinimapOverlays,
+} from './minimap_modes';
 import { tierName } from '../sim/town_tiers';
 
 export interface ToolbarControls {
@@ -234,6 +238,10 @@ export class Toolbar {
   private minimapMode: MinimapMode = MinimapMode.Contour;
   private mmOverlay: HTMLCanvasElement | null = null;
   private mmScale = 1;
+  /** pU: per-mode smallmap legend rows + their show_on_map flags (`WID_SM_LEGEND`). */
+  private mmLegend: LegendEntry[] = legendFor(MinimapMode.Contour);
+  /** pU: overlay label toggles (`WID_SM_TOGGLETOWNNAME` / `SHOW_HEIGHT`). */
+  private mmOverlays: MinimapOverlays = { ...DEFAULT_MINIMAP_OVERLAYS };
 
   /** UI1: redraw only the view-box on the overlay (map image untouched). */
   private drawMinimapView(): void {
@@ -267,6 +275,7 @@ export class Toolbar {
     modeBtn.textContent = `Mode: ${MINIMAP_MODE_NAMES[this.minimapMode]}`;
     modeBtn.addEventListener('click', () => {
       this.minimapMode = (this.minimapMode + 1) % MINIMAP_MODE_NAMES.length;
+      this.mmLegend = legendFor(this.minimapMode); // pU: legend follows the mode
       this.renderMinimap(body);
     });
     body.appendChild(modeBtn);
@@ -281,7 +290,7 @@ export class Toolbar {
     for (let y = 0; y < map.sizeY; y++) {
       for (let x = 0; x < map.sizeX; x++) {
         const t = map.tileXY(x, y);
-        const [r, g, b] = minimapColor(map, t, this.minimapMode);
+        const [r, g, b] = minimapColorFiltered(map, t, this.minimapMode, this.mmLegend);
         for (let sy = 0; sy < scale; sy++) {
           for (let sx = 0; sx < scale; sx++) {
             const idx = ((y * scale + sy) * canvas.width + x * scale + sx) * 4;
@@ -321,9 +330,73 @@ export class Toolbar {
     window.addEventListener('mousemove', (e) => { if (dragging) scrollToEvent(e); });
     window.addEventListener('mouseup', () => { dragging = false; });
     body.appendChild(wrap);
+
+    // pU: the smallmap legend (`WID_SM_LEGEND`) — one clickable row per legend
+    // entry (click = toggle show_on_map, ctrl-click = isolate), plus the
+    // enable-all / disable-all buttons and the overlay-label toggles.
+    const legendBox = document.createElement('div');
+    legendBox.style.cssText = 'margin-top:8px;display:grid;grid-template-columns:1fr 1fr;gap:2px 8px';
+    this.mmLegend.forEach((row, i) => {
+      const item = document.createElement('button');
+      item.className = 'ottd-btn ghost';
+      item.style.cssText =
+        'display:flex;align-items:center;gap:6px;font-size:10px;padding:2px 4px;justify-content:flex-start;' +
+        `opacity:${row.shown ? '1' : '0.4'}`;
+      const swatch = document.createElement('span');
+      swatch.style.cssText =
+        `width:9px;height:9px;border-radius:2px;flex:0 0 auto;background:rgb(${row.colour.join(',')})`;
+      item.appendChild(swatch);
+      item.appendChild(document.createTextNode(row.label));
+      item.title = 'Click to hide/show · Ctrl-click to isolate';
+      item.addEventListener('click', (e) => {
+        this.mmLegend = e.ctrlKey
+          ? isolateLegendRow(this.mmLegend, i)
+          : toggleLegendRow(this.mmLegend, i);
+        this.renderMinimap(body);
+      });
+      legendBox.appendChild(item);
+    });
+    body.appendChild(legendBox);
+
+    const btnRow = document.createElement('div');
+    btnRow.style.cssText = 'margin-top:6px;display:flex;gap:4px;flex-wrap:wrap';
+    const mkBtn = (text: string, on: boolean, onClick: () => void): void => {
+      const b = document.createElement('button');
+      b.className = 'ottd-btn ghost';
+      b.style.cssText = `font-size:10px;padding:2px 6px;opacity:${on ? '1' : '0.55'}`;
+      b.textContent = text;
+      b.addEventListener('click', () => { onClick(); this.renderMinimap(body); });
+      btnRow.appendChild(b);
+    };
+    mkBtn('Show all', true, () => { this.mmLegend = setAllShown(this.mmLegend, true); });
+    mkBtn('Hide all', true, () => { this.mmLegend = setAllShown(this.mmLegend, false); });
+    mkBtn('Town names', this.mmOverlays.townNames,
+      () => { this.mmOverlays.townNames = !this.mmOverlays.townNames; });
+    mkBtn('Heights', this.mmOverlays.heights,
+      () => { this.mmOverlays.heights = !this.mmOverlays.heights; });
+    body.appendChild(btnRow);
+
+    // pU overlay labels: town names drawn straight onto the map canvas.
+    if (this.mmOverlays.townNames) {
+      ctx.font = `${Math.max(8, 7 * scale)}px sans-serif`;
+      ctx.fillStyle = '#ffffff';
+      ctx.strokeStyle = 'rgba(0,0,0,0.8)';
+      ctx.lineWidth = 2;
+      ctx.textAlign = 'center';
+      for (const t of this.sim.state.townManager.towns.values()) {
+        const x = map.tileX(t.xy) * scale;
+        const y = map.tileY(t.xy) * scale;
+        ctx.strokeText(t.name, x, y);
+        ctx.fillText(t.name, x, y);
+      }
+    }
+
     const legend = document.createElement('div');
     legend.style.cssText = 'margin-top:8px;font-family:var(--font-mono);font-size:10px;color:var(--ink-faint);letter-spacing:.5px';
-    legend.textContent = `${map.sizeX}×${map.sizeY} · seed ${this.sim.state.seed.toString(16)}`;
+    const heights = this.mmOverlays.heights
+      ? ` · max height ${Math.max(...Array.from(map.height))}`
+      : '';
+    legend.textContent = `${map.sizeX}×${map.sizeY} · seed ${this.sim.state.seed.toString(16)}${heights}`;
     body.appendChild(legend);
   }
 }

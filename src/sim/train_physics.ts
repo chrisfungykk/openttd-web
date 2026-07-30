@@ -37,6 +37,17 @@ export interface ConsistPart {
   cargoWeight: number;
   /** Slope flags: 1 = going up, -1 = going down, 0 = level. */
   slopeDir: number;
+  /**
+   * Refitted cargo id (pV, CmdRefitVehicle). Null/absent = the spec's default
+   * cargo. Never set by the corpus, so hashes stay byte-identical until a
+   * refit command runs.
+   */
+  refitCargo?: string | null;
+}
+
+/** The cargo a consist part actually carries — the refit override, else the spec. */
+export function partCargo(part: ConsistPart): string | null {
+  return part.refitCargo ?? part.spec.cargo;
 }
 
 /** Cached consist physics (PowerChanged + CargoChanged). */

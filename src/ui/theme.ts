@@ -205,54 +205,85 @@ const CSS = `
 }
 .ottd-tbtn:hover[data-tip]::after { opacity: 1; transform: translateX(-50%) translateY(0); }
 
-/* ================= TOP MENU BAR (Phase C) ================= */
+/* ================= TOP MENU BAR (Phase C · redesigned Phase M) ================= */
 .ottd-menubar {
-  position: absolute; top: 0; left: 0; right: 0; height: 34px; z-index: 30;
-  display: flex; align-items: stretch; gap: 2px; padding: 0 6px;
-  background: linear-gradient(180deg, var(--bg-2), var(--bg-1));
+  position: absolute; top: 0; left: 0; right: 0; height: 40px; z-index: 30;
+  display: flex; align-items: center; gap: 3px; padding: 0 8px;
+  background: #11161dcc;
   border-bottom: 1px solid var(--line-2);
-  box-shadow: var(--shadow), inset 0 1px 0 #ffffff08;
-  backdrop-filter: blur(10px) saturate(1.2);
+  box-shadow: 0 6px 24px -10px rgba(0,0,0,.6), inset 0 1px 0 #ffffff0c;
+  backdrop-filter: blur(16px) saturate(1.4);
+  -webkit-backdrop-filter: blur(16px) saturate(1.4);
   font-family: var(--font-display); font-size: 13px; letter-spacing: .3px;
   user-select: none;
 }
+/* brand mark — pulsing signal dot */
+.ottd-mb-brand { display: flex; align-items: center; padding: 0 8px 0 4px; }
+.ottd-mb-brand .dot {
+  width: 9px; height: 9px; border-radius: 50%;
+  background: radial-gradient(circle at 35% 35%, var(--go), #157a45);
+  box-shadow: 0 0 10px var(--go-soft), 0 0 0 3px #3fd17a12;
+  animation: mbpulse 3s ease-in-out infinite;
+}
+@keyframes mbpulse { 0%,100% { opacity: .85; } 50% { opacity: 1; box-shadow: 0 0 16px var(--go), 0 0 0 4px #3fd17a1f; } }
 .ottd-mb-menu {
   position: relative; display: flex; align-items: center;
-  padding: 0 12px; height: 34px; cursor: pointer;
-  color: var(--ink-dim); border: 0; background: transparent;
-  font: inherit; transition: background .12s, color .12s;
+  height: 30px; margin: 0 1px; cursor: pointer;
+  color: var(--ink-dim); border: 0; background: transparent; font: inherit;
 }
-.ottd-mb-menu:hover { color: var(--ink); background: var(--bg-3); }
-.ottd-mb-menu.open { color: var(--ink); background: var(--bg-3); }
-.ottd-mb-menu::after { content: '▾'; margin-left: 5px; font-size: 9px; opacity: .6; }
+.ottd-mb-menu .mb-head-in {
+  display: flex; align-items: center; gap: 7px;
+  padding: 0 11px; height: 30px; border-radius: 8px;
+  transition: background .14s, color .14s, box-shadow .14s;
+}
+.ottd-mb-menu:hover .mb-head-in { color: var(--ink); background: #ffffff0a; box-shadow: inset 0 0 0 1px #ffffff0a; }
+.ottd-mb-menu.open { color: var(--ink); }
+.ottd-mb-menu.open .mb-head-in { background: #ffffff10; box-shadow: inset 0 -2px 0 var(--go), inset 0 0 0 1px #ffffff0d; }
+.ottd-mb-menu .mb-ico { opacity: .85; flex: 0 0 auto; }
+.ottd-mb-menu .mb-chev { opacity: .55; transition: transform .16s ease, opacity .14s; }
+.ottd-mb-menu.open .mb-chev { transform: rotate(180deg); opacity: .9; }
 .ottd-menu {
-  position: absolute; top: 34px; left: 0; min-width: 180px; z-index: 41;
-  display: none; flex-direction: column; padding: 4px;
-  background: linear-gradient(180deg, var(--bg-2), var(--bg-1));
-  border: 1px solid var(--line-2); border-radius: 0 0 var(--r) var(--r);
+  position: absolute; top: 42px; left: 0; min-width: 210px; z-index: 41;
+  display: none; flex-direction: column; padding: 5px;
+  background: #141b24f2;
+  border: 1px solid var(--line-2); border-radius: 10px;
   box-shadow: var(--shadow);
+  backdrop-filter: blur(18px) saturate(1.3);
+  -webkit-backdrop-filter: blur(18px) saturate(1.3);
 }
-.ottd-mb-menu.open .ottd-menu { display: flex; }
+.ottd-mb-menu.open .ottd-menu { display: flex; animation: winpop .12s ease-out both; }
 .ottd-menuitem {
-  display: flex; align-items: center; justify-content: space-between; gap: 24px;
-  padding: 6px 10px; border-radius: 5px; cursor: pointer;
+  display: flex; align-items: center; gap: 10px;
+  padding: 0 10px; height: 30px; border-radius: 7px; cursor: pointer;
   color: var(--ink-dim); font: inherit; background: transparent; border: 0; text-align: left;
   transition: background .1s, color .1s;
 }
-.ottd-menuitem:hover, .ottd-menuitem.focus { background: var(--bg-3); color: var(--ink); }
-.ottd-menuitem .hk { color: var(--ink-faint); font-family: var(--font-mono); font-size: 11px; }
-.ottd-menusep { height: 1px; margin: 4px 6px; background: var(--line); }
-/* left-side direct controls (pause / speed) */
-.ottd-mb-ctl { display: flex; align-items: center; gap: 3px; margin-left: auto; padding-left: 6px; }
-.ottd-mb-ctl .ottd-mb-btn {
-  height: 24px; min-width: 30px; padding: 0 8px; border-radius: 6px;
-  border: 1px solid var(--line); background: var(--bg-3); color: var(--ink-dim);
-  font: inherit; font-size: 12px; cursor: pointer; display: grid; place-items: center;
-  transition: background .12s, color .12s, border-color .12s;
+.ottd-menuitem .mb-slot { flex: 0 0 18px; display: grid; place-items: center; opacity: .8; }
+.ottd-menuitem .mb-lbl { flex: 1 1 auto; }
+.ottd-menuitem:hover, .ottd-menuitem.focus { background: var(--go-soft); color: var(--ink); }
+.ottd-menuitem:hover .mb-slot, .ottd-menuitem.focus .mb-slot { color: var(--go); opacity: 1; }
+.ottd-menuitem .hk {
+  color: var(--ink-faint); font-family: var(--font-mono); font-size: 10.5px;
+  border: 1px solid var(--line); border-radius: 5px; padding: 1px 6px; background: #00000030;
 }
-.ottd-mb-ctl .ottd-mb-btn:hover { color: var(--ink); border-color: var(--line-2); }
-.ottd-mb-ctl .ottd-mb-btn.active { background: var(--go-soft); color: var(--go); border-color: #3fd17a55; }
-.ottd-mb-ctl .speed { font-family: var(--font-mono); min-width: 40px; }
+.ottd-menusep { height: 1px; margin: 5px 10px; background: var(--line); }
+/* right-side direct controls (pause / speed) — joined segmented group */
+.ottd-mb-ctl {
+  display: flex; align-items: stretch; margin-left: auto;
+  border: 1px solid var(--line); border-radius: 8px; overflow: hidden; background: #00000026;
+}
+.ottd-mb-ctl .ottd-mb-btn {
+  height: 28px; min-width: 34px; padding: 0 10px; border: 0; border-radius: 0;
+  background: transparent; color: var(--ink-dim);
+  font: inherit; font-size: 12px; cursor: pointer; display: grid; place-items: center;
+  transition: background .12s, color .12s;
+}
+.ottd-mb-ctl .ottd-mb-btn + .ottd-mb-btn { border-left: 1px solid var(--line); }
+.ottd-mb-ctl .ottd-mb-btn:hover { color: var(--ink); background: #ffffff0a; }
+.ottd-mb-ctl .pause.paused { background: #f5a62322; color: #f5a623; animation: mbpause 1.4s ease-in-out infinite; }
+@keyframes mbpause { 0%,100% { background: #f5a62318; } 50% { background: #f5a6233a; } }
+.ottd-mb-ctl .speed { font-family: var(--font-mono); min-width: 40px; letter-spacing: .5px; }
+.ottd-mb-ctl .speed.active { background: var(--go-soft); color: var(--go); }
 
 /* ================= BOTTOM STATUS BAR ================= */
 .ottd-status {
