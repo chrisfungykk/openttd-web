@@ -1,3 +1,96 @@
+# Roadmap v4 — SOTA UI/UX + full-function (2026-07-30)
+
+Design: `docs/superpowers/specs/2026-07-30-sota-uiux-design.md`. Sim parity is deep (946 tests, 84 commands, save v7) but presentation lags: capped retro sprite mode, no window resize/close/dropdowns, dead livery hook, keyboard tools bypass the FSM. This run: full OpenTTD function coverage + SOTA UI/UX, dual visual tiers (retro OpenGFX default + modern 3D), benchmarked against openttd.org/screenshots.
+
+**Status (2026-07-30): docs shipped, RUN V phase V1a starting.**
+
+Four RUNs, ~24 phases, sizes S/M/L (≈ session fractions). **Every phase gate:** `npm run typecheck && npm run lint && npm test && npm run determinism && npm run build` + (RUN V) `gstack /browse` headless screenshot QA against a benchmark scene, then PROGRESS.md entry, commit + push + tag `v0.42+`, STOP for review.
+
+## RUN V — Screenshot tier (visual identity)
+
+### V1a — Retro renderer core (M)
+Kill the 6000-`THREE.Sprite` cap and `sprite_billboard.ts` per-sprite materials; rebuild on a **texture atlas + instanced quads** (one draw call family per atlas, not per sprite). Exact DOS palette (already ported, `palette.ts`) stays the source of truth. Add **company-colour (2CC) remap**: source palette range 198-215 (`PALETTE_RECOLOUR_START`..+8, `table/palettes.h`) resolved per-instance against each company's chosen `Colours` gradient (`table/palettes.h` `_colour_gradient`), analogous to `InstancePool.setColorAt` but for the retro atlas material. Iso-camera + retro tier become the **landing default**; add the tier toggle to `landing.ts` and keep the in-game `R` hotkey. Upstream cites: `src/table/palettes.h` (palette + colour gradient + `Colours` enum), `src/core/palette_func.h/.cpp` (recolour resolution), `src/spritecache.h` (sprite id numbering, already used by `grf_assets.ts`). Our files: `src/render/retro.ts`, `src/render/sprite_billboard.ts` (rework), `src/render/grf_assets.ts` (atlas packing helper), `src/render/palette.ts` (add 2CC table), `src/ui/landing.ts` (default + toggle), `src/app/main.ts` (wire). Spec: `docs/spec/39-retro-renderer.md`. Acceptance: no sprite-count cap on a 256² map, the 2CC remap produces distinct correct pixels per `Colours` value (vitest — the sim has no multi-company colour state yet, GAP_CODE row 6/RUN S4, so live in-game company differentiation is a V1b/V1c-and-later concern once vehicle/depot sprites consume the mechanism), landing shows retro by default with a working toggle, determinism snapshot untouched (render-only). Vitest: palette remap function, atlas packing math.
+
+### V1b — Retro coverage: infrastructure (L)
+Extend the V1a atlas pipeline to rail/road/bridges/stations/depots sprites (multi-tile pieces, orientation variants). Upstream cites: sprite ids from `table/*_land.h`/`build.h` groups already probed by `tools/contact.ts`-style scans. Our files: `src/render/retro.ts` (tile-piece sprite selection), new `src/render/retro_infra.ts`. Acceptance: a built rail/road/station network renders fully in retro tier with correct piece orientation; `/browse` screenshot vs a rail-junction benchmark scene.
+
+### V1c — Retro coverage: vehicles + industries + water (L)
+All 4 vehicle types with motion/direction frames, industry tile sets, water/coast tiles — closes the "mixed art style" frame problem (some entities 3D while others sprite). Upstream cites: vehicle sprite groups (`table/engines.h` sprite ids), industry tile sprite tables. Our files: `src/render/retro.ts`, `src/render/retro_vehicles.ts` (new), `src/render/retro_industry.ts` (new). Acceptance: full scene (trains/RVs/ships/aircraft + industries + coast) renders sprite-only with no 3D fallback entities visible in retro tier.
+
+### V2 — In-world labels (M)
+Both tiers: town/station/waypoint/sign name labels, floating cost/income text on transactions, error click-to-locate, live-refreshing sign list. Upstream cites: `viewport_sprite_sorter`/`misc_gui.cpp` label draw logic (behavior reference only — we use HTML/CSS overlay labels, not native blitter text). Our files: new `src/render/labels.ts` (world→screen projection helper), `src/ui/labels_overlay.ts` (new HTML layer), wire into `main.ts` render loop. Acceptance: labels track camera correctly at all zoom/rotation states; sign list live-updates.
+
+### V3 — Effects + motion (M)
+12 upstream effect types (chimney/steam/diesel smoke, sparks, crash, bulldozer, bubbles per `effectvehicle_cmd.cpp` / `effectvehicle_type.h` type table), wheel/prop/rotor spin, ship wake/bobbing, and **wire the dead `InstancePool.setColorAt` livery hook** for 3D-tier vehicle company colours. Our files: new `src/render/effects.ts`, updates to `src/render/vehicles.ts`/train/RV/ship/aircraft renderers for spin + livery calls. Acceptance: each effect type triggers on its sim event; 3D-tier vehicles show company colour.
+
+### V4 — Terrain/climate polish, 3D tier (M)
+Ground textures per climate (temperate/arctic/tropic/toyland), tree-type silhouettes, snowline blend, desert/rainforest edge, toyland pass. Upstream cites: `table/build_industry.h`/tile type per climate (reference only — texture *content* is asset-sourced per `assets/ATTRIBUTION.md`, texture *placement rules* like snowline height come from `landscape.cpp`/`clear_map.h`). Our files: `src/render/terrain.ts` (texture layer), asset additions. Acceptance: all 4 climates visually distinct; snowline moves with `snow_line_height`.
+
+### V5 — Transparency toolbar + benchmark harness (M)
+9 transparency toggles + ctrl-locks (`transparency_gui.cpp` `TO_*` enum, both tiers), zoom-level detail rules (LOD what's drawn at each zoom step), the 5-8 saved benchmark scenes, and the `/browse` screenshot QA harness script. Our files: new `src/ui/transparency.ts`, `tools/benchmark-scenes/` (new, saved games + QA script). Acceptance: each `TO_*` toggle hides the right layer in both tiers; harness runs headless and saves comparable screenshots.
+
+## RUN U — Window/UX SOTA
+
+### U1 — Window system 2.0 (L)
+Close/resize/sticky/pin buttons on every `PixWindow`, smart spawn placement (no fully-overlapping stacks), position persistence (localStorage), **dropdown popup widget** (the pix engine's dropdown widget type renders but has no popup — add it, then migrate every cycling-button window to it), rich tooltips everywhere. **Delete the dead HTML-window branch** (`src/ui/*` non-pix windows found unreachable in GAP_SCREENS audit) and dead CSS in `theme.ts`; unify to a single window stack. Our files: `src/ui/pix/window.ts`, `src/ui/pix/dropdown.ts` (new), `src/ui/pix/tooltip.ts` (new), deletions across `src/ui/`. Acceptance: every open window closes/resizes/persists position; no dead-code window path remains; typecheck/lint catch the deletions cleanly.
+
+### U2 — Command palette + hotkey registry (M)
+Ctrl+K palette (every command/window/tool fuzzy-searchable), hotkey registry wiring the unwired `menubar_model.hotkeyFor` + F-keys, remappable + persisted; retire the 1-5/T/G/B/X keyboard-tool bypass into the real tool FSM. Our files: new `src/ui/command_palette.ts`, `src/app/hotkeys.ts` (new registry), `src/app/main.ts` (remove bypass, route through FSM). Acceptance: palette finds and executes every registered command/window; every hotkey re-bindable and persists across reload; no keyboard path skips the tool FSM.
+
+### U3 — Build pickers (L)
+Rail-station platform/length/class picker + coverage highlight, signal-type + drag-density picker, bridge-type list, depot orientation picker, tree grid + forest modes, object/house pickers, fund-industry + found-town player windows. Upstream cites: `WID_BRAS_*`/`WID_BS_*`/`WID_BBS_*` (already catalogued in GAP_SCREENS.md rows for `WC_BUILD_STATION`/`WC_BUILD_SIGNAL`/`WC_BUILD_BRIDGE`). Our files: new `src/ui/pickers/*.ts`, wire into existing `toolbar_rail.ts`/`toolbar_road.ts`/`toolbar_water.ts`/`toolbar_land.ts`. Acceptance: each GAP_SCREENS "✗" row under these windows flips to "✓".
+
+### U4 — Vehicle windows (M)
+Build-vehicle spec panel + sort/filter/hide/rename, engine preview, vehicle-view follow-cam window, refit-in-order + shared-order list. Our files: new `src/ui/vehicle_build.ts`, `src/ui/vehicle_view.ts`, extend `src/ui/orders_edit.ts`. Acceptance: buy-vehicle window shows full spec panel with working filters; follow-cam tracks a selected vehicle.
+
+### U5 — Settings tree + worldgen polish (M)
+Settings tree (search + Basic/Advanced/All/Changed restrict tabs), date picker, textfile viewer, currency/options; worldgen town/industry density + start-date pickers on landing. Our files: new `src/ui/settings_tree.ts`, `src/ui/landing.ts` (worldgen options). Acceptance: settings search filters live; landing worldgen options round-trip into the generated map.
+
+### U6 — Extra viewport + cargo diagrams (M)
+Extra detached viewport window (`WC_EXTRA_VIEWPORT`, `WID_EV_*`), industry-cargoes chain diagram, town-cargo graph. Our files: new `src/ui/extra_viewport.ts`, `src/ui/cargo_chain.ts`. Acceptance: detached viewport independently pans/zooms; cargo chain diagram matches `data/industries.ts` production/accepts graph.
+
+### U7 — News presentation + onboarding (M)
+Auto-popup styles (Thin/Small/Normal/Vehicle/Company per `news_type.h`), status-bar ticker, per-type message settings; onboarding hints + empty states. Our files: `src/ui/news.ts` (rework), new `src/ui/onboarding.ts`. Acceptance: each news style renders distinctly; first-run empty states show hints, dismissable and persisted.
+
+### U8 — Touch + responsive (M)
+Pointer events on the pix canvas + camera (pinch-zoom, drag-build), menubar overflow, tablet layout. Our files: `src/render/camera.ts` (pointer events), `src/ui/menubar.ts` (overflow), `theme.ts` (responsive breakpoints). Acceptance: pinch-zoom and drag-build work on a touch-emulated `/browse` session; menubar collapses cleanly under narrow width.
+
+## RUN S — Sim completion
+
+### S1 — Cargodist (L) — GAP_CODE #1
+Link graph + MCF (multi-commodity flow) solver, deterministic async join (matches upstream's background-thread linkgraph job, but single-threaded deterministic). Upstream cites: `src/linkgraph/*` (8 files). Our files: new `src/sim/linkgraph.ts` extension (skeleton already exists per grep), `src/sim/commands/` linkgraph job tick. Spec: new `docs/spec/40-cargodist.md`. Acceptance: demand-flow routing measurably changes cargo destinations vs FIFO; determinism replay byte-identical given the job is deterministic-ordered.
+
+### S2 — Linkgraph UI (M)
+Viewport flow overlay + legend, smallmap LINKSTATS mode (GAP_SCREENS `WC_SMALLMAP` "✗" row). Our files: `src/ui/minimap_modes.ts` (add LINKSTATS), new `src/render/linkgraph_overlay.ts`. Acceptance: LINKSTATS mode renders flow lines sized by cargo volume.
+
+### S3 — Aircraft FTA wiring (M)
+Wire the already-transcribed 7/7 airport FTA tables (`data/airport_fta.ts`) into live aircraft tick movement (GAP_CODE row 3). Upstream cites: `src/aircraft_cmd.cpp`, `src/airport_movement.cpp` (state-machine tick). Our files: `src/sim/watervehicles.ts` (aircraft tick path). Acceptance: aircraft visibly taxi/queue/take off through the FTA graph, not a simplified path; oracle fixtures for a full FTA traversal.
+
+### S4 — Bankruptcy/buyout (M)
+`CmdBuyCompany` + remaining company lifecycle commands, buy-company window, company face/livery windows (GAP_CODE row 6). Upstream cites: `src/company_cmd.cpp`. Our files: new `src/sim/commands/company_lifecycle.ts`, `src/ui/buy_company.ts`, `src/ui/company_face.ts`. Acceptance: an AI-less bankrupt company can be bought out; new company/face windows functional.
+
+### S5 — Timetable editing (M)
+5 timetable edit commands (`CmdChangeTimetable`/`BulkChange`/`SetVehicleOnTime`/`SetTimetableStart`/`AutofillTimetable`) + `WC_VEHICLE_TIMETABLE` window, start-date picker integration with U5. Our files: `src/sim/commands/timetable.ts` (new edit commands), `src/ui/timetable_window.ts` (new). Acceptance: player can edit + autofill a vehicle's timetable in-game; GAP_CODE row 7 flips ported.
+
+### S6 — Small orphans (M)
+Generic objects (lighthouse/transmitter + picker, GAP_CODE row 9), ship depots (`CmdBuildShipDepot`, row 10), convert-rail/road (row 11), move-sign, `.sav` import slice 2 (vehicles/orders/companies/industries payloads, row 8). Our files: `src/sim/commands/objects.ts` (new), `src/sim/water.ts` (ship depot), `src/sim/rail.ts`/`road.ts` (convert), `src/sim/save_import.ts` (slice 2). Acceptance: GAP_CODE rows 8/9/10/11 all flip to ported.
+
+## RUN P — Pillars
+
+### P1 — NewGRF management UI (L)
+Local `.grf` file add (file picker + drag-drop), reorder, parameters window, presets, apply→sim pipeline. Our files: new `src/ui/newgrf_manager.ts`, wire into `src/render/grf_assets.ts` loading path + `src/sim/newgrf.ts` param application. Acceptance: a user-provided `.grf` loads, reorders, and its params affect the sim.
+
+### P2 — NewGRF sprites → retro billboards (M)
+NewGRF-provided sprites render as live retro-tier billboards (not just base OpenGFX); sprite-aligner/inspect debug windows. Our files: `src/render/retro.ts` (NewGRF sprite source), new `src/ui/sprite_inspector.ts`. Acceptance: a loaded NewGRF's custom sprites appear in-world in retro tier.
+
+### P3 — GS host wiring (L)
+Goals list + goal question, story book, league, GS config windows over the existing GS command framework (goal/story/league commands already catalogued as GS-only in GAP_CODE). Our files: new `src/ui/goals.ts`, `src/ui/story_book.ts`, `src/ui/league.ts`, `src/ui/gs_config.ts`, `src/sim/gs_host.ts` (wiring). Acceptance: a GS script can post a goal/story/league update and it renders live.
+
+### P4 — Built-in tutorial (M)
+Built-in TS tutorial script (using the P3 GS host) + tutorial UX (contextual highlights), closing the onboarding plank from U7. Our files: new `src/sim/scripts/tutorial.ts`, `src/ui/onboarding.ts` (extend with highlight targeting). Acceptance: a first-time player can complete the built-in tutorial end to end via on-screen contextual prompts.
+
+---
+
 # Roadmap v3 — ACTIVE RUN: Builds-Parity (2026-07-22)
 
 Construction is the weakest subsystem (single-tile commands, keyboard-only, no toolbars/drag/ghost/demolish, ~15 windows missing). This run makes the game **mouse-buildable** then deepens build sim + windows. Replaces RV/ship/aircraft timetables as the next multi-phase run (timetables → backlog below). Design: `docs/superpowers/specs/2026-07-22-builds-parity-design.md`. Plan: `docs/superpowers/plans/2026-07-22-builds-parity-track-u.md`.

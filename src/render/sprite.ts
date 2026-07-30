@@ -7,14 +7,21 @@
  */
 
 import type { DecodedSprite } from '../sim/newgrf_sprite';
-import { DOS_PALETTE } from './palette';
+import { DOS_PALETTE, remapPaletteIndex } from './palette';
 
 /**
  * Pack a decoded sprite into RGBA bytes (width×height×4, row-major).
  * `indexed` sprites resolve `m` through the palette; otherwise the RGB channels are
  * used directly. Fully transparent pixels (`a === 0`, incl. magic blue) stay zeroed.
+ * `companyColour` (V1a, spec 39 §1), when set, remaps indices in the 2CC
+ * placeholder range through that company's gradient before the palette lookup.
  */
-export function spriteToRgba(sprite: DecodedSprite, indexed: boolean, palette: Readonly<Uint8Array> = DOS_PALETTE): Uint8Array {
+export function spriteToRgba(
+  sprite: DecodedSprite,
+  indexed: boolean,
+  palette: Readonly<Uint8Array> = DOS_PALETTE,
+  companyColour: number | null = null,
+): Uint8Array {
   const n = sprite.width * sprite.height;
   const out = new Uint8Array(n * 4);
   for (let i = 0; i < n; i++) {
@@ -22,7 +29,7 @@ export function spriteToRgba(sprite: DecodedSprite, indexed: boolean, palette: R
     if (a === 0) continue; // transparent
     const o = i * 4;
     if (indexed) {
-      const p = sprite.m[i]! * 4;
+      const p = remapPaletteIndex(sprite.m[i]!, companyColour) * 4;
       out[o] = palette[p]!;
       out[o + 1] = palette[p + 1]!;
       out[o + 2] = palette[p + 2]!;

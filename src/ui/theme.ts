@@ -158,6 +158,7 @@ const CSS = `
 }
 .ottd-btn.primary:hover { filter: brightness(1.06); }
 .ottd-btn.ghost { background: transparent; }
+.ottd-btn.ghost.active { background: var(--go-soft); color: var(--go); border-color: #3fd17a55; }
 .ottd-btn.block { width: 100%; }
 .ottd-btn .icon { font-size: 15px; }
 

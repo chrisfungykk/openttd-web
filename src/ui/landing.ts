@@ -6,6 +6,9 @@
 
 import type { LandscapeType } from '../sim/tgp';
 
+/** Roadmap v4 decision #1: dual visual tiers, retro OpenGFX default. */
+export type VisualTier = 'retro' | 'modern';
+
 export interface NewGameConfig {
   mode: 'new';
   seed: number;
@@ -19,10 +22,14 @@ export interface NewGameConfig {
   smoothness?: number;
   /** E2: decoded PNG heightmap (row-major grey 0..255). When set, replaces TGP noise. */
   heightmap?: { grey: Uint8Array; width: number; height: number } | undefined;
+  /** V1a: starting presentation tier (retro sprite billboards vs modern 3D). */
+  visualTier: VisualTier;
 }
 export interface LoadGameConfig {
   mode: 'load';
   file: File;
+  /** V1a: starting presentation tier (retro sprite billboards vs modern 3D). */
+  visualTier: VisualTier;
 }
 export type StartConfig = NewGameConfig | LoadGameConfig;
 
@@ -85,6 +92,14 @@ export function showLanding(parent: HTMLElement, onStart: (cfg: StartConfig) => 
       </header>
       <p class="ottd-tagline">A faithful, deterministic re-implementation of OpenTTD in TypeScript with
         a 3D presentation. Lay track, run trains, wire signals, and build an empire — every tick reproducible.</p>
+
+      <div class="ottd-field" style="flex-direction:row;align-items:center;gap:10px;margin-bottom:4px">
+        <label style="margin:0">Visual tier</label>
+        <div class="ottd-seedrow" role="group" aria-label="Visual tier">
+          <button type="button" id="lg-tier-retro" class="ottd-btn ghost" aria-pressed="true">◧ Retro (OpenGFX sprites)</button>
+          <button type="button" id="lg-tier-modern" class="ottd-btn ghost" aria-pressed="false">◨ Modern (3D)</button>
+        </div>
+      </div>
 
       <div class="ottd-cards">
         <section class="ottd-card">
@@ -182,6 +197,21 @@ export function showLanding(parent: HTMLElement, onStart: (cfg: StartConfig) => 
 
   $('#lg-reseed').addEventListener('click', () => { seedInput.value = String(randSeed()); });
 
+  // V1a: visual-tier toggle, retro pre-selected (Roadmap v4 decision #1).
+  let visualTier: VisualTier = 'retro';
+  const tierRetroBtn = $<HTMLButtonElement>('#lg-tier-retro');
+  const tierModernBtn = $<HTMLButtonElement>('#lg-tier-modern');
+  const setTier = (tier: VisualTier): void => {
+    visualTier = tier;
+    tierRetroBtn.classList.toggle('active', tier === 'retro');
+    tierRetroBtn.setAttribute('aria-pressed', String(tier === 'retro'));
+    tierModernBtn.classList.toggle('active', tier === 'modern');
+    tierModernBtn.setAttribute('aria-pressed', String(tier === 'modern'));
+  };
+  tierRetroBtn.addEventListener('click', () => setTier('retro'));
+  tierModernBtn.addEventListener('click', () => setTier('modern'));
+  setTier('retro');
+
   const newTownsChk = $<HTMLInputElement>('#lg-newtowns');
   const terrainSel = $<HTMLSelectElement>('#lg-terrain');
   const seaSel = $<HTMLSelectElement>('#lg-sea');
@@ -208,6 +238,7 @@ export function showLanding(parent: HTMLElement, onStart: (cfg: StartConfig) => 
       seaLevel: Number(seaSel.value),
       smoothness: Number(smoothSel.value),
       heightmap,
+      visualTier,
     });
 
   $('#lg-start').addEventListener('click', () => {
@@ -221,7 +252,7 @@ export function showLanding(parent: HTMLElement, onStart: (cfg: StartConfig) => 
   $('#lg-load').addEventListener('click', () => fileInput.click());
   fileInput.addEventListener('change', () => {
     const file = fileInput.files?.[0];
-    if (file) dismiss({ mode: 'load', file });
+    if (file) dismiss({ mode: 'load', file, visualTier });
   });
 
   return root;

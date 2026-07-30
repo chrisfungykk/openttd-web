@@ -262,3 +262,22 @@ All other v1 subsystem assessments held under function-level scrutiny. The v1 *s
 | 11 | Convert rail/road, move-sign | CmdConvertRail/Road, CmdMoveSign | L | S | small orphan commands. |
 
 Cross-ref: GAP_SCREENS.md v2 backlog covers the UI-side; code items 2/4/5/7 directly unblock its rows 6/10/18 and the vehicle-management feature top-tier. Rows 2/4/5 are struck (v0.40.0 / v0.41.0 / v0.41.1), and their screen rows 6/10/18 with them. **Densest remaining: row 1 (cargodist/linkgraph), then 3 (aircraft FTA) and 6 (bankruptcy/buyout).**
+
+---
+
+## 6. v3 cross-ref — Roadmap v4 (2026-07-30)
+
+RUN S in `docs/ROADMAP.md` (Roadmap v4) is this backlog's execution track — each surviving row maps to one RUN S phase card, sized/scoped there:
+
+| Row | Item | Roadmap v4 phase |
+|---|---|---|
+| 1 | Cargodist / linkgraph | **S1** (solver) + **S2** (UI: viewport overlay + smallmap LINKSTATS, cross-ref'd from GAP_SCREENS `WC_SMALLMAP`) |
+| 3 | Aircraft-tick FTA integration | **S3** |
+| 6 | Company bankruptcy / buyout | **S4** (also unblocks GAP_SCREENS' implied `WC_BUY_COMPANY`, company face/livery windows) |
+| 7 | Player timetable editing | **S5** (5 commands) — the window half is GAP_SCREENS backlog row 7, wired together in S5 |
+| 8 | `.sav` import slice 2 | **S6** |
+| 9 | Generic objects | **S6** (also unblocks the `WC_BUILD_OBJECT` picker, folded into RUN U's **U3** build-picker phase) |
+| 10 | Ship depots | **S6** |
+| 11 | Convert rail/road, move-sign | **S6** |
+
+All 8 rows are covered by RUN S (S1–S6); none deferred further. RUN P's **P1** additionally depends on none of these rows (NewGRF param application is independent of sim-command completeness) but is sequenced after RUN S per the locked priority order (visual → windows/UX → sim completion → NewGRF → GS/tutorial).

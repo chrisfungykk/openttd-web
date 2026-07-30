@@ -1,6 +1,14 @@
 /**
  * Default OpenTTD DOS palette (256 RGBA entries) — table/palettes.h:13-108.
  * Generated (see gen); index 0 is transparent. Used to render 8bpp indexed sprites.
+ *
+ * Company-colour (2CC) remap (V1a, spec 39 §1): sprites that are team-colourable
+ * paint placeholder pixels in the 8-index range [PALETTE_CC_START, +RANGE) —
+ * palette.cpp:85-86 (`PALETTE_INDEX_CC_START`/`_END`, 198-205). `COLOUR_GRADIENT`
+ * (palette.cpp:388-391 `GetColourGradient()`, cross-checked against
+ * docs/company_colour_indexes.html) resolves each of the 16 `Colours`
+ * (gfx_type.h:282-302) to the 8 *destination* DOS_PALETTE indices its shades map
+ * to; `remapPaletteIndex` applies that before the normal RGB lookup.
  */
 
 export const DOS_PALETTE: Readonly<Uint8Array> = new Uint8Array([
@@ -70,3 +78,45 @@ export const DOS_PALETTE: Readonly<Uint8Array> = new Uint8Array([
   0, 0, 0, 255,  0, 0, 0, 255,  0, 0, 0, 255,  252, 252, 252, 255,
 
 ]);
+
+/** First raw palette index of the 8-index company-colour placeholder range. */
+export const PALETTE_CC_START = 198;
+/** Width of the company-colour placeholder range (8 shades). */
+export const PALETTE_CC_RANGE = 8;
+
+/**
+ * `Colours` (gfx_type.h:282-302) → 8 destination `DOS_PALETTE` indices
+ * (palette.cpp:388-391). Index order matches the upstream enum: 0=DARK_BLUE,
+ * 1=PALE_GREEN, 2=PINK, 3=YELLOW, 4=RED, 5=LIGHT_BLUE, 6=GREEN, 7=DARK_GREEN,
+ * 8=BLUE, 9=CREAM, 10=MAUVE, 11=PURPLE, 12=ORANGE, 13=BROWN, 14=GREY, 15=WHITE.
+ */
+export const COLOUR_GRADIENT: readonly (readonly number[])[] = [
+  [198, 199, 200, 201, 202, 203, 204, 205], // DARK_BLUE
+  [96, 97, 98, 99, 100, 101, 102, 103],     // PALE_GREEN
+  [42, 43, 44, 45, 46, 47, 48, 49],         // PINK
+  [62, 63, 64, 65, 66, 67, 68, 69],         // YELLOW
+  [179, 180, 181, 182, 183, 164, 165, 166], // RED
+  [154, 155, 156, 157, 158, 159, 160, 161], // LIGHT_BLUE
+  [82, 83, 84, 85, 206, 207, 208, 209],     // GREEN
+  [88, 89, 90, 91, 92, 93, 94, 95],         // DARK_GREEN
+  [146, 147, 148, 149, 150, 151, 152, 153], // BLUE
+  [114, 115, 116, 117, 118, 119, 120, 121], // CREAM
+  [128, 129, 130, 131, 132, 133, 134, 135], // MAUVE
+  [136, 137, 138, 139, 140, 141, 142, 143], // PURPLE
+  [64, 192, 193, 194, 195, 196, 197, 39],   // ORANGE
+  [32, 33, 34, 35, 36, 37, 38, 39],         // BROWN
+  [4, 5, 6, 7, 8, 9, 10, 11],               // GREY
+  [8, 9, 10, 11, 12, 13, 14, 15],           // WHITE
+];
+
+/**
+ * Resolve a raw sprite palette index through a company's 2CC gradient when it
+ * falls in the recolour placeholder range; every other index (and
+ * `companyColour === null`, meaning "no recolour") passes through unchanged.
+ */
+export function remapPaletteIndex(paletteIndex: number, companyColour: number | null): number {
+  if (companyColour === null) return paletteIndex;
+  const shade = paletteIndex - PALETTE_CC_START;
+  if (shade < 0 || shade >= PALETTE_CC_RANGE) return paletteIndex;
+  return COLOUR_GRADIENT[companyColour]?.[shade] ?? paletteIndex;
+}

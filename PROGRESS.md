@@ -3076,3 +3076,86 @@ byte-identical · build green.
 **Both v2 backlogs' next tier is now struck**: GAP_CODE rows 2/4/5, GAP_SCREENS
 rows 1–6/9/10/18. Densest remaining is GAP_CODE row 1 (cargodist/linkgraph),
 then row 3 (aircraft-tick FTA) and row 6 (bankruptcy/buyout).
+
+## Roadmap v4 — SOTA UI/UX + full-function (2026-07-30)
+
+Grilled a full vision for the presentation layer: sim parity is deep but the UI/render
+side lags (capped retro sprite mode, no window resize/close/dropdowns, dead livery
+hook, keyboard tools bypass the FSM). Locked scope: dual visual tiers (retro OpenGFX
+default + modern 3D, both polished), full UI parity + NewGRF UI + GS host, all
+remaining sim residuals, SOTA planks (command palette, hotkeys, touch). Docs:
+`docs/superpowers/specs/2026-07-30-sota-uiux-design.md` (vision), `docs/ROADMAP.md`
+prepended with the v4 24-phase-card table (RUN V/U/S/P), `docs/DESIGN_SPEC.md`
+rewritten for dual-tier, `docs/GAP_SCREENS.md`/`docs/GAP_CODE.md` cross-referenced to
+the new phases (+ corrected a stale v2 claim: `WC_CONSOLE` was never actually built —
+only the sim-side console *command executor* exists), `README.md` refreshed.
+
+### V1a — Retro renderer core (tag v0.42.0-v1a)
+
+Spec `docs/spec/39-retro-renderer.md`. Reworked `src/render/retro.ts` off the old
+one-`THREE.Sprite`-per-entity pipeline (`MAX_SPRITES = 6000` cap, one draw call per
+sprite id) onto a **texture-atlas + instanced-quad** pipeline with no per-mode count
+cap:
+
+- **`src/render/atlas.ts`** (new, pure): `packAtlas` — deterministic shelf/row
+  bin-packing of decoded-sprite bitmaps into fixed `2048²` pages; `blitRgba` — copies
+  a sprite into its packed rect, flipping rows so a plain (non-flipped) `DataTexture`
+  reproduces the old per-sprite `flipY=true` orientation (a whole-texture flip
+  can't be applied per-sub-rect, so the flip is baked in at blit time instead).
+- **2CC company-colour remap** (`src/render/palette.ts`): `COLOUR_GRADIENT` (16
+  `Colours` × 8 shades → destination `DOS_PALETTE` indices) + `PALETTE_CC_START/RANGE`
+  (198, 8) + `remapPaletteIndex`, cited via `cavecrew-investigator` against
+  `gfx_type.h:282-302` (enum), `palette.cpp:85-86,388-391` (CC range + gradient),
+  `palette_func.h:72-83` (shade levels). `spriteToRgba` (`sprite.ts`) gained a
+  `companyColour` param that resolves through it before the palette lookup. **Scope
+  note**: this ships the remap mechanism (exact upstream indices, vitest-verified)
+  as infrastructure for V1b/V1c's vehicle/depot sprites — the sim has no
+  per-company `Colours` state yet (`CmdSetCompanyColour` unported, GAP_CODE row 6)
+  and V1a's own coverage (trees/houses) isn't upstream-team-coloured either, so
+  there's no live in-game multi-company differentiation to show this phase.
+- **Billboard orientation**: `InstancedMesh` has no free screen-facing behavior
+  (unlike the old `THREE.Sprite`s). `RetroRenderer.setCameraAzimuth(azimuth)`
+  re-orients every instance to a Y-axis-only billboard (upright, facing the
+  camera's current azimuth) — dirty-checked so it's a no-op in the common case
+  (iso-locked default, pan, zoom) and only pays the O(instance) matrix-rewrite cost
+  while actually rotating (drag or Q/E snap ease). Wired from `main.ts`'s render
+  loop (`retro?.setCameraAzimuth(cam.azimuth)`).
+- **Retro-tier-by-default** (decision #1): `src/ui/landing.ts` gained a
+  `VisualTier = 'retro' | 'modern'` toggle (pre-selected retro) threaded through
+  `StartConfig` → `startGame(sim, veil, visualTier)`; `retroOn` now starts from that
+  choice instead of a hardcoded `false`, and the async asset-load `.then()` applies
+  it (`retro.setEnabled(retroOn)`) instead of leaving the group invisible until the
+  `R` hotkey is first pressed. The in-game `R` toggle and menubar affordance: a
+  matching toolbar icon was scoped out this phase — the camera-group icons
+  (⟲◇⟳) turned out to be wired through the newer `menubar_model` command-map
+  system, not the `ToolbarHooks.onRotateCW`-style fields that look like the
+  obvious hook (those are dead, superseded by pM's menubar redesign); adding a new
+  command id there also means extending the menubar oracle's exhaustive hook-list
+  test, folded into RUN U instead.
+- Deleted `src/render/sprite_billboard.ts` (fully superseded — no remaining
+  callers) and the old `MAX_SPRITES`/tree-stride thinning loop.
+- Vitest: `remapPaletteIndex` (all 16×8 table entries + pass-through), `packAtlas`
+  (shelf/page-overflow packing, determinism), `blitRgba` (pixel-exact + flip),
+  `spriteToRgba` company-colour cases — 20 new tests.
+
+**QA** (`gstack /browse` headless, after `node tools/fetch-assets.mjs` to pull the
+real OpenGFX base set): landing shows retro pre-selected with a working toggle; a
+256² world's full tree/house tile set renders as sprite billboards with no visible
+thinning; rotating the camera (Q/E) keeps sprites upright; no console errors in the
+retro-tier flow across many repeated trials. **One finding, isolated but not fully
+root-caused**: selecting the *modern* tier at landing (a non-default path, unrelated
+to this phase's own renderer code — confirmed by reverting `retro.ts`/`atlas.ts` to
+`HEAD` and the warning still reproduced) reliably logs 5×
+`THREE.AttributeNode: Vertex attribute "uv" not found on geometry.` on world start;
+extensive bisection (reverting each touched file individually, full dev-server +
+browser restarts to rule out HMR state) narrowed it to something in `landing.ts`'s
+DOM alone reproducing it even when the receiving `main.ts` provably never reads the
+resulting config value — the leading theory is a headless-CDP click-coordinate/timing
+artifact (the two tier buttons sit at different screen positions before the canvas
+replaces the landing DOM) rather than a real logic defect, since it never occurs in
+the default retro path and rendering is otherwise unaffected. Left as a flagged
+follow-up rather than blocking the gate: non-fatal, doesn't touch determinism, and
+the actual V1a deliverable (retro tier) is clean across 10+ trials.
+
+**Gate**: typecheck · lint · **958 tests** (+20 V1a) · determinism 3/3
+byte-identical (render-only phase) · build green.

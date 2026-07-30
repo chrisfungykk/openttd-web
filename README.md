@@ -1,8 +1,8 @@
 # OpenTTD Web
 
-A faithful, from-scratch **TypeScript reimplementation of OpenTTD** that runs natively in the browser — no Emscripten, no WASM compile of the C++ binary. The simulation core is ported subsystem-by-subsystem from the [OpenTTD](https://github.com/OpenTTD/OpenTTD) source (pinned at 15.3) for exact gameplay fidelity, while the presentation layer is rebuilt in 3D with Three.js: PBR materials, orbitable camera with isometric lock, progressive asset fidelity.
+A faithful, from-scratch **TypeScript reimplementation of OpenTTD** that runs natively in the browser — no Emscripten, no WASM compile of the C++ binary. The simulation core is ported subsystem-by-subsystem from the [OpenTTD](https://github.com/OpenTTD/OpenTTD) source (pinned at 15.3) for exact gameplay fidelity. The presentation layer is **dual-tier**: a retro tier renders the classic OpenGFX pixel-art sprites (DOS palette, company-colour remap) as an instanced-quad billboard world, and a modern tier renders the same world in 3D with Three.js (PBR materials, orbitable camera with isometric lock, progressive asset fidelity). Both tiers share one sim and one window/UI layer; switch anytime from the landing screen or in-game.
 
-> **Status: playable.** All 19 planned phases (P0–P18) are substantially implemented, plus a camera/perf/towns polish run (C1/R1/T1/T2). **402 tests green** (oracle fixtures + byte-identical determinism replay). A new game generates a TGP world, you lay rail/road/water, run trains/road-vehicles/ships/aircraft, wire signals, serve towns and industries, and watch a deterministic economy tick — all in a 3D Three.js presentation. See [docs/ROADMAP.md](docs/ROADMAP.md) for what's shipped vs the remaining backlog.
+> **Status: playable, presentation-layer SOTA push underway.** All 19 original phases (P0–P18) plus a Builds-Parity run (Track U/B/W/T) are shipped. **958 tests green** (oracle fixtures + byte-identical determinism replay), 84 sim commands, save format v7. A new game generates a TGP world, you lay rail/road/water, run trains/road-vehicles/ships/aircraft, wire signals, serve towns and industries, and watch a deterministic economy tick. **Roadmap v4** (`docs/ROADMAP.md`) is the active plan: full OpenTTD function coverage + SOTA UI/UX (window system 2.0, command palette, touch/responsive), benchmarked against the openttd.org screenshot gallery.
 
 This is a study project: the goal is to learn, document, and demonstrate how a full C++ game of OpenTTD's scale can be faithfully ported to the modern web platform.
 
@@ -15,7 +15,7 @@ This is a study project: the goal is to learn, document, and demonstrate how a f
 - **5** builds a demo rail line; **1–4** rail, **T/G** raise/lower, **B** tree, **X** clear at the cursor.
 - **Space** pause, **1×/2×/4×** speed on the toolbar, **P** performance HUD, **O** bloom, **Ctrl+S** save.
 - **6** plants one of every entity (dock/ship/airport/aircraft/industries/tram/crossing) at map centre for a look.
-- **R** toggles **retro sprite mode** (classic OpenGFX pixel-art billboards) — run `node tools/fetch-assets.mjs` first to download the freely-licensed OpenGFX base set into `public/assets/opengfx/`.
+- **R** toggles the **modern 3D tier** on/off — **retro sprite mode is the default** (classic OpenGFX pixel-art billboards, unbounded map coverage, company-colour remap). Run `node tools/fetch-assets.mjs` first to download the freely-licensed OpenGFX base set into `public/assets/opengfx/`; the landing screen also offers the tier toggle before a game starts.
 - Toolbar windows: Finances, Vehicles, Stations, Industries, Towns, Map. Map sizes 64²–256² (512² pending a real-GPU perf pass).
 
 ## Why this is different
@@ -39,7 +39,7 @@ See [docs/TECH_SPEC.md](docs/TECH_SPEC.md) and [docs/ROADMAP.md](docs/ROADMAP.md
 ```bash
 npm install
 npm run dev          # dev server
-npm test             # full suite (oracle fixtures + determinism) — 402 tests
+npm test             # full suite (oracle fixtures + determinism) — 958 tests
 npm run determinism  # determinism replay suite only
 npm run typecheck    # tsc strict
 npm run lint         # eslint incl. sim-boundary determinism rules

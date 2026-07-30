@@ -36,7 +36,7 @@ import { ROAD_ENGINES } from '../sim/data/road_engines';
 import { makeCanal, makeLockTile, LockPart } from '../sim/water';
 import { SHIP_ENGINES, AIRCRAFT_ENGINES } from '../sim/data/water_air_engines';
 import { installTheme } from '../ui/theme';
-import { showLanding, type StartConfig } from '../ui/landing';
+import { showLanding, type StartConfig, type VisualTier } from '../ui/landing';
 import { PerfHud } from '../ui/perf_hud';
 import { PixCanvas } from '../ui/pix/canvas';
 import { PixWindowManager, type PixWindow } from '../ui/pix/window';
@@ -151,10 +151,10 @@ async function boot(cfg: StartConfig): Promise<void> {
     sim.state.townManager.generateTowns(Math.max(2, cfg.size >> 6));
     sim.state.industryManager.generate(Math.max(4, cfg.size >> 5));
   }
-  await startGame(sim, veil);
+  await startGame(sim, veil, cfg.visualTier);
 }
 
-async function startGame(sim: Simulation, veil: HTMLElement): Promise<void> {
+async function startGame(sim: Simulation, veil: HTMLElement, visualTier: VisualTier = 'retro'): Promise<void> {
   (window as unknown as Record<string, unknown>)['sim'] = sim; // QA/debug access
   const map = sim.state.map;
   const mapSize = map.sizeX;
@@ -202,14 +202,18 @@ async function startGame(sim: Simulation, veil: HTMLElement): Promise<void> {
   let highlightStation: number | null = null;
   const particleRenderer = new ParticleRenderer(map, sim.state.industryManager);
   scene.add(particleRenderer.group);
-  // G-P4 retro sprite mode: load the freely-licensed OpenGFX base set and build
-  // the sprite-billboard layer (toggle R). Async + best-effort — a failed fetch
-  // just leaves retro mode unavailable, the 3D game is unaffected.
+  // V1a: retro sprite mode (atlas + instanced quads, spec 39) is the DEFAULT
+  // presentation tier (Roadmap v4 decision #1) — load the freely-licensed
+  // OpenGFX base set and build the billboard layer as soon as it's ready.
+  // Async + best-effort — a failed fetch just leaves retro mode unavailable,
+  // the 3D game is unaffected (falls back to the modern tier).
   let retro: RetroRenderer | null = null;
   void loadGrfAssets(`${import.meta.env.BASE_URL}assets/opengfx/ogfx1_base.grf`)
     .then((assets) => {
       retro = new RetroRenderer(map, assets);
       scene.add(retro.group);
+      retro.setEnabled(retroOn); // apply the tier chosen at landing once assets are ready
+      retro.setCameraAzimuth(cam.azimuth);
       (window as unknown as Record<string, unknown>)['retro'] = retro;
     })
     .catch((e) => console.warn('OpenGFX assets unavailable — retro mode disabled', e));
@@ -1546,7 +1550,7 @@ async function startGame(sim: Simulation, veil: HTMLElement): Promise<void> {
   let accumulator = 0;
   let lastSkyRefresh = 0;
   let lastMonth = -1;
-  let retroOn = false;
+  let retroOn = visualTier === 'retro'; // V1a: retro is the default tier (Roadmap v4 decision #1)
   const seasonColor = new THREE.Color();
   let last = performance.now();
   let frames = 0;
@@ -1628,6 +1632,7 @@ async function startGame(sim: Simulation, veil: HTMLElement): Promise<void> {
     }
 
     cam.tick(dt / 1000);
+    retro?.setCameraAzimuth(cam.azimuth); // V1a: keep billboards facing the current view
     trainRenderer.update();
     roadRenderer.update();
     shipRenderer.update();

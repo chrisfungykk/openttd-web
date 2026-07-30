@@ -311,7 +311,7 @@ Upstream `WID_BRAS_*`: PLATFORM_DIR_X/Y, PLATFORM_NUM_1..7, PLATFORM_LEN_1..7, P
 | Settings tree + filter | OPTIONSPANEL, FILTER, EXPAND/COLLAPSE/RESET_ALL | — | ✗ |
 | Graphics/sound/video opts | GUI_SCALE, RESOLUTION, VIDEO_ACCEL, BASE_* | — | ✗ (browser-native) |
 
-### WC_CONSOLE — console_gui.cpp — **done** (toolbar.ts; `WID_C_BACKGROUND` text console).
+### WC_CONSOLE — console_gui.cpp — **missing** (v3 correction: no console UI exists — `src/sim/console.ts` runs console *commands* headlessly (spec 20), but no `src/ui/*` file renders a `WID_C_BACKGROUND` text console or wires it to the sim command executor. The v2 "done" claim was wrong.)
 
 ### WC_SELECT_GAME — intro_gui.cpp — **done** (landing.ts)
 `WID_SGI_*`: GENERATE_GAME, LOAD_GAME, PLAY_SCENARIO/HEIGHTMAP, EDIT_SCENARIO, PLAY_NETWORK, OPTIONS, HIGHSCORE, HELP, CONTENT_DOWNLOAD, EXIT. Ours: main menu ✓; network/scenario/content ~.
@@ -434,3 +434,40 @@ Effort S/M/L; impact H/M/L. UI-only / read-only-sim = determinism byte-identical
 | 22 | Goals / story book | WC_GOALS/STORY (3) | M | L | blocked on GS runtime GUI. |
 
 **v1 claims corrected by v2**: v1 marked several windows **done** on name-match that are done-at-core-only — STATION_VIEW/TOWN_VIEW (no catchment), VEHICLE_DETAILS (no servicing-interval / train tabs), VEHICLE_ORDERS (no refit/shared-list), the graphs (no timeframe picker), smallmap (no legend toggle). These secondary features are now backlog rows 1–5 (top tier: they were invisible to the name-only method). No v1 **missing/out-of-scope** row flipped — those assessments held.
+
+---
+
+## v3 note (2026-07-30, Roadmap v4)
+
+**Correction**: `WC_CONSOLE` was wrongly marked **done** in v2 (line was checking for `WID_C_BACKGROUND` by name-association with `toolbar.ts`'s "transit-operations console" *theming* comment, not an actual window). No `src/ui/*` file renders a console UI. Sim-side console command execution exists (`src/sim/console.ts`, spec `20-cheats-console.md`) but is unreached from any window. Flipped to **missing**.
+
+**Window-system architecture note**: recon for the v4 UI/UX redesign found **two parallel window systems**, both reachable: `src/ui/pix/window.ts` (`PixWindowManager` — canvas-drawn pix-engine windows, most windows since spec 30) and `src/ui/windows.ts` (`WindowManager` — plain HTML/CSS overlay, used only by `toolbar.ts` for Finances/Vehicles/Industries/Towns/Stations/Map). Neither is dead code, but the split is legacy: RUN U phase **U1** unifies both onto the pix engine and deletes `windows.ts` + its dead CSS in `theme.ts`.
+
+**Open rows → Roadmap v4 phases** (`docs/ROADMAP.md`):
+
+| Row / window | Phase |
+|---|---|
+| `WC_CONSOLE` (missing, corrected above) | out of scope this run (no phase card; console UI not in locked scope) |
+| `WC_BUILD_STATION`/`WC_BUILD_RAIL_STATION` picker rows | U3 |
+| `WC_BUILD_SIGNAL` picker rows | U3 |
+| `WC_BUILD_BRIDGE` type-list row | U3 |
+| `WC_SMALLMAP` legend/isolate + LINKSTATS rows | S2 (LINKSTATS needs S1 cargodist first) |
+| `WC_ERRMSG` click-to-locate | V2 |
+| `WC_EXTRA_VIEWPORT` (missing) | U6 |
+| `WC_TOOLTIPS` rich-hover gap | U1 |
+| `WC_GAME_OPTIONS` settings tree/filter/tabs | U5 |
+| Backlog row 7 — Timetable-start date picker | S5 (commands) + U5 (date picker widget) |
+| Backlog row 8 — Transparency toggles | V5 |
+| Backlog row 11 — Build-vehicle spec-preview | U4 |
+| Backlog row 12 — Vehicle-view follow-cam | U4 |
+| Backlog row 13 — Extra viewport | U6 |
+| Backlog row 14 — Settings tree window | U5 |
+| Backlog row 15 — Rail station platform/type picker | U3 |
+| Backlog row 16 — Industry cargoes chain diagram | U6 |
+| Backlog row 17 — Town cargo graph | U6 |
+| Backlog row 19 — Multiplayer lobby/chat UI | **excluded** (locked decision #3, out of scope) |
+| Backlog row 20 — NewGRF management UI | P1 (management) + P2 (retro sprite pipeline) |
+| Backlog row 21 — AI/GS management UI | P3 |
+| Backlog row 22 — Goals / story book | P3 |
+
+In-world label rows (town/station/waypoint name floats, cost/income text — not itemized as their own `WC_` rows above but part of the visual-identity gap) → V2. Retro-tier sprite-mode coverage/cap gaps (not a `WC_` row; see GAP_CODE §3 "Sprite decode / palette") → V1a–V1c.
