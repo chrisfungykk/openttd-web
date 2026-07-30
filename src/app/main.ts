@@ -215,6 +215,7 @@ async function startGame(sim: Simulation, veil: HTMLElement, visualTier: VisualT
       retro.setEnabled(retroOn); // apply the tier chosen at landing once assets are ready
       retro.setCameraAzimuth(cam.azimuth);
       (window as unknown as Record<string, unknown>)['retro'] = retro;
+      (window as unknown as Record<string, unknown>)['grfAssets'] = assets; // QA/debug: sprite-id probing
     })
     .catch((e) => console.warn('OpenGFX assets unavailable — retro mode disabled', e));
   // G-P2 coverage: dock/airport/buoy/lock structures + ships + aircraft.
@@ -256,6 +257,9 @@ async function startGame(sim: Simulation, veil: HTMLElement, visualTier: VisualT
   cam.centerOn(mapSize / 2, mapSize / 2, mapSize * 0.55);
   cam.target.y = map.tileHeight(map.tileXY(mapSize >> 1, mapSize >> 1)) * 0.5;
   cam.update();
+  // QA/debug access, same convention as `sim`/`renderer`/`retro` above — lets a
+  // headless `/browse` session frame a specific tile for screenshot comparison.
+  (window as unknown as Record<string, unknown>)['cam'] = cam;
 
   // G-P1 post-processing (bloom); default off — press O to toggle. The base
   // renderer path always produces a correct image if the chain fails to compile.
@@ -1599,6 +1603,9 @@ async function startGame(sim: Simulation, veil: HTMLElement, visualTier: VisualT
       industryRenderer.rebuild();
       particleRenderer.rebuild();
       waterRenderer.rebuild();
+      // V1b: the retro tier draws the same infrastructure from its own atlas, so
+      // it follows the 3D tier's dirty signal (no-op unless retro is built).
+      retro?.rebuild();
     }
 
     // R1.1: houses/roads rebuild only when a town actually built something;
@@ -1612,6 +1619,7 @@ async function startGame(sim: Simulation, veil: HTMLElement, visualTier: VisualT
       houseRenderer.rebuild();
       roadRenderer.rebuild();
       terrainDetail.rebuild(); // G6c rock/field/river detail follows town/terrain edits
+      retro?.rebuild(); // V1b: town-built roads/houses in the retro atlas too
     }
     if (!toolbar.controls.paused && now - lastTreeRebuild >= 1000) {
       lastTreeRebuild = now;
@@ -1644,6 +1652,10 @@ async function startGame(sim: Simulation, veil: HTMLElement, visualTier: VisualT
     const farLOD = cam.distance > mapSize * 0.85;
     treeRenderer.group.visible = !retroOn && !farLOD;
     houseRenderer.group.visible = !retroOn;
+    // V1b: the retro tier now draws rail/road ground infrastructure itself
+    // (spec 40), so the 3D-tier versions step aside with the trees/houses.
+    railRenderer.group.visible = !retroOn;
+    roadRenderer.group.visible = !retroOn;
     particleRenderer.group.visible = !farLOD;
 
     // G-P5 day-night: sun direction/colour + ambient + sky + fog by time of day.

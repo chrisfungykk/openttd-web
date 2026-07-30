@@ -21,9 +21,16 @@ import { attribute, nodeObject, texture, uv, vec2 } from 'three/tsl';
 import { GameMap, TileType } from '../sim/map';
 import { isHouseTile, getHouseType } from '../sim/town';
 import { getTreeCount, getTreeType } from '../sim/trees';
+import { isPlainRail, getRailTileType, getTrackBits, getDepotDirection, RailTileType } from '../sim/rail';
+import { getRoadTileType, getRoadBits, RoadTileType } from '../sim/road';
+import { isBridgeHead, getTunnelBridgeDirection, getBridgeType, TransportType } from '../sim/tunnelbridge';
 import { HEIGHT_STEP } from './terrain';
 import { spriteToRgba } from './sprite';
 import { packAtlas, blitRgba } from './atlas';
+import {
+  railTrackSprite, railDepotPieces, roadSprite, roadDepotPieces,
+  railStationPieces, tunnelPieces, bridgeRampPieces, type InfraPiece,
+} from './retro_infra';
 import type { GrfAssets } from './grf_assets';
 
 // Grown temperate tree sprites (rightmost of each 7-stage growth group) +
@@ -32,12 +39,15 @@ const TREE_SPRITES = [1582, 1589, 1596, 1603, 1610, 1617, 1631, 1638];
 const HOUSE_SPRITES = [1421, 1428, 1435, 1442, 1450, 1461, 1468, 1475];
 const PAGE_SIZE = 2048; // atlas page side, px
 const PX_PER_TILE = 26; // OpenGFX normal-zoom ≈ this many px per world tile
+const GROUND_LIFT = 0.02; // V1b: ground quads sit this far above terrain (no z-fight)
 
 interface RawInstance {
   spriteId: number;
   x: number;
   y: number;
   z: number;
+  /** V1b: `ground` pieces lie flat on the tile plane and never re-orient. */
+  kind: 'ground' | 'billboard';
 }
 
 interface BillboardInstance {
@@ -72,16 +82,78 @@ export class RetroRenderer {
       if (type === TileType.Trees) {
         if (getTreeCount(map, t) === 0) continue;
         // G5: sprite keyed to the tile's actual tree species (not tile position).
-        raw.push({ spriteId: TREE_SPRITES[getTreeType(map, t) % TREE_SPRITES.length]!, x, y, z });
+        raw.push({ spriteId: TREE_SPRITES[getTreeType(map, t) % TREE_SPRITES.length]!, x, y, z, kind: 'billboard' });
       } else if (isHouseTile(map, t)) {
         // G5: sprite keyed to the house spec id.
-        raw.push({ spriteId: HOUSE_SPRITES[getHouseType(map, t) % HOUSE_SPRITES.length]!, x, y, z });
+        raw.push({ spriteId: HOUSE_SPRITES[getHouseType(map, t) % HOUSE_SPRITES.length]!, x, y, z, kind: 'billboard' });
+      } else {
+        // V1b: ground infrastructure (spec 40).
+        for (const p of this.infraPieces(t, type)) raw.push({ spriteId: p.spriteId, x, y, z, kind: p.kind });
       }
     }
     return raw;
   }
 
-  /** Build the atlas + instanced meshes once (lazy — first time the mode is enabled). */
+  /**
+   * V1b (spec 40): the sprite pieces for one infrastructure tile — rail track,
+   * rail/road depots, road, rail stations, tunnel portals and bridge ramps.
+   * Selection tables live in `retro_infra.ts` (pure, upstream-cited); this only
+   * reads sim tile state and dispatches.
+   */
+  private infraPieces(t: number, type: TileType): InfraPiece[] {
+    const map = this.map;
+    const snow = false; // climate/snowline coupling is V4's terrain pass
+    switch (type) {
+      case TileType.Railway: {
+        if (getRailTileType(map, t) === RailTileType.Depot) return railDepotPieces(getDepotDirection(map, t));
+        if (!isPlainRail(map, t)) return [];
+        const { slope } = map.tileSlope(t);
+        return [{ spriteId: railTrackSprite(getTrackBits(map, t), slope, snow), kind: 'ground' }];
+      }
+      case TileType.Road: {
+        if (getRoadTileType(map, t) === RoadTileType.Depot) return roadDepotPieces(getDepotDirection(map, t));
+        if (getRoadTileType(map, t) !== RoadTileType.Normal) return []; // crossings keep their 3D-tier art
+        return [{ spriteId: roadSprite(getRoadBits(map, t), null, snow), kind: 'ground' }];
+      }
+      case TileType.Station:
+        // m5 bit 0 = axis for both plain platforms and waypoints (station.ts).
+        return railStationPieces(map.m5[t]! & 1, false);
+      case TileType.TunnelBridge: {
+        const dir = getTunnelBridgeDirection(map, t);
+        const road = ((map.m5[t]! >> 2) & 0x3) === TransportType.Road;
+        if (isBridgeHead(map, t)) {
+          const sloped = map.tileSlope(t).slope !== 0;
+          return bridgeRampPieces(getBridgeType(map, t), dir, road, sloped);
+        }
+        return tunnelPieces(dir, road, snow);
+      }
+      default:
+        return [];
+    }
+  }
+
+  /**
+   * Discard the built scene so the next `build()` re-walks the map (V1b). The
+   * old pipeline never needed this — trees and houses only change on a sim tick
+   * the 3D tier also rebuilds for — but player-built rail/road/stations appear
+   * mid-session, so the retro tier has to be able to pick them up.
+   */
+  rebuild(): void {
+    if (!this.built) return;
+    for (const child of [...this.group.children]) {
+      this.group.remove(child);
+      const mesh = child as THREE.InstancedMesh;
+      mesh.geometry.dispose();
+      (mesh.material as THREE.Material).dispose();
+    }
+    this.instances = [];
+    this.built = false;
+    // Page textures are owned by the material nodes we just disposed; the atlas
+    // is repacked from scratch on the next build.
+    if (this.group.visible) this.build();
+  }
+
+  /** Build the atlas + instanced meshes (lazy — first time the mode is enabled). */
   private build(): void {
     if (this.built) return;
     this.built = true;
@@ -119,17 +191,36 @@ export class RetroRenderer {
       pageTextures.push(tex);
     }
 
-    const byPage = new Map<number, RawInstance[]>();
+    // One mesh per (atlas page × orientation class): ground quads and upright
+    // billboards can't share a mesh because only the latter re-orients with the
+    // camera, and their base geometries differ (V1b, spec 40 §7).
+    const byPage = new Map<string, RawInstance[]>();
     for (const inst of raw) {
       if (!decoded.has(inst.spriteId)) continue;
       const page = rects.get(String(inst.spriteId))!.page;
-      const arr = byPage.get(page);
-      if (arr) arr.push(inst); else byPage.set(page, [inst]);
+      const key = `${page}:${inst.kind}`;
+      const arr = byPage.get(key);
+      if (arr) arr.push(inst); else byPage.set(key, [inst]);
     }
 
     const obj = new THREE.Object3D();
-    for (const [page, list] of byPage) {
-      const geo = new THREE.PlaneGeometry(1, 1);
+    for (const [key, list] of byPage) {
+      const page = Number(key.split(':')[0]);
+      const ground = key.endsWith(':ground');
+      // A ground piece is the tile's own footprint, laid flat rather than
+      // standing up — but an OpenGFX ground sprite is the *isometric projection*
+      // of a tile: the painted content is a diamond inscribed in the bitmap
+      // (64×31 px, 2:1 squashed), with the four bitmap corners transparent. So
+      // an axis-aligned 1×1 quad would paint only that diamond and leave the
+      // tile's corners bare (straight roads read as disconnected diagonal bars).
+      // Un-project instead: a √2-sided quad rotated 45° about Y puts the sprite's
+      // edge midpoints — the diamond's corners — exactly on the tile's corners,
+      // and stretching the 64×31 bitmap over a square undoes the 2:1 squash.
+      const geo = ground ? new THREE.PlaneGeometry(Math.SQRT2, Math.SQRT2) : new THREE.PlaneGeometry(1, 1);
+      if (ground) {
+        geo.rotateX(-Math.PI / 2); // lay flat (+v runs along world +z)
+        geo.rotateY(Math.PI / 4); // diamond corners -> tile corners
+      }
       const rectAttr = new Float32Array(list.length * 4);
       list.forEach((inst, i) => {
         const r = rects.get(String(inst.spriteId))!;
@@ -147,6 +238,16 @@ export class RetroRenderer {
       const mesh = new THREE.InstancedMesh(geo, mat, list.length);
       mesh.frustumCulled = false;
       list.forEach((inst, i) => {
+        if (ground) {
+          // Exactly one tile, sitting a hair above the terrain so it wins the
+          // depth test against the ground mesh without z-fighting.
+          obj.position.set(inst.x, inst.y + GROUND_LIFT, inst.z);
+          obj.rotation.set(0, 0, 0);
+          obj.scale.set(1, 1, 1);
+          obj.updateMatrix();
+          mesh.setMatrixAt(i, obj.matrix);
+          return; // ground pieces are static — not tracked for re-orientation
+        }
         const d = decoded.get(inst.spriteId)!;
         const sw = d.w / PX_PER_TILE;
         const sh = d.h / PX_PER_TILE;

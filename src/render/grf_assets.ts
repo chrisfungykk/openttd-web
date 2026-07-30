@@ -25,8 +25,25 @@ interface DataEntry {
   /** [start,end) byte range of the compressed stream in the buffer. */
   cs: number;
   ce: number;
-  /** `size` field (mini-header + data), for chunked decompSize. */
+  /** `size` field (mini-header + data). */
   size: number;
+  /**
+   * Decompressed byte length: read from the file for chunked sprites, computed
+   * from `width × height × bpp` otherwise (spriteloader/grf.cpp:338-340).
+   */
+  decompSize: number;
+}
+
+/**
+ * Bytes per pixel from a sprite's type byte — `SpriteComponent` bits, summed as
+ * upstream does (spriteloader/grf.cpp:330-334): RGB = 3, alpha = 1, palette = 1.
+ */
+function bppOf(info: number): number {
+  let bpp = 0;
+  if (info & 0x01) bpp += 3; // RGB
+  if (info & 0x02) bpp += 1; // alpha
+  if (info & 0x04) bpp += 1; // palette
+  return bpp;
 }
 
 export class GrfAssets {
@@ -90,7 +107,18 @@ export class GrfAssets {
       const width = this.u16(d + 12);
       const xoff = (this.u16(d + 14) << 16) >> 16;
       const yoff = (this.u16(d + 16) << 16) >> 16;
-      const entry: DataEntry = { info, zoom, width, height, xoff, yoff, cs: d + 18, ce: d + 8 + size, size };
+      // V1b fix: chunked sprites (type bit 0x08) store their decompressed size as
+      // a u32 in the file right after the offsets — spriteloader/grf.cpp:338-340
+      // ("For chunked encoding we store the decompressed size in the file,
+      // otherwise we can calculate it from the image dimensions"). The compressed
+      // stream therefore starts 4 bytes later, and `decompSize` is that field, not
+      // `size - 10`. Getting this wrong made every chunked sprite fail to decode —
+      // which is why V1a only ever found plain sprites (trees/houses) and all the
+      // rail track art (1012, 1013, …) came back null.
+      const chunked = (info & 0x08) !== 0;
+      const decompSize = chunked ? this.u32(d + 18) : width * height * bppOf(info);
+      const cs = d + 18 + (chunked ? 4 : 0);
+      const entry: DataEntry = { info, zoom, width, height, xoff, yoff, cs, ce: d + 8 + size, size, decompSize };
       // Prefer normal zoom (0); keep the first seen otherwise.
       const prev = this.idIndex.get(id);
       if (!prev || (prev.zoom !== 0 && zoom === 0)) this.idIndex.set(id, entry);
@@ -117,7 +145,7 @@ export class GrfAssets {
         const header = {
           width: entry.width, height: entry.height, type: entry.info, colourFmt,
           containerVersion: 2,
-          ...((entry.info & 0x08) ? { decompSize: entry.size - 10 } : {}),
+          decompSize: entry.decompSize,
         };
         spr = decodeSprite(header, comp);
       } catch { spr = null; }

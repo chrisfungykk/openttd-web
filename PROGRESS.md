@@ -3159,3 +3159,84 @@ the actual V1a deliverable (retro tier) is clean across 10+ trials.
 
 **Gate**: typecheck · lint · **958 tests** (+20 V1a) · determinism 3/3
 byte-identical (render-only phase) · build green.
+
+### V1b — Retro coverage: infrastructure (tag v0.43.0-v1b)
+
+Spec `docs/spec/40-retro-infra.md`. Extends the V1a atlas/instanced-quad pipeline
+to ground infrastructure: rail track (all `TrackBits` cases + slopes + junction
+underlays), rail/road depots, roads, rail stations, tunnel portals, bridge ramps
+and middle decks.
+
+- **`src/render/retro_infra.ts`** (new, pure): every upstream selection table,
+  transcribed with `file:line` cites via `cavecrew-investigator` — flat-ground
+  `TrackBits` switch and `_track_sloped_sprites` (`rail_cmd.cpp:179-184,2291-2318`),
+  `GetJunctionGroundSpriteOffset` + the `TRACK_BIT_3WAY_*` masks
+  (`rail_cmd.cpp:2224-2234`, `track_type.h:46-49`), `_depot_gfx_table`
+  (`track_land.h:31-36`), `GetRoadSpriteOffset`'s 16-entry flat table + sloped
+  offsets (`road_cmd.cpp:1323-1342`), `_road_depot` (`road_land.h:12-35`),
+  `_station_display_datas_rail` gfx 0-3 (`station_land.h:683-692`), tunnel portal
+  arithmetic (`tunnelbridge_cmd.cpp:1339-1356`), and the wooden/generic bridge
+  head + middle spans (`bridge_land.h:336-378`, ids `sprites.h:696-724,882-967`).
+- **Two orientation classes, one atlas**: each piece is tagged `ground` (flat tile
+  quad) or `billboard` (upright, camera-facing). `retro.ts` now keys its meshes by
+  `page × kind`; only billboards re-orient in `setCameraAzimuth`.
+- **Ground-quad un-projection** (spec 40 §7.1): an OpenGFX ground sprite is the
+  *iso projection* of a tile — a diamond inscribed in a 64×31 bitmap with
+  transparent corners. An axis-aligned 1×1 quad therefore paints only that diamond
+  and leaves the tile corners bare (caught in `/browse` QA: straight roads rendered
+  as disconnected diagonal bars). Fixed by un-projecting: a √2-sided quad rotated
+  flat then 45° about Y, which lands the diamond's corners on the tile's corners
+  and undoes the 2:1 squash.
+- **`RetroRenderer.rebuild()`** (spec 40 §7.2): V1a built its atlas once, lazily —
+  fine for trees/houses, wrong for infrastructure the player builds mid-session.
+  Wired into `main.ts` at the same two dirty signals the 3D tier uses
+  (`pendingRebuilds`, town `buildVersion`).
+- **Real prerequisite bug fixed — chunked sprite framing** (spec 40 §7.3):
+  container-v2 sprites with type bit `0x08` store their decompressed size as a
+  `u32` in the file after the offsets, with the compressed stream starting 4 bytes
+  later (`spriteloader/grf.cpp:338-340`). `grf_assets.ts` instead used
+  `size - 10` and the wrong start offset, so **every chunked sprite failed to
+  decode**. OpenGFX stores all ground infrastructure art chunked — V1a's tier had
+  silently been rendering plain sprites only, and V1b's whole layer came back empty
+  until this was corrected.
+- 3D-tier `railRenderer`/`roadRenderer` groups now hide in retro tier alongside
+  trees/houses. Added `cam` + `grfAssets` to the existing `window` QA-handle set
+  (`sim`/`renderer`/`retro`/`pix`/`tools`) so a headless `/browse` session can
+  frame a specific tile and probe sprite ids.
+- Vitest: 22 `retro_infra` oracles (every `TrackBits` case, both slope paths, all
+  four junction corners, snow offsets, all 4 depot dirs × 2 kinds, the 16-entry
+  road table, station axes, tunnel dir arithmetic, bridge ramp/middle spans incl.
+  the SW/SE/NE/NW ramp remap), 3 `grf_chunked` framing tests, 3 `models_uv` tests
+  (below) — 28 new.
+
+**Also fixed, from the V1a gate review**: the `THREE.AttributeNode: Vertex
+attribute "uv" not found on geometry.` warning flagged as "probably a headless
+click-timing artifact" was a **real defect** — `models.ts::paint` called
+`deleteAttribute('uv')` "to keep merge attribute sets identical", but every
+three.js primitive it builds from already supplies one, so the delete was
+unnecessary *and* it left every merged model uv-less. `houses.ts` samples `uv`
+through its G6b `emissiveMap`, hence one warning per house pool (5 pools = the 5
+warnings observed). It appeared on the modern-tier path only because that's the
+tier that builds the 3D house renderer's scene. Dropping the delete fixes it;
+`test/render/models_uv.test.ts` guards it.
+
+**V1a review verdict**: the 2CC `COLOUR_GRADIENT` table was re-derived
+independently from `ref/openttd/docs/company_colour_indexes.html` — all 16 colours
+× 8 shades match exactly. Atlas packing, blit flip, and billboard orientation
+verified in-browser.
+
+**QA** (`gstack /browse` headless, real OpenGFX base set): retro pre-selected at
+landing; roads render as connected sprite tiles; player-built rail renders as
+OpenGFX track art with a correctly-oriented depot; sprites stay upright through
+Q/E rotation; zero console errors and **no `uv` warnings on either tier**.
+
+**Gate**: typecheck · lint · **986 tests** (+28) · determinism 3/3 byte-identical
+(render-only phase) · build green.
+
+**Deferred within V1b** (documented, not silent): railtype-specific track bases
+(monorail/maglev use the default rail base), junction single-track overlays, roofed
+station variants gfx 4-7 (need per-tile layout state the sim doesn't model), bridge
+middle pillars (need per-tile height above terrain), the 11 non-wooden/non-concrete
+bridge sprite tables, and snow/desert coupling (waits on V4's terrain climate pass).
+A malformed-`.grf` bounds check on the chunked `decompSize` field is noted for P1,
+where users load arbitrary files.

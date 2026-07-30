@@ -19,7 +19,12 @@ function paint(geo: THREE.BufferGeometry, hex: number): THREE.BufferGeometry {
   const col = new Float32Array(n * 3);
   for (let i = 0; i < n; i++) { col[i * 3] = _c.r; col[i * 3 + 1] = _c.g; col[i * 3 + 2] = _c.b; }
   geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
-  geo.deleteAttribute('uv'); // keep merge attribute sets identical
+  // `uv` is deliberately KEPT: every three.js primitive we build from
+  // (Box/Cylinder/Cone) supplies one, so the attribute sets stay identical for
+  // `mergeGeometries(parts, false)` anyway — and dropping it made every merged
+  // model uv-less, which broke `houses.ts`'s `emissiveMap` (the material samples
+  // `uv`, so the WebGPU node builder logged `THREE.AttributeNode: Vertex
+  // attribute "uv" not found on geometry.` once per house pool at scene build).
   return geo;
 }
 
