@@ -14,6 +14,27 @@ import {
 } from './types';
 
 /**
+ * Effective fill flags of a subtree (widget.cpp SetupSmallestSize, which
+ * aggregates `fill_x`/`fill_y` up from the children). A container fills along an
+ * axis when it says so itself *or* when any descendant does — spec 30 §2's
+ * documented 0/1 simplification of upstream's min/lcm rule. Without this a
+ * `fill` leaf nested in a plain container never sees a window's surplus, which
+ * only became observable once U1 made windows resizable.
+ */
+export function effectiveFill(part: NWidgetPart): { x: 0 | 1; y: 0 | 1 } {
+  let x: 0 | 1 = part.fill?.x ?? 0;
+  let y: 0 | 1 = part.fill?.y ?? 0;
+  if (part.type === 'hcontainer' || part.type === 'vcontainer') {
+    for (const k of part.children ?? []) {
+      const f = effectiveFill(k);
+      if (f.x) x = 1;
+      if (f.y) y = 1;
+    }
+  }
+  return { x, y };
+}
+
+/**
  * Smallest size of a widget subtree (widget.cpp SetupSmallestSize).
  * hcontainer: sum widths (+ padding + inter-gaps), max heights.
  * vcontainer: sum heights, max widths. Leaf: its declared minimums.
@@ -63,12 +84,16 @@ export function assignLayout(
   if (part.type === 'hcontainer' || part.type === 'vcontainer') {
     const horizontal = part.type === 'hcontainer';
     const sep = part.space ?? 0;
-    // Zip each child with its smallest size + main-axis fill flag.
-    const items = (part.children ?? []).map((k) => ({
-      k,
-      s: computeSmallestSize(k),
-      fillMain: (k.fill?.[horizontal ? 'x' : 'y'] ?? 0) === 1,
-    }));
+    // Zip each child with its smallest size + its aggregated fill flags.
+    const items = (part.children ?? []).map((k) => {
+      const f = effectiveFill(k);
+      return {
+        k,
+        s: computeSmallestSize(k),
+        fillMain: f[horizontal ? 'x' : 'y'] === 1,
+        fillCross: f[horizontal ? 'y' : 'x'] === 1,
+      };
+    });
     const gaps = Math.max(0, items.length - 1);
 
     // Surplus along the main axis after smallest sizes, padding and gaps.
@@ -96,8 +121,7 @@ export function assignLayout(
     const out: ResolvedWidget[] = [];
     let cursor = horizontal ? x : y;
     for (let i = 0; i < items.length; i++) {
-      const { k, s } = items[i]!;
-      const fillCross = (k.fill?.[horizontal ? 'y' : 'x'] ?? 0) === 1;
+      const { k, s, fillCross } = items[i]!;
       const crossPad = horizontal ? padV(k.pad) : padH(k.pad);
       const crossSmall = horizontal ? s.h : s.w;
       const cross = fillCross ? crossFull - crossPad : crossSmall;

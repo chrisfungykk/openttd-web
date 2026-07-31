@@ -51,7 +51,7 @@ import { openEditorToolbar } from '../ui/pix/toolbar_editor';
 import { openLandInfo } from '../ui/pix/window_landinfo';
 import { openStationView } from '../ui/pix/window_stationview';
 import { openListWindow } from '../ui/pix/window_list';
-import { openDepotWindow } from '../ui/pix/window_depot';
+import { openDepotWindow, type DepotAction } from '../ui/pix/window_depot';
 import { countInfrastructure, infrastructureRows, infrastructureLines } from '../sim/infrastructure';
 import { depotButtons, depotRows, depotVehicleAt, type DepotVehicle } from '../ui/depot_model';
 import { refitOptions, refitOptionLine, refitInfoLine } from '../ui/refit_pane';
@@ -107,6 +107,7 @@ import {
 } from '../render/transparency';
 import { applyLayerMode } from '../render/layer_mode';
 import { openTransparencyToolbar } from '../ui/pix/toolbar_transparency';
+import { openSmallmap } from '../ui/pix/window_smallmap';
 
 registerServiceWorker();
 installTheme();
@@ -364,24 +365,22 @@ async function startGame(sim: Simulation, veil: HTMLElement, visualTier: VisualT
   };
 
   const perfHud = new PerfHud(container!);
-  const toolbar = new Toolbar(container!, sim, {
-    onSave: () => void saveNow(),
-    onMenu: () => location.reload(),
-    onRotateCW: () => cam.snapRotate(1),
-    onRotateCCW: () => cam.snapRotate(-1),
-    onIsoReset: () => cam.toggleIso(),
-    onTogglePerf: () => perfHud.toggle(),
-    // UI1 click-to-scroll: a minimap tile maps 1:1 to world (tile == world unit).
-    onMinimapClick: (tx, ty) => cam.centerOn(tx, ty),
-    // UI1 view-box: the camera footprint ≈ a square around the target, its side
-    // scaling with the zoom distance (tile == world unit).
-    getViewBox: () => ({ cx: cam.target.x, cz: cam.target.z, spanX: cam.distance, spanZ: cam.distance }),
-  });
+  // U1: the Toolbar is now only the bottom status bar + pause/speed state; the
+  // camera/save hooks it used to carry are on the menubar, and the minimap is a
+  // pix window (openSmallmapWindow).
+  const toolbar = new Toolbar(container!, sim);
 
-  // ---- pixel widget engine (U2a): canvas overlay above three.js, below HTML
-  // windows. Presentation-only. Redrawn each frame from the sim state. ----
+  // ---- pixel widget engine (U2a): canvas overlay above three.js. It is now the
+  // only window stack (U1 retired the HTML one). Redrawn each frame. ----
   const pix = new PixCanvas(container!);
   const pixMgr = new PixWindowManager(pix);
+  // U1 (spec 47 §2): auto-placement and dropdown/tooltip clamping need the
+  // usable band between the menubar and the status bar (GetMainViewTop /
+  // GetMainViewBottom, window.cpp:2139/:2153). Heights match theme.ts.
+  const MENUBAR_H = 40;
+  const STATUSBAR_H = 34;
+  pixMgr.setChromeBands(MENUBAR_H, STATUSBAR_H);
+  window.addEventListener('resize', () => pixMgr.setChromeBands(MENUBAR_H, STATUSBAR_H));
   (window as unknown as Record<string, unknown>)['pix'] = {
     canvas: pix,
     mgr: pixMgr,
@@ -510,6 +509,19 @@ async function startGame(sim: Simulation, veil: HTMLElement, visualTier: VisualT
   // V5 (spec 46 §3): the transparency toolbar (Ctrl+X / View menu).
   const openTransparency = (): void =>
     openOnce('transparency', () => openTransparencyToolbar(pixMgr, transparency));
+  // U1 (spec 47 §6): the smallmap, ported off the retired HTML window stack.
+  const openSmallmapWindow = (): void =>
+    openOnce('smallmap', () => openSmallmap(pixMgr, map, {
+      // Tile == world unit, so a minimap tile maps 1:1 to a camera target.
+      onScrollTo: (tx, ty) => cam.centerOn(tx, ty),
+      getViewBox: () => ({
+        cx: cam.target.x, cz: cam.target.z, spanX: cam.distance, spanZ: cam.distance,
+      }),
+      towns: () => [...sim.state.townManager.towns.values()].map((t) => ({
+        name: t.name, x: map.tileX(t.xy), y: map.tileY(t.xy),
+      })),
+      seed: () => sim.state.seed,
+    }));
   const submitCmd = (type: string, payload: Record<string, number | string>): void =>
     sim.commands.submit({ tick: sim.state.tick, type, payload });
   const openEditor = (): void =>
@@ -666,6 +678,7 @@ async function startGame(sim: Simulation, veil: HTMLElement, visualTier: VisualT
       title: 'Message History',
       width: 340,
       visibleRows: 12,
+      persistKey: 'news',
       onRowClick: (i): void => {
         const it = items[i];
         if (it) void openErrorWindow(pixMgr, newsItemText(it));
@@ -701,7 +714,7 @@ async function startGame(sim: Simulation, veil: HTMLElement, visualTier: VisualT
     'win.industries': () => gwin['__openIndustryView']!(),
     'win.settings': () => openOnce('w-set', () => openSettings(pixMgr, sim, { onSave: () => void saveNow(), submit: submitCmd })),
     'win.help': () => openOnce('w-help', () => openHelp(pixMgr)),
-    'view.map': () => toolbar.openMinimap(),
+    'view.map': openSmallmapWindow, // U1: the smallmap is a pix window now
     'view.rotateCCW': () => cam.snapRotate(-1),
     'view.rotateCW': () => cam.snapRotate(1),
     'view.iso': () => cam.toggleIso(),
@@ -733,6 +746,7 @@ async function startGame(sim: Simulation, veil: HTMLElement, visualTier: VisualT
   };
   Object.assign(window as unknown as Record<string, unknown>, {
     __openLand: openLand,
+    __openSmallmap: openSmallmapWindow, // U1
     __openRail: openRail,
     __openRoad: openRoad,
     __openWater: openWater,
@@ -773,6 +787,7 @@ async function startGame(sim: Simulation, veil: HTMLElement, visualTier: VisualT
         title: 'Town Directory',
         width: 300,
         visibleRows: 12,
+        persistKey: 'townview',
         // Row click: centre the viewport + open the town's local-authority window.
         onRowClick: (i): void => {
           const e = entries[i];
@@ -826,6 +841,7 @@ async function startGame(sim: Simulation, veil: HTMLElement, visualTier: VisualT
         title: 'Stations',
         width: 260,
         visibleRows: 12,
+        persistKey: 'stationlist',
         onRowClick: (i): void => {
           const e = entries[i];
           if (e) { cam.centerOn(e.x, e.y); gwin['__openStationView']!(e.id); }
@@ -881,6 +897,7 @@ async function startGame(sim: Simulation, veil: HTMLElement, visualTier: VisualT
         title: 'Company Infrastructure',
         width: 300,
         visibleRows: 14,
+        persistKey: 'infrastructure',
       }));
     },
     // pW (GAP_SCREENS row 6): depot window — the vehicles a depot holds plus the
@@ -1133,7 +1150,7 @@ async function startGame(sim: Simulation, veil: HTMLElement, visualTier: VisualT
         ];
       };
 
-      const actions = [
+      const actions: DepotAction[] = [
         { text: 'Start', enabled: () => replaceButtons(
             selLeft, selRight, false, selRight !== null && ruleFor(selRight.id) !== null).start,
           onClick: (): void => {
@@ -1150,16 +1167,28 @@ async function startGame(sim: Simulation, veil: HTMLElement, visualTier: VisualT
           } },
         { text: 'Stop', enabled: () => selLeft !== null && ruleFor(selLeft.id) !== null,
           onClick: (): void => { if (selLeft) submitCmd('autoreplace_set', { from: selLeft.id, group }); } },
-        { text: 'Sort', enabled: () => true,
-          onClick: (): void => { sortBy = (sortBy + 1) % REPLACE_SORT_NAMES.length; } },
-        { text: 'Asc/Desc', enabled: () => true, onClick: (): void => { descending = !descending; } },
+        // U1 (spec 47 §4): sort + group are pulldowns, matching upstream's
+        // WID_RV_SORT_DROPDOWN / group selector rather than cycling buttons.
+        { text: `Sort: ${REPLACE_SORT_NAMES[sortBy]}`, enabled: () => true,
+          tooltip: 'Sort the engine lists',
+          items: () => REPLACE_SORT_NAMES.map((n, i) => ({ label: n, value: i })),
+          selected: () => sortBy,
+          onSelect: (v): void => { sortBy = Number(v); } },
+        { text: descending ? '▼ Desc' : '▲ Asc', enabled: () => true,
+          tooltip: 'Reverse the sort order',
+          onClick: (): void => { descending = !descending; } },
         { text: 'Group', enabled: () => true,
-          onClick: (): void => {
-            // Cycle ALL → ungrouped → each real train group, as the group
-            // dropdown does (WID_RV_* is opened per group upstream).
+          tooltip: 'Apply the replacement to this group only',
+          items: (): Array<{ label: string; value: number }> => [
+            { label: 'All vehicles', value: ALL_GROUP },
+            { label: 'Ungrouped', value: DEFAULT_GROUP },
+            ...s.groups.listOf('train').map((g) => ({ label: g.name, value: g.id })),
+          ],
+          selected: (): number => {
             const ids = [ALL_GROUP, DEFAULT_GROUP, ...s.groups.listOf('train').map((g) => g.id)];
-            group = ids[(ids.indexOf(group) + 1) % ids.length]!;
-          } },
+            return ids.indexOf(group);
+          },
+          onSelect: (v): void => { group = Number(v); } },
       ];
 
       openOnce('autoreplace', () => openDepotWindow(
@@ -1245,26 +1274,45 @@ async function startGame(sim: Simulation, veil: HTMLElement, visualTier: VisualT
         return vehicleListLines(sections);
       };
 
-      // The cargo filter cycles through the cargoes actually present, plus "all".
-      const cycleCargo = (): void => {
-        const present = [...new Set(snapshot().map((v) => v.cargo).filter(Boolean))].sort();
-        if (present.length === 0) { cargoFilter = null; return; }
-        const i = cargoFilter === null ? 0 : present.indexOf(cargoFilter) + 1;
-        cargoFilter = i >= present.length ? null : present[i]!;
-      };
+      // U1 (spec 47 §4): the cargo filter is a dropdown over the cargoes actually
+      // present plus "all" — upstream's WID_VL_FILTER_BY_CARGO pulldown.
+      const cargoOptions = (): string[] =>
+        [...new Set(snapshot().map((v) => v.cargo).filter(Boolean))].sort();
 
       openOnce('fleet', () => openListWindow(pixMgr, provider, {
         title: 'Vehicle List',
         width: 340,
         visibleRows: 12,
+        persistKey: 'fleet',
         controls: [
+          // WID_VL_SORT_BY_PULLDOWN
           { text: () => `Sort: ${VEHICLE_SORT_NAMES[sortBy]}`, width: 132,
-            onClick: () => { sortBy = (sortBy + 1) % VEHICLE_SORT_NAMES.length; } },
+            tooltip: 'Sort the vehicle list',
+            items: () => VEHICLE_SORT_NAMES.map((n, i) => ({ label: n, value: i })),
+            selected: () => sortBy,
+            onSelect: (v) => { sortBy = Number(v); } },
+          // WID_VL_SORT_ORDER (a button upstream too)
           { text: () => (descending ? '▼ Desc' : '▲ Asc'), width: 56,
+            tooltip: 'Reverse the sort order',
             onClick: () => { descending = !descending; } },
+          // WID_VL_GROUP_BY_PULLDOWN
           { text: () => (groupBy === VehicleGroupBy.None ? 'No groups' : 'Shared'), width: 68,
-            onClick: () => { groupBy = groupBy === VehicleGroupBy.None ? VehicleGroupBy.SharedOrders : VehicleGroupBy.None; } },
-          { text: () => `Cargo: ${cargoFilter ?? 'all'}`, width: 96, onClick: cycleCargo },
+            tooltip: 'Group vehicles by shared orders',
+            items: () => [
+              { label: 'No groups', value: VehicleGroupBy.None },
+              { label: 'Shared orders', value: VehicleGroupBy.SharedOrders },
+            ],
+            selected: () => (groupBy === VehicleGroupBy.None ? 0 : 1),
+            onSelect: (v) => { groupBy = Number(v) as VehicleGroupBy; } },
+          // WID_VL_FILTER_BY_CARGO
+          { text: () => `Cargo: ${cargoFilter ?? 'all'}`, width: 96,
+            tooltip: 'Show only vehicles carrying this cargo',
+            items: () => [
+              { label: 'All cargoes', value: '' },
+              ...cargoOptions().map((c) => ({ label: c, value: c })),
+            ],
+            selected: () => (cargoFilter === null ? 0 : cargoOptions().indexOf(cargoFilter) + 1),
+            onSelect: (v) => { cargoFilter = v === '' ? null : String(v); } },
         ],
         onRowClick: (i): void => {
           // pD2 + pU: resolve the flattened line to a vehicle (headers → null).
@@ -1793,7 +1841,6 @@ async function startGame(sim: Simulation, veil: HTMLElement, visualTier: VisualT
     const curDay = Math.floor(sim.state.tick / DAY_TICKS);
     if (curDay !== lastDay) {
       lastDay = curDay;
-      toolbar.refresh();
       pixMgr.refresh(); // UI-I1: re-read sim state into open live windows.
     }
 
@@ -1886,7 +1933,7 @@ async function startGame(sim: Simulation, veil: HTMLElement, visualTier: VisualT
     pixMgr.draw();
     labels.update(cam.camera, cam.distance); // V2: name plates track the camera
     toolbar.updateStatus(fps);
-    toolbar.updateMinimapView(); // UI1: live view-box tracks the camera
+    // U1: the smallmap's live view box is drawn by its own postDraw pass.
 
     if (perfHud.visible) {
       const info = renderer.info;

@@ -3684,3 +3684,109 @@ catenary yet); `DO_FULL_ANIMATION` (palette animation) has no analogue here;
 S4); the sprite-button art for the toolbar (emoji glyphs stand in until U1's
 monochrome icon pass); and screenshot *diffing* against a stored baseline — the
 harness produces comparable PNGs but does not yet compare them.
+
+## RUN U — Window/UX SOTA
+
+### U1 — Window system 2.0 (tag v0.50.0-u1)
+
+Spec `docs/spec/47-window-system.md`. The Roadmap v4 U1 card: chrome buttons on
+every `PixWindow`, smart spawn placement, position persistence, the missing
+dropdown popup, tooltips everywhere, and the deletion of the dead HTML-window
+branch.
+
+**Two window systems became one.** The GAP_SCREENS recon (`GAP_SCREENS.md:444`)
+had flagged that `src/ui/pix/window.ts` and `src/ui/windows.ts` were both live —
+the pix engine for everything since spec 30, and a plain HTML/CSS overlay that
+only `toolbar.ts` still used for Finances / Vehicles / Industries / Towns /
+Stations / Map. Five of those six had pix equivalents already on the menubar;
+only the **smallmap** was HTML-only, so U1 ported it (`window_smallmap.ts`) with
+the map itself an offscreen canvas blitted in the window's `postDraw` pass —
+repainted only when the mode, legend or overlay flags change, not per frame. The
+mode cycler became the first consumer of the new dropdown. `windows.ts` is
+deleted, `toolbar.ts` is now *only* the status bar plus the pause/speed state the
+menubar drives, and the `.ui-window` / `.win-*` / `.ottd-table` / `.ottd-badge` /
+`.ottd-meter` CSS went with them.
+
+**Chrome (`chrome.ts`).** Upstream's caption row is a fixed widget sequence
+(`widget_type.h:52-60`): closebox, caption, then shade / defsize / sticky at the
+right, with the resize grip at the bottom-right. We own them as *chrome* rather
+than content widgets — hit-tested before the content tree, in a private negative
+id space — so no window's content can shadow its own close button. Behaviour is
+the upstream dispatch (`window.cpp:683-741`): shade rolls up to the caption
+remembering the unshaded height (`SetShaded`, `:1023-1042`), sticky flips the pin
+and makes mass-close skip the window (`:3045`, `:3344`), defsize returns to the
+authored size, and right-click closes non-sticky windows
+(`RCC_YES_EXCEPT_STICKY`, `:778`).
+
+**Placement (`placement.ts`, pure).** `GetAutoPlacePosition` (`:1617-1672`) in
+full: the top-left try, then eight strict candidates around every open window in
+upstream's exact order (which is what makes windows tile rightward first), then
+four lenient ones (`IsGoodAutoPlace2`, `:1578` — a window may hang a quarter of
+its width off the left or half off the right), then the diagonal cascade. Moves
+and restores run through `EnsureVisibleCaption` (`:2062-2087`), so a window can
+never be dragged somewhere its caption is unreachable, and never behind the
+menubar or status bar.
+
+**Persistence (`window_store.ts`).** Upstream stores per-*class* prefs in
+`openttd.cfg` (`window_gui.h:181-194`). We have no class registry, so each opener
+passes the `persistKey` it already uses for `main.ts`'s `openOnce` dedupe — no
+new naming scheme. Position, size, sticky and shaded round-trip through
+`localStorage['ottd.windows']`, saved on drag-end / resize-end / shade / pin, and
+a corrupt entry is dropped rather than thrown on (the V5 mask policy).
+
+**Dropdown (`dropdown.ts`).** The `dropdown` widget type had rendered its `▼`
+since U2a but never opened anything. Now `placeDropdown` ports
+`UpdateSizeAndPosition` (`dropdown.cpp:170-215`): sized from the list
+(`GetDropDownListDimension`, `:379`), at least as wide as its button, opening
+below unless the list doesn't fit there *and* there is more room above, cropped
+to whole rows by `FitAvailableHeight` (`:155`) with the scrollbar allowance taken
+back off the width, and — when placed above and scrolling — starting at the
+bottom (`:214`). Every cycling button migrated: the vehicle list's
+sort / group / cargo controls, the autoreplace sort + group selectors, the
+smallmap mode. These are `_PULLDOWN` widgets upstream; cycling was only ever a
+stand-in.
+
+**Tooltips (`tooltip.ts`).** `HoverTracker` is a timer-free hover-delay model
+(250 ms, `gui_settings.ini:195`) that the render loop polls, so it unit-tests
+without fake timers. Positioning is `TooltipsWindow::OnInitialPosition`
+(`misc_gui.cpp:622-641`) — below the cursor, clamped between the bars, flipped
+above near the bottom edge, centred and clamped horizontally — drawn in
+upstream's black-framed light-yellow (`:658-666`).
+
+**A latent layout bug the resize path exposed.** Spec 30 §2 says fill flags
+aggregate upward through containers; `layout.ts` had never implemented it, and
+nothing had noticed because U2a sized every window at its smallest. The first
+resize made it visible: a `fill` leaf nested inside a plain container saw no
+surplus, so windows grew their margins and not their bodies. `effectiveFill`
+fixes it, and list/depot bodies now carry `fill:{x:1,y:1}` so a resize grows the
+matrix — with the row capacity recomputed from the panel height, as upstream's
+`SetCapacityFromWidget` does.
+
+**A QA find.** Dragging a window worked until the cursor outran it: `PixCanvas`
+toggles `pointerEvents` per mouse-move against the window rects, so the moment
+the pointer left the window it stopped receiving moves and the window stuck to
+its own edge. The canvas now takes an explicit capture for the duration of a
+drag (and a window-level `mouseup` ends one that finishes off-canvas).
+
+**QA** (headless, 18/18 checks): no `.ui-window` in the DOM; three windows open
+at three distinct origins, all below the menubar; shade → h=16 and back; pin
+survives `closeAll()`; grip drag 314×186 → 394×226 and defsize restores exactly;
+a drag writes `{"fleet":{…}}` to localStorage and the window reopens at that
+position **after a reload**; a pulldown opens a 13-item popup below its button
+and selecting applies (`Sort: Age`); hovering the close box raises "Close
+window"; the smallmap opens and its close box closes it. Zero JS errors, and the
+8/8 benchmark scenes still render clean.
+
+**Gate**: typecheck · lint · **1184 tests** (+60: 15 placement, 13 dropdown, 16
+chrome+tooltip, 13 window-behaviour/store, 3 fill-aggregation) · determinism 3/3
+byte-identical (UI-only) · build green · 8/8 benchmark scenes · 18/18 U1 QA
+checks.
+
+**Deferred within U1** (documented): upstream's defsize box also *stores* the
+current size as the window class's default on a second click — that needs a
+per-class `WindowDesc` registry we do not have, so ours restores the authored
+size and the persisted entry plays the role of the preference; `WWT_DEBUGBOX` has
+no analogue (no NewGRF inspector); the monochrome icon pass for chrome glyphs
+(emoji still stand in, carried over from V5); and rich tooltips on *every*
+widget — the chrome boxes and the migrated pulldowns carry them, the rest of the
+window set gets its strings as those windows are reworked in U3-U7.

@@ -3,7 +3,7 @@
  * Values derived from the upstream-faithful smallest-size / assign-position rules.
  */
 import { describe, it, expect } from 'vitest';
-import { computeSmallestSize, assignLayout } from '../../../src/ui/pix/layout';
+import { computeSmallestSize, assignLayout, effectiveFill } from '../../../src/ui/pix/layout';
 import type { NWidgetPart } from '../../../src/ui/pix/types';
 
 const vbox: NWidgetPart = {
@@ -100,5 +100,40 @@ describe('assignLayout', () => {
     expect(r.find((wg) => wg.id === 2)!.w).toBe(51);
     // total width exactly fills the box
     expect(r.find((wg) => wg.id === 1)!.w + r.find((wg) => wg.id === 2)!.w).toBe(101);
+  });
+});
+
+/**
+ * Fill aggregation (spec 30 §2 — upstream aggregates fill_x/fill_y upward in
+ * SetupSmallestSize). U1's resizable windows are the first consumer: a fill leaf
+ * nested inside a plain container has to see the window's surplus.
+ */
+describe('effectiveFill', () => {
+  it('is a leaf\'s own flags', () => {
+    expect(effectiveFill({ type: 'textbtn', fill: { x: 1, y: 0 } })).toEqual({ x: 1, y: 0 });
+    expect(effectiveFill({ type: 'label' })).toEqual({ x: 0, y: 0 });
+  });
+
+  it('propagates a descendant\'s fill up through containers', () => {
+    const nested: NWidgetPart = {
+      type: 'vcontainer',
+      children: [{
+        type: 'hcontainer',
+        children: [{ type: 'textbtn', id: 1, minWidth: 20, minHeight: 12, fill: { x: 1, y: 0 } }],
+      }],
+    };
+    expect(effectiveFill(nested)).toEqual({ x: 1, y: 0 });
+  });
+
+  it('gives a nested fill leaf the whole surplus', () => {
+    const nested: NWidgetPart = {
+      type: 'vcontainer',
+      children: [{
+        type: 'hcontainer',
+        children: [{ type: 'textbtn', id: 1, minWidth: 20, minHeight: 12, fill: { x: 1, y: 0 } }],
+      }],
+    };
+    const r = assignLayout(nested, 0, 0, 100, 12);
+    expect(r.find((wg) => wg.id === 1)!.w).toBe(100);
   });
 });

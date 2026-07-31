@@ -24,6 +24,12 @@ export class PixCanvas {
   private handlers: Array<(e: PixPointer) => void> = [];
   private wheelHandlers: PixWheel[] = [];
   private hitTest: (x: number, y: number) => boolean = () => false;
+  /**
+   * U1: while a drag is in progress the canvas keeps the pointer even once the
+   * cursor leaves the window's rect — otherwise the per-move pointer-events
+   * toggle drops the capture mid-drag and the window sticks to its own edge.
+   */
+  private captured = false;
 
   constructor(parent: HTMLElement) {
     this.canvas = document.createElement('canvas');
@@ -40,13 +46,13 @@ export class PixCanvas {
     this.resize();
     window.addEventListener('resize', () => this.resize());
 
-    // Capture the pointer only over claimed (window) regions.
+    // Capture the pointer only over claimed (window) regions — or anywhere at
+    // all while a drag is running (U1).
     window.addEventListener(
       'mousemove',
       (e) => {
-        this.canvas.style.pointerEvents = this.hitTest(e.clientX, e.clientY)
-          ? 'auto'
-          : 'none';
+        this.canvas.style.pointerEvents =
+          this.captured || this.hitTest(e.clientX, e.clientY) ? 'auto' : 'none';
       },
       true,
     );
@@ -64,6 +70,11 @@ export class PixCanvas {
     this.canvas.addEventListener('mouseup', forward('up'));
     this.canvas.addEventListener('mousemove', forward('move'));
     this.canvas.addEventListener('contextmenu', (e) => e.preventDefault());
+    // A mouseup outside the canvas still has to end the drag.
+    window.addEventListener('mouseup', (e) => {
+      if (!this.captured) return;
+      forward('up')(e);
+    });
 
     // UI-I3: wheel over a claimed (window) region scrolls that window's list.
     this.canvas.addEventListener(
@@ -81,6 +92,12 @@ export class PixCanvas {
   /** Predicate deciding whether a screen point belongs to the pixel UI. */
   setHitTest(fn: (x: number, y: number) => boolean): void {
     this.hitTest = fn;
+  }
+
+  /** U1: hold (or release) the pointer for the duration of a drag. */
+  setCapture(on: boolean): void {
+    this.captured = on;
+    if (on) this.canvas.style.pointerEvents = 'auto';
   }
 
   onPointer(cb: (e: PixPointer) => void): void {

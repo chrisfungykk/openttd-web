@@ -311,61 +311,9 @@ const CSS = `
   background: var(--go); margin-right: 6px; box-shadow: 0 0 8px var(--go); vertical-align: middle; }
 .ottd-status .co { color: var(--cyan); font-weight: 600; }
 
-/* ================= WINDOWS ================= */
-.ui-window {
-  position: absolute; min-width: 280px; max-width: 460px;
-  background: linear-gradient(180deg, var(--bg-2), var(--bg-1));
-  border: 1px solid var(--line-2); border-radius: var(--r);
-  box-shadow: var(--shadow); pointer-events: auto;
-  color: var(--ink); font-family: var(--font-sans); font-size: 12.5px;
-  animation: winpop .16s ease-out both;
-}
-@keyframes winpop { from { opacity: 0; transform: scale(.98) translateY(-4px); } to { opacity: 1; transform: none; } }
-.win-title {
-  display: flex; justify-content: space-between; align-items: center;
-  padding: 8px 10px 8px 12px; cursor: move; user-select: none;
-  background: linear-gradient(180deg, #1f2937, #171e27);
-  border-bottom: 1px solid var(--line); border-radius: var(--r) var(--r) 0 0;
-}
-.win-title .t {
-  font-family: var(--font-display); font-weight: 600; letter-spacing: .5px;
-  display: flex; align-items: center; gap: 8px;
-}
-.win-title .t .ic { color: var(--go); }
-.win-close {
-  background: transparent; border: 1px solid transparent; color: var(--ink-faint);
-  width: 24px; height: 24px; border-radius: 6px; cursor: pointer; font-size: 15px;
-  display: grid; place-items: center; transition: color .12s, background .12s, border-color .12s;
-}
-.win-close:hover { color: var(--red); background: #ff5c5c1a; border-color: #ff5c5c44; }
-.win-body { padding: 12px; max-height: 60vh; overflow: auto; }
-
-/* data tables */
-.ottd-table { width: 100%; border-collapse: collapse; font-family: var(--font-mono); font-size: 12px; }
-.ottd-table th {
-  text-align: left; font-family: var(--font-mono); font-weight: 500; font-size: 10px;
-  letter-spacing: 1px; text-transform: uppercase; color: var(--ink-faint);
-  padding: 4px 8px 6px; border-bottom: 1px solid var(--line);
-}
-.ottd-table td { padding: 5px 8px; border-bottom: 1px solid #1c242f; }
-.ottd-table tr:last-child td { border-bottom: none; }
-.ottd-table tr:hover td { background: #ffffff06; }
-.ottd-table .num { text-align: right; }
-.ottd-badge {
-  font-family: var(--font-mono); font-size: 10px; letter-spacing: .5px;
-  padding: 1px 7px; border-radius: 999px; border: 1px solid var(--line-2);
-  color: var(--ink-dim);
-}
-.ottd-badge.go { color: var(--go); border-color: #3fd17a44; background: var(--go-soft); }
-.ottd-badge.warn { color: var(--amber); border-color: #f2b13444; background: #f2b1341a; }
-.ottd-badge.bad { color: var(--red); border-color: #ff5c5c44; background: #ff5c5c1a; }
-
-/* mini rating meter */
-.ottd-meter { height: 6px; border-radius: 999px; background: #0c1117; overflow: hidden; border: 1px solid var(--line); min-width: 60px; }
-.ottd-meter > i { display: block; height: 100%; background: linear-gradient(90deg, var(--amber), var(--go)); }
-
-.ottd-winfoot { margin-top: 10px; display: flex; gap: 8px; }
-.ottd-winfoot .ottd-btn { flex: 1; font-size: 12px; padding: 7px 10px; }
+/* U1 (spec 47 §6): the HTML window system is retired — every window is drawn by
+ * the pixel engine on its own canvas, so .ui-window / .win-* and the table /
+ * badge / meter styles those windows used are gone with it. */
 
 /* boot / loading veil */
 .ottd-veil {
@@ -382,8 +330,8 @@ const CSS = `
 .ottd-veil .lbl { font-size: 12px; letter-spacing: 2px; text-transform: uppercase; color: var(--ink-dim); }
 
 /* scrollbars */
-.win-body::-webkit-scrollbar, .ottd-card::-webkit-scrollbar { width: 10px; }
-.win-body::-webkit-scrollbar-thumb, .ottd-card::-webkit-scrollbar-thumb {
+.ottd-card::-webkit-scrollbar { width: 10px; }
+.ottd-card::-webkit-scrollbar-thumb {
   background: var(--line-2); border-radius: 999px; border: 2px solid var(--bg-1);
 }
 `;

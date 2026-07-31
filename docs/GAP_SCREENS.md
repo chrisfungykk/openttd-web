@@ -8,7 +8,7 @@ Comparison of every upstream window (`WC_*`) against our UI inventory, **at feat
 
 Status vocab: **done** (functional equivalent shipped), **partial** (some features, gaps listed), **missing** (no equivalent; feature list = spec seed), **out-of-scope** (owner-asset / native-platform / upstream-internal). Feature status: ✓ present · ~ partial · ✗ absent.
 
-Our files: pix-engine windows in `src/ui/pix/`, HTML windows in `src/ui/` (`toolbar.ts` hosts finances/company/settings/news/subsidies/console; `landing.ts`, `perf_hud.ts`, `minimap_modes.ts`, `news_history.ts`, `payment_rates.ts`, `vehicle_details.ts`, `menubar.ts`).
+Our files: **all** windows are pix-engine windows in `src/ui/pix/` (U1 retired the second, HTML window stack). Non-window HTML UI: `landing.ts` (start screen), `menubar.ts` (top bar), `toolbar.ts` (bottom status bar), `perf_hud.ts`, `labels_overlay.ts`. Pure model/helper modules feeding the pix windows: `minimap_modes.ts`, `news_history.ts`, `payment_rates.ts`, `vehicle_details.ts`, `vehicle_list_sort.ts`, `graph_scale.ts`, `catchment.ts`, `depot_model.ts`, `group_list.ts`, `order_format.ts`, `refit_pane.ts`, `autoreplace_pane.ts`.
 
 ---
 
@@ -32,21 +32,22 @@ Upstream `WID_TN_*` (toolbar_widget.h): PAUSE, FAST_FORWARD, SETTINGS, SAVE, SMA
 ### WC_STATUS_BAR — statusbar_gui.cpp · ours: toolbar.ts status bar — **done**
 `WID_S_LEFT/MIDDLE/RIGHT`: LEFT=date, MIDDLE=news/save/pause overlay, RIGHT=company balance click→finances. Ours: date/money/speed + message ticker. RIGHT-click→finances ~ (ticker present; click-to-finances via menu).
 
-### WC_SMALLMAP — smallmap_gui.cpp · ours: minimap_modes.ts — **done**
+### WC_SMALLMAP — smallmap_gui.cpp · ours: pix/window_smallmap.ts + minimap_modes.ts — **done**
 `WID_SM_*`: CONTOUR, VEHICLES, INDUSTRIES, LINKSTATS, ROUTES, VEGETATION, OWNERS (7 modes), ZOOM_IN/OUT, CENTERMAP, TOGGLETOWNNAME, ENABLE_ALL/DISABLE_ALL, SHOW_HEIGHT, SHOW_IND_NAMES, legend row toggle (ctrl-click isolate), MAP drag-pan.
 
 | feature | upstream | ours | status |
 |---|---|---|---|
 | 7 display modes | CONTOUR…OWNERS | 7 modes | ✓ |
 | Zoom / center | ZOOM_IN/OUT, CENTERMAP | ✓ | ✓ |
-| Legend toggle + isolate | LEGEND rows, ENABLE/DISABLE_ALL, ctrl-isolate | — | ✗ |
-| Overlay labels | TOGGLETOWNNAME, SHOW_HEIGHT, SHOW_IND_NAMES | — | ~ |
+| Legend toggle + isolate | LEGEND rows, ENABLE/DISABLE_ALL, ctrl-isolate | legend rows + Show/Hide all + ctrl-isolate (pU model, U1 window) | ✓ |
+| Overlay labels | TOGGLETOWNNAME, SHOW_HEIGHT, SHOW_IND_NAMES | town names + max height (U1); industry names ✗ | ~ |
+| Mode selector | pulldown | dropdown popup (U1) | ✓ |
 | LINKSTATS mode | LINKSTATS | — | ✗ (no linkgraph sim) |
 
 ### WC_ERRMSG — error_gui.cpp · ours: openErrorWindow — **done**
 `WID_EM_CAPTION/FACE/MESSAGE`; MESSAGE/FACE click scroll to error tile. Ours: error popup ✓; click-to-locate ✗.
 
-### WC_DROPDOWN_MENU — dropdown.cpp · ours: menubar.ts — **done** (pC).
+### WC_DROPDOWN_MENU — dropdown.cpp · ours: pix/dropdown.ts + menubar.ts — **done** (pC menubar; U1 in-window popup).
 
 ### Others: WC_EXTRA_VIEWPORT missing (viewport_gui.cpp — `WID_EV_ZOOM_IN/OUT, MAIN_TO_VIEW, VIEW_TO_MAIN`; secondary detached viewport, spec seed). WC_TOOLTIPS partial (native title attrs; upstream `WID_TT_BACKGROUND` rich hover). WC_OSK out-of-scope (osk_gui.cpp full on-screen keyboard `WID_OSK_*` — native input). WC_QUERY_STRING partial (misc_gui `WID_QS_CAPTION/TEXT/DEFAULT/CANCEL/OK/MOVE` — native prompt; MOVE=reposition station name ✗). WC_CONFIRM_POPUP_QUERY partial (`WID_Q_YES/NO` — native confirm).
 
@@ -441,7 +442,7 @@ Effort S/M/L; impact H/M/L. UI-only / read-only-sim = determinism byte-identical
 
 **Correction**: `WC_CONSOLE` was wrongly marked **done** in v2 (line was checking for `WID_C_BACKGROUND` by name-association with `toolbar.ts`'s "transit-operations console" *theming* comment, not an actual window). No `src/ui/*` file renders a console UI. Sim-side console command execution exists (`src/sim/console.ts`, spec `20-cheats-console.md`) but is unreached from any window. Flipped to **missing**.
 
-**Window-system architecture note**: recon for the v4 UI/UX redesign found **two parallel window systems**, both reachable: `src/ui/pix/window.ts` (`PixWindowManager` — canvas-drawn pix-engine windows, most windows since spec 30) and `src/ui/windows.ts` (`WindowManager` — plain HTML/CSS overlay, used only by `toolbar.ts` for Finances/Vehicles/Industries/Towns/Stations/Map). Neither is dead code, but the split is legacy: RUN U phase **U1** unifies both onto the pix engine and deletes `windows.ts` + its dead CSS in `theme.ts`.
+**Window-system architecture note** (~~open~~ **resolved 2026-07-31, U1**): recon for the v4 UI/UX redesign found **two parallel window systems**, both reachable: `src/ui/pix/window.ts` (`PixWindowManager` — canvas-drawn pix-engine windows, most windows since spec 30) and `src/ui/windows.ts` (`WindowManager` — plain HTML/CSS overlay, used only by `toolbar.ts` for Finances/Vehicles/Industries/Towns/Stations/Map). U1 unified both onto the pix engine: `src/ui/windows.ts` is **deleted**, the smallmap (the only HTML-exclusive window) is now `src/ui/pix/window_smallmap.ts`, `toolbar.ts` is reduced to the status bar, and the `.ui-window` / `.win-*` / `.ottd-table` / `.ottd-badge` / `.ottd-meter` rules are gone from `theme.ts`. Every window now carries close/shade/defsize/sticky/resize chrome, auto-placement, and persisted geometry (spec `47-window-system.md`).
 
 **Open rows → Roadmap v4 phases** (`docs/ROADMAP.md`):
 
