@@ -99,6 +99,7 @@ import {
 import { BuildGhost } from './tools/ghost';
 import { ToolController } from './tools/tool';
 import { LabelsOverlay } from '../ui/labels_overlay';
+import { EffectsLayer } from '../render/effects_layer';
 import { HEIGHT_STEP } from '../render/terrain';
 
 registerServiceWorker();
@@ -218,6 +219,7 @@ async function startGame(sim: Simulation, veil: HTMLElement, visualTier: VisualT
       retro.setCameraAzimuth(cam.azimuth);
       (window as unknown as Record<string, unknown>)['retro'] = retro;
       (window as unknown as Record<string, unknown>)['grfAssets'] = assets; // QA/debug: sprite-id probing
+      (window as unknown as Record<string, unknown>)['effects'] = effectsLayer; // QA/debug: V3 effect spawning
     })
     .catch((e) => console.warn('OpenGFX assets unavailable — retro mode disabled', e));
   // G-P2 coverage: dock/airport/buoy/lock structures + ships + aircraft.
@@ -341,6 +343,8 @@ async function startGame(sim: Simulation, veil: HTMLElement, visualTier: VisualT
 
   // V2 (spec 43): in-world name plates + floating cost text, HTML overlay.
   const labels = new LabelsOverlay(container!, sim, (x, z) => cam.centerOn(x, z));
+  // V3 (spec 44): upstream effect-vehicle engine, retro-tier billboards.
+  const effectsLayer = new EffectsLayer(sim.state);
 
   const toolController = new ToolController({
     sim,
@@ -1665,6 +1669,11 @@ async function startGame(sim: Simulation, veil: HTMLElement, visualTier: VisualT
     shipRenderer.update(vehSink);
     aircraftRenderer.update(vehSink);
     if (retroOn && retro) retro.updateVehicles(retroVehicles);
+    // V3: effect sprites (smoke/sparks/explosions) ride the retro dynamic layer.
+    if (retroOn && retro) {
+      const r = retro;
+      effectsLayer.update(dt / 1000, (sid, ex, ey, ez) => r.pushEffect(sid, ex, ey, ez));
+    }
     particleRenderer.update(dt / 1000);
 
     // G-P5 LOD: far zoom-out drops fine detail (trees become sub-pixel noise,

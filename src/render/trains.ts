@@ -11,6 +11,7 @@ import { RailVehType } from '../sim/data/rail_engines';
 import { HEIGHT_STEP } from './terrain';
 import { InstancePool } from './instances';
 import { locoBody, wagonBody } from './vehicle_models';
+import { companyColor, PLAYER_COMPANY_COLOUR } from './livery';
 import type { RetroVehicle } from './retro';
 
 /** Tile-local piece endpoints matching render/rail.ts PIECES. */
@@ -100,8 +101,13 @@ export class TrainRenderer {
 
         const part = train.parts[p]!;
         const isEngine = part.spec.vehType !== RailVehType.Wagon;
-        if (isEngine) this.engines.setMatrixAt(ei++, this.dummy.matrix);
-        else this.wagons.setMatrixAt(wi++, this.dummy.matrix);
+        if (isEngine) {
+          // V3: company livery via the previously-dead setColorAt hook.
+          this.engines.setColorAt(ei, companyColor(PLAYER_COMPANY_COLOUR));
+          this.engines.setMatrixAt(ei++, this.dummy.matrix);
+        } else {
+          this.wagons.setMatrixAt(wi++, this.dummy.matrix);
+        }
         if (sink) {
           sink({
             kind: 'train',

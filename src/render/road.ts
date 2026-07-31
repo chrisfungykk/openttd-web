@@ -14,6 +14,7 @@ import { directionOf } from './retro_vehicles';
 import type { RetroVehicle } from './retro';
 import { InstancePool } from './instances';
 import { busBody, truckBody, tramBody } from './vehicle_models';
+import { companyColor, PLAYER_COMPANY_COLOUR } from './livery';
 
 /**
  * G6b lamp-post placement (pure): a Normal road tile on the *edge* of the road
@@ -273,6 +274,7 @@ export class RoadRenderer {
       this.dummy.updateMatrix();
       const pool = rv.spec.tram ? this.tramPool : rv.spec.cargo === 'passengers' ? this.busPool : this.truckPool;
       const slot = rv.spec.tram ? mi++ : rv.spec.cargo === 'passengers' ? bi++ : ti++;
+      pool.setColorAt(slot, companyColor(PLAYER_COMPANY_COLOUR)); // V3 livery
       pool.setMatrixAt(slot, this.dummy.matrix);
       if (sink) {
         sink({

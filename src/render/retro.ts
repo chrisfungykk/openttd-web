@@ -36,6 +36,7 @@ import { industryPieces } from './retro_industry';
 import { waterSprite } from './retro_water';
 import { clearGroundSprite, treeGroundSprite, houseDraw, groundSpriteIds } from './retro_ground';
 import { vehicleSpriteIds, trainSprite, roadVehSprite, shipSprite, aircraftSprite } from './retro_vehicles';
+import { effectSpriteIds } from './effects';
 import type { IndustryManager } from '../sim/industry';
 import type { GrfAssets } from './grf_assets';
 
@@ -139,8 +140,13 @@ export class RetroRenderer {
       if (type === TileType.Trees) {
         // V1d: real tree-tile ground under the billboard (tree_cmd.cpp
         // DrawTile_Trees dispatch); shore falls back to the water layer's art.
+        // V3 fix: ground quads pass slope 0 — the sloped sprite variants
+        // (offsets 1-18) are iso projections of a *sloped* tile whose diamond
+        // doesn't align with our displaced quad (QA: sky gaps on every slope).
+        // The per-vertex corner displacement already conveys the slope, so the
+        // flat art + displaced quad is both aligned and correctly shaped.
         const { slope } = map.tileSlope(t);
-        const g = treeGroundSprite(getTreeGround(map, t), getTreeDensity(map, t), slope, tx, ty)
+        const g = treeGroundSprite(getTreeGround(map, t), getTreeDensity(map, t), 0, tx, ty)
           ?? waterSprite(slope);
         raw.push({ spriteId: g, x, y, z, kind: 'ground', dh });
         if (getTreeCount(map, t) === 0) continue;
@@ -148,10 +154,9 @@ export class RetroRenderer {
         raw.push({ spriteId: TREE_SPRITES[getTreeType(map, t) % TREE_SPRITES.length]!, x, y, z, kind: 'billboard' });
       } else if (type === TileType.Clear) {
         // V1d: clear land — grass density, rough, rocks, fields, snow, desert
-        // (DrawTile_Clear, clear_cmd.cpp:117-163).
-        const { slope } = map.tileSlope(t);
+        // (DrawTile_Clear, clear_cmd.cpp:117-163). Slope 0: see Trees above.
         raw.push({
-          spriteId: clearGroundSprite(getClearGround(map, t), getClearDensity(map, t), slope, tx, ty),
+          spriteId: clearGroundSprite(getClearGround(map, t), getClearDensity(map, t), 0, tx, ty),
           x, y, z, kind: 'ground', dh,
         });
       } else if (isHouseTile(map, t)) {
@@ -262,7 +267,7 @@ export class RetroRenderer {
     // V1d: ground/house sprites are packed as a closed set too — tiles that
     // change *between* rebuilds (grass regrowth, new house types) must find
     // their sprite already in the atlas.
-    const uniqueIds = [...new Set([...raw.map((r) => r.spriteId), ...vehicleSpriteIds(), ...groundSpriteIds()])];
+    const uniqueIds = [...new Set([...raw.map((r) => r.spriteId), ...vehicleSpriteIds(), ...groundSpriteIds(), ...effectSpriteIds()])];
     const decoded = new Map<number, { rgba: Uint8Array; w: number; h: number }>();
     for (const id of uniqueIds) {
       const spr = this.assets.getSprite(id);
@@ -458,6 +463,25 @@ export class RetroRenderer {
       this.pushVehicle(spriteId, v.x, v.y, v.z);
     }
     for (const mesh of this.vehicleMeshes) {
+      mesh.instanceMatrix.needsUpdate = true;
+      (mesh.geometry.getAttribute('instanceUvRect') as THREE.InstancedBufferAttribute).needsUpdate = true;
+    }
+  }
+
+  /**
+   * V3: append one extra billboard to the dynamic layer this frame (effects —
+   * smoke/sparks/explosions). Must be called *after* `updateVehicles` (which
+   * resets the per-frame counts); shares its meshes, capacity and needsUpdate
+   * flush (the final flush happens in the caller's frame via updateVehicles'
+   * needsUpdate marks staying set — so mark again here).
+   */
+  pushEffect(spriteId: number, x: number, y: number, z: number): void {
+    if (!this.built) return;
+    this.pushVehicle(spriteId, x, y, z);
+    const r = this.atlasRects?.get(String(spriteId));
+    if (!r) return;
+    const mesh = this.vehicleMeshes[r.page];
+    if (mesh) {
       mesh.instanceMatrix.needsUpdate = true;
       (mesh.geometry.getAttribute('instanceUvRect') as THREE.InstancedBufferAttribute).needsUpdate = true;
     }

@@ -14,6 +14,7 @@ import { StationManager } from '../sim/station';
 import { InstancePool } from './instances';
 import { planeBody } from './vehicle_models';
 import { directionOf } from './retro_vehicles';
+import { companyColor, PLAYER_COMPANY_COLOUR } from './livery';
 import type { RetroVehicle } from './retro';
 
 const PARK_Y = 0.3;
@@ -86,6 +87,7 @@ export class AircraftRenderer {
       this.dummy.rotation.set(0, -angle, 0);
       this.dummy.scale.setScalar(1);
       this.dummy.updateMatrix();
+      this.bodies.setColorAt(i, companyColor(PLAYER_COMPANY_COLOUR)); // V3 livery
       this.bodies.setMatrixAt(i++, this.dummy.matrix);
       if (sink) {
         // `angle` is the great-circle heading toward the destination (0 when

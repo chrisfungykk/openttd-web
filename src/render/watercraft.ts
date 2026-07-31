@@ -14,6 +14,7 @@ import { InstancePool } from './instances';
 import { shipHull } from './vehicle_models';
 import { HEIGHT_STEP } from './terrain';
 import { directionOf } from './retro_vehicles';
+import { companyColor, PLAYER_COMPANY_COLOUR } from './livery';
 import type { RetroVehicle } from './retro';
 
 /** Ships advance PROGRESS toward TILE_COST between path tiles (watervehicles.ts). */
@@ -84,10 +85,14 @@ export class ShipRenderer {
       const y = isLock(this.map, cur)
         ? WATER_Y + lockTransitY(getLockPart(this.map, cur), f, HEIGHT_STEP)
         : WATER_Y;
-      this.dummy.position.set(x, y, z);
-      this.dummy.rotation.set(0, -angle, 0);
+      // V3: gentle wall-clock bob + roll (presentation only, per-ship phase).
+      const t = performance.now() / 1000;
+      const phase = ship.id * 1.7;
+      this.dummy.position.set(x, y + Math.sin(t * 1.4 + phase) * 0.02, z);
+      this.dummy.rotation.set(Math.sin(t * 1.1 + phase) * 0.02, -angle, 0);
       this.dummy.scale.setScalar(1);
       this.dummy.updateMatrix();
+      this.hulls.setColorAt(i, companyColor(PLAYER_COMPANY_COLOUR)); // V3 livery
       this.hulls.setMatrixAt(i++, this.dummy.matrix);
       if (sink) {
         sink({ kind: 'ship', engineId: ship.spec.id, direction: directionOf(nx - cx, ny - cy) ?? 0, x, y, z });
