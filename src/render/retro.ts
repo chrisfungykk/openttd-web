@@ -18,10 +18,10 @@
 
 import * as THREE from 'three/webgpu';
 import { attribute, clamp, max, mix, nodeObject, positionLocal, texture, uv, vec2, vec3 } from 'three/tsl';
-import { GameMap, TileType } from '../sim/map';
+import { GameMap, TileType, TropicZone } from '../sim/map';
 import { isHouseTile, getHouseType } from '../sim/town';
 import { getTreeCount, getTreeType, getTreeGround, getTreeDensity } from '../sim/trees';
-import { getClearGround, getClearDensity } from '../sim/clear';
+import { getClearGround, getClearDensity, isSnowTile } from '../sim/clear';
 import { isPlainRail, getRailTileType, getTrackBits, getDepotDirection, RailTileType } from '../sim/rail';
 import { getRoadTileType, getRoadBits, RoadTileType } from '../sim/road';
 import { isBridgeHead, getTunnelBridgeDirection, getBridgeType, TransportType } from '../sim/tunnelbridge';
@@ -111,6 +111,10 @@ export class RetroRenderer {
    * industry's origin — information only the manager holds (the map stores just
    * the industry id per tile).
    */
+  /** V4 climate context — set by the app from sim state before the first build. */
+  landscape: string = 'temperate';
+  snowLine = 0;
+
   constructor(private map: GameMap, private assets: GrfAssets, private industries?: IndustryManager) {
     this.group.visible = false;
   }
@@ -156,7 +160,9 @@ export class RetroRenderer {
         // V1d: clear land — grass density, rough, rocks, fields, snow, desert
         // (DrawTile_Clear, clear_cmd.cpp:117-163). Slope 0: see Trees above.
         raw.push({
-          spriteId: clearGroundSprite(getClearGround(map, t), getClearDensity(map, t), 0, tx, ty),
+          spriteId: clearGroundSprite(
+            getClearGround(map, t), getClearDensity(map, t), 0, tx, ty, isSnowTile(map, t),
+          ),
           x, y, z, kind: 'ground', dh,
         });
       } else if (isHouseTile(map, t)) {
@@ -191,7 +197,15 @@ export class RetroRenderer {
    */
   private infraPieces(t: number, type: TileType): InfraPiece[] {
     const map = this.map;
-    const snow = false; // climate/snowline coupling is V4's terrain pass
+    // V4: infrastructure shares one "snow or desert" art flag upstream
+    // (RailGroundType::SnowOrDesert / IsOnSnowOrDesert). Arctic sets it above
+    // the snow line (rail_cmd.cpp:2650, road_cmd.cpp:2011 — strictly `>`),
+    // tropic sets it inside the desert zone (road_cmd.cpp:2019). Upstream
+    // caches the flag per tile via its tile loop; we derive it on the fly.
+    const snow =
+      this.landscape === 'tropic'
+        ? map.getTropicZone(t) === TropicZone.Desert
+        : this.landscape === 'arctic' && map.tileSlope(t).minH > this.snowLine;
     switch (type) {
       case TileType.Railway: {
         if (getRailTileType(map, t) === RailTileType.Depot) return railDepotPieces(getDepotDirection(map, t));

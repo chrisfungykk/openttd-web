@@ -2,7 +2,7 @@
 
 Design: `docs/superpowers/specs/2026-07-30-sota-uiux-design.md`. Sim parity is deep (946 tests, 84 commands, save v7) but presentation lags: capped retro sprite mode, no window resize/close/dropdowns, dead livery hook, keyboard tools bypass the FSM. This run: full OpenTTD function coverage + SOTA UI/UX, dual visual tiers (retro OpenGFX default + modern 3D), benchmarked against openttd.org/screenshots.
 
-**Status (2026-07-31): docs shipped; V1a-V1d + V2 + V3 (effects/motion/livery) shipped (1046 tests). Next: V4 (terrain/climate polish).**
+**Status (2026-07-31): docs shipped; V1a-V1d + V2 + V3 + V4 (climate) shipped (1085 tests). Next: V5 (transparency toolbar + benchmark harness).**
 
 Four RUNs, ~24 phases, sizes S/M/L (≈ session fractions). **Every phase gate:** `npm run typecheck && npm run lint && npm test && npm run determinism && npm run build` + (RUN V) `gstack /browse` headless screenshot QA against a benchmark scene, then PROGRESS.md entry, commit + push + tag `v0.42+`, STOP for review.
 
@@ -23,8 +23,8 @@ Both tiers: town/station/waypoint/sign name labels, floating cost/income text on
 ### V3 — Effects + motion (M)
 12 upstream effect types (chimney/steam/diesel smoke, sparks, crash, bulldozer, bubbles per `effectvehicle_cmd.cpp` / `effectvehicle_type.h` type table), wheel/prop/rotor spin, ship wake/bobbing, and **wire the dead `InstancePool.setColorAt` livery hook** for 3D-tier vehicle company colours. Our files: new `src/render/effects.ts`, updates to `src/render/vehicles.ts`/train/RV/ship/aircraft renderers for spin + livery calls. Acceptance: each effect type triggers on its sim event; 3D-tier vehicles show company colour.
 
-### V4 — Terrain/climate polish, 3D tier (M)
-Ground textures per climate (temperate/arctic/tropic/toyland), tree-type silhouettes, snowline blend, desert/rainforest edge, toyland pass. Upstream cites: `table/build_industry.h`/tile type per climate (reference only — texture *content* is asset-sourced per `assets/ATTRIBUTION.md`, texture *placement rules* like snowline height come from `landscape.cpp`/`clear_map.h`). Our files: `src/render/terrain.ts` (texture layer), asset additions. Acceptance: all 4 climates visually distinct; snowline moves with `snow_line_height`.
+### V4 — Terrain/climate polish, 3D tier (M) ✅ shipped v0.48.0-v4
+Ground textures per climate (temperate/arctic/tropic/toyland), tree-type silhouettes, snowline blend, desert/rainforest edge, toyland pass. Upstream cites: `table/build_industry.h`/tile type per climate (reference only — texture *content* is asset-sourced per `assets/ATTRIBUTION.md`, texture *placement rules* like snowline height come from `landscape.cpp`/`clear_map.h`). Our files: `src/render/terrain.ts` (texture layer), asset additions. Acceptance: all 4 climates visually distinct; snowline moves with `snow_line_height`. **Shipped** — and scoped up: the sim had no climate model at all, so V4 ported TropicZone, the m3 snow overlay bit, both coverage lines, `CreateDesertOrRainForest`, the full `TileLoop_Clear`, tree climate coupling + real rainforest generation, and the missing `GenerateClearTile`. QA also caught that non-temperate climates need their own base-set GRF overlay (`gfxinit.cpp:186-197`) — without it deserts render snow-white. Spec `docs/spec/45-climate.md`. Save v8; determinism snapshots rebaselined (worldgen RNG).
 
 ### V5 — Transparency toolbar + benchmark harness (M)
 9 transparency toggles + ctrl-locks (`transparency_gui.cpp` `TO_*` enum, both tiers), zoom-level detail rules (LOD what's drawn at each zoom step), the 5-8 saved benchmark scenes, and the `/browse` screenshot QA harness script. Our files: new `src/ui/transparency.ts`, `tools/benchmark-scenes/` (new, saved games + QA script). Acceptance: each `TO_*` toggle hides the right layer in both tiers; harness runs headless and saves comparable screenshots.

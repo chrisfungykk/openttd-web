@@ -7,7 +7,17 @@ import { unzipSync } from 'fflate';
 const VERSION = '8.0';
 const URL = `https://cdn.openttd.org/opengfx-releases/${VERSION}/opengfx-${VERSION}-all.zip`;
 const OUT = 'public/assets/opengfx';
-const WANT = ['ogfx1_base.grf', 'ogfxe_extra.grf', 'license.txt', 'readme.txt'];
+// V4: the per-climate files overwrite a subset of the base sprite ids (ground,
+// foundations, trees) — gfxinit.cpp:186-197 loads exactly one of them for any
+// landscape other than temperate. Without them every climate draws temperate
+// art, which puts snow sprites on desert tiles.
+// OpenGFX's own filenames for the climate files (upstream's baseset metadata
+// maps them to GFT_ARCTIC/TROPIC/TOYLAND).
+const WANT = [
+  'ogfx1_base.grf', 'ogfxe_extra.grf',
+  'ogfxc_arctic.grf', 'ogfxh_tropical.grf', 'ogfxt_toyland.grf',
+  'license.txt', 'readme.txt',
+];
 
 // Minimal POSIX tar extractor (ustar): returns Map<name, Uint8Array>.
 function untar(buf) {

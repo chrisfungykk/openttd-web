@@ -10,6 +10,12 @@ import { StateHasher } from './hash';
 import { GameState, GameStateOptions } from './state';
 import { TileType } from './map';
 import { clearTileLoop } from './tileloop';
+import {
+  calculateDesertLine,
+  calculateSnowLine,
+  createDesertOrRainForest,
+  generateClearTile,
+} from './climate';
 import { registerLandscapeCommands } from './commands/landscape';
 import { registerRailCommands } from './commands/rail';
 import { registerTrainCommands } from './commands/train';
@@ -173,9 +179,39 @@ export class Simulation {
       s.rng.random,
     );
     gen.generate();
+    this.generateClimate({ ...DEFAULT_TGP, ...settings });
+    generateClearTile(s.map, () => s.rng.random.next());
     s.trees.generateTrees();
     if (numTowns > 0) s.townManager.generateTowns(numTowns);
     if (numIndustries > 0) s.industryManager.generate(numIndustries);
+  }
+
+  /**
+   * The per-climate worldgen step — landscape.cpp:1689-1703, run after the
+   * height field is final and before rivers/rough-rocky/trees. Arctic derives
+   * the snow line from coverage; tropic zones desert/rainforest and paints the
+   * desert ground through 256 tile-loop iterations. Consumes no RNG.
+   */
+  private generateClimate(settings: Omit<TgpSettings, 'seed'>): void {
+    const s = this.state;
+    if (s.landscape === 'arctic') {
+      s.snowLineHeight = calculateSnowLine(s.map, settings.snowCoverage);
+      s.trees.snowLine = s.snowLineHeight;
+    } else if (s.landscape === 'tropic') {
+      const desertLine = calculateDesertLine(s.map, settings.desertCoverage);
+      createDesertOrRainForest(s.map, desertLine, (tick) => this.runTileLoop(tick));
+    }
+  }
+
+  /** One upstream `RunTileLoop()` — the tile-loop pass shared by tick + worldgen. */
+  private runTileLoop(tick: number): void {
+    const s = this.state;
+    const climate = { landscape: s.landscape, snowLine: s.snowLineHeight };
+    s.tileLoop.run(tick, {
+      [TileType.Clear]: (t) => clearTileLoop(s.map, t, climate),
+      [TileType.Trees]: (t, tk) => s.trees.tileLoop(t, tk),
+      [TileType.House]: (t, tk) => s.townManager.houseTileLoop(t, tk),
+    });
   }
 
   /**
@@ -193,6 +229,8 @@ export class Simulation {
   ): void {
     const s = this.state;
     applyHeightmap(s.map, grey, imgWidth, imgHeight, opts);
+    this.generateClimate(DEFAULT_TGP);
+    generateClearTile(s.map, () => s.rng.random.next());
     s.trees.generateTrees();
     if (numTowns > 0) s.townManager.generateTowns(numTowns);
     if (numIndustries > 0) s.industryManager.generate(numIndustries);
@@ -204,11 +242,7 @@ export class Simulation {
     if (this.ai) this.ai.run(s, s.tick, this.commands);
     this.commands.runTick(s, s.tick);
 
-    s.tileLoop.run(s.tick, {
-      [TileType.Clear]: (t, tick) => clearTileLoop(s.map, t, tick),
-      [TileType.Trees]: (t, tick) => s.trees.tileLoop(t, tick),
-      [TileType.House]: (t, tick) => s.townManager.houseTileLoop(t, tick),
-    });
+    this.runTileLoop(s.tick);
 
     s.townManager.tick();
     s.industryManager.tick(s.tick, s.tick);

@@ -1,3 +1,3 @@
 // Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
 
-exports[`P2 integrated determinism > worldgen + trees + 1000 ticks with terraform commands is replay-deterministic 1`] = `"948f15c5"`;
+exports[`P2 integrated determinism > worldgen + trees + 1000 ticks with terraform commands is replay-deterministic 1`] = `"72e6509c"`;

@@ -1,13 +1,26 @@
 /**
- * Instanced tree rendering — one InstancedMesh per part (trunk + canopy),
- * low-poly stylized cones/cylinders (G0 pass; asset models arrive G1).
+ * Instanced tree rendering — low-poly stylized silhouettes, one instanced
+ * mesh pair (trunk + canopy) per species family so the four climates read
+ * distinctly at a glance.
+ *
  * Growth stage scales the tree; count places up to 4 per tile with
- * deterministic in-tile offsets.
+ * deterministic in-tile offsets. Species families follow the upstream tree-type
+ * ranges (tree_map.h:26-44) already ported in `sim/trees.ts`.
  */
 
 import * as THREE from 'three/webgpu';
 import { GameMap, TileType } from '../sim/map';
-import { getTreeCount, getTreeGrowth, TreeGrowth } from '../sim/trees';
+import {
+  getTreeCount,
+  getTreeGrowth,
+  getTreeType,
+  TreeGrowth,
+  TREE_SUB_ARCTIC,
+  TREE_RAINFOREST,
+  TREE_CACTUS,
+  TREE_SUB_TROPICAL,
+  TREE_TOYLAND,
+} from '../sim/trees';
 import { HEIGHT_STEP } from './terrain';
 import { InstancePool } from './instances';
 
@@ -18,6 +31,26 @@ const TREE_OFFSETS: ReadonlyArray<readonly [number, number]> = [
   [0.4, 0.75],
   [0.72, 0.28],
 ];
+
+/** The silhouette families, keyed by upstream tree-type range. */
+export enum TreeSpecies {
+  Temperate = 0,
+  Arctic = 1,
+  Rainforest = 2,
+  Cactus = 3,
+  SubTropical = 4,
+  Toyland = 5,
+}
+
+/** Map an upstream tree type to its silhouette family (tree_map.h:26-44). */
+export function treeSpecies(type: number): TreeSpecies {
+  if (type >= TREE_TOYLAND) return TreeSpecies.Toyland;
+  if (type >= TREE_SUB_TROPICAL) return TreeSpecies.SubTropical;
+  if (type >= TREE_CACTUS) return TreeSpecies.Cactus;
+  if (type >= TREE_RAINFOREST) return TreeSpecies.Rainforest;
+  if (type >= TREE_SUB_ARCTIC) return TreeSpecies.Arctic;
+  return TreeSpecies.Temperate;
+}
 
 function growthScale(g: TreeGrowth): number {
   switch (g) {
@@ -31,35 +64,150 @@ function growthScale(g: TreeGrowth): number {
   }
 }
 
+interface SpeciesLook {
+  /** Canopy geometry, already translated so y=0 sits at the ground. */
+  canopy(): THREE.BufferGeometry;
+  canopyColor: number;
+  trunkColor: number;
+  /** Trunk height; 0 suppresses the trunk entirely (cactus). */
+  trunkHeight: number;
+}
+
+const LOOKS: Record<TreeSpecies, SpeciesLook> = {
+  // Broadleaf: rounded crown on a short trunk.
+  [TreeSpecies.Temperate]: {
+    canopy: () => {
+      const g = new THREE.SphereGeometry(0.2, 7, 5);
+      g.scale(1, 0.85, 1);
+      g.translate(0, 0.42, 0);
+      return g;
+    },
+    canopyColor: 0x2f5d24,
+    trunkColor: 0x5d4034,
+    trunkHeight: 0.25,
+  },
+  // Conifer: tall narrow spire, blue-green.
+  [TreeSpecies.Arctic]: {
+    canopy: () => {
+      const g = new THREE.ConeGeometry(0.15, 0.62, 6);
+      g.translate(0, 0.48, 0);
+      return g;
+    },
+    canopyColor: 0x1f4433,
+    trunkColor: 0x4a3428,
+    trunkHeight: 0.22,
+  },
+  // Jungle: broad flat-topped canopy, tall trunk, saturated green.
+  [TreeSpecies.Rainforest]: {
+    canopy: () => {
+      const g = new THREE.ConeGeometry(0.28, 0.3, 7);
+      g.translate(0, 0.62, 0);
+      return g;
+    },
+    canopyColor: 0x1d5c1a,
+    trunkColor: 0x6b5138,
+    trunkHeight: 0.5,
+  },
+  // Cactus: a bare column, no trunk/canopy split.
+  [TreeSpecies.Cactus]: {
+    canopy: () => {
+      const g = new THREE.CylinderGeometry(0.07, 0.09, 0.45, 6);
+      g.translate(0, 0.22, 0);
+      return g;
+    },
+    canopyColor: 0x3f6b34,
+    trunkColor: 0x3f6b34,
+    trunkHeight: 0,
+  },
+  // Palm: small crown on a bare tall trunk.
+  [TreeSpecies.SubTropical]: {
+    canopy: () => {
+      const g = new THREE.ConeGeometry(0.22, 0.16, 6);
+      g.rotateX(Math.PI); // fronds splay downward
+      g.translate(0, 0.56, 0);
+      return g;
+    },
+    canopyColor: 0x4a7a23,
+    trunkColor: 0x8a7350,
+    trunkHeight: 0.5,
+  },
+  // Toyland: candy-bright lollipop.
+  [TreeSpecies.Toyland]: {
+    canopy: () => {
+      const g = new THREE.SphereGeometry(0.21, 8, 6);
+      g.translate(0, 0.5, 0);
+      return g;
+    },
+    canopyColor: 0xd94f9a,
+    trunkColor: 0x7ac6e0,
+    trunkHeight: 0.32,
+  },
+};
+
+const ALL_SPECIES: TreeSpecies[] = [
+  TreeSpecies.Temperate,
+  TreeSpecies.Arctic,
+  TreeSpecies.Rainforest,
+  TreeSpecies.Cactus,
+  TreeSpecies.SubTropical,
+  TreeSpecies.Toyland,
+];
+
+interface SpeciesPools {
+  trunks: InstancePool | null;
+  canopies: InstancePool;
+  canopyMat: THREE.MeshStandardNodeMaterial;
+}
+
 export class TreeRenderer {
   readonly group = new THREE.Group();
-  private trunks: InstancePool;
-  private canopies: InstancePool;
-  private canopyMat: THREE.MeshStandardNodeMaterial;
+  private pools = new Map<TreeSpecies, SpeciesPools>();
   private dummy = new THREE.Object3D();
 
   constructor(private map: GameMap) {
-    const trunkGeo = new THREE.CylinderGeometry(0.03, 0.05, 0.25, 5);
-    trunkGeo.translate(0, 0.125, 0);
-    const canopyGeo = new THREE.ConeGeometry(0.16, 0.45, 6);
-    canopyGeo.translate(0, 0.45, 0);
-
-    // R1.3: pools start small (4096) and grow to actual tree instance count.
-    this.canopyMat = new THREE.MeshStandardNodeMaterial({ color: 0x1f4d1f, roughness: 0.85 });
-    this.trunks = new InstancePool(trunkGeo, new THREE.MeshStandardNodeMaterial({ color: 0x5d4034, roughness: 0.9 }), this.group, 4096);
-    this.canopies = new InstancePool(canopyGeo, this.canopyMat, this.group, 4096);
+    for (const species of ALL_SPECIES) {
+      const look = LOOKS[species];
+      const canopyMat = new THREE.MeshStandardNodeMaterial({
+        color: look.canopyColor,
+        roughness: 0.85,
+      });
+      // R1.3: pools start small and grow to the actual instance count.
+      const canopies = new InstancePool(look.canopy(), canopyMat, this.group, 1024);
+      let trunks: InstancePool | null = null;
+      if (look.trunkHeight > 0) {
+        const trunkGeo = new THREE.CylinderGeometry(0.03, 0.05, look.trunkHeight, 5);
+        trunkGeo.translate(0, look.trunkHeight / 2, 0);
+        trunks = new InstancePool(
+          trunkGeo,
+          new THREE.MeshStandardNodeMaterial({ color: look.trunkColor, roughness: 0.9 }),
+          this.group,
+          1024,
+        );
+      }
+      this.pools.set(species, { trunks, canopies, canopyMat });
+    }
     this.rebuild();
   }
 
-  /** G-P5 seasonal foliage tint (autumn/winter), multiplies the canopy colour. */
+  /** G-P5 seasonal foliage tint (autumn/winter), multiplies the canopy colours. */
   setSeasonTint(c: THREE.Color): void {
-    this.canopyMat.color.copy(c);
+    for (const species of ALL_SPECIES) {
+      const look = LOOKS[species];
+      const pools = this.pools.get(species)!;
+      // Cactus and toyland foliage don't turn with the seasons.
+      if (species === TreeSpecies.Cactus || species === TreeSpecies.Toyland) {
+        pools.canopyMat.color.setHex(look.canopyColor);
+        continue;
+      }
+      pools.canopyMat.color.copy(c);
+    }
   }
 
   /** Full instance rebuild from map state (linear scan; throttled by caller). */
   rebuild(): void {
     const map = this.map;
-    const mats: THREE.Matrix4[] = [];
+    const mats = new Map<TreeSpecies, THREE.Matrix4[]>();
+    for (const species of ALL_SPECIES) mats.set(species, []);
 
     for (let t = 0; t < map.size; t++) {
       if (map.getTileType(t) !== TileType.Trees) continue;
@@ -68,6 +216,7 @@ export class TreeRenderer {
       const count = getTreeCount(map, t);
       const scale = growthScale(getTreeGrowth(map, t));
       const h = map.tileHeight(t) * HEIGHT_STEP;
+      const bucket = mats.get(treeSpecies(getTreeType(map, t)))!;
 
       for (let i = 0; i < count; i++) {
         const [ox, oy] = TREE_OFFSETS[i]!;
@@ -75,19 +224,25 @@ export class TreeRenderer {
         this.dummy.scale.setScalar(scale);
         this.dummy.rotation.y = ((t * 7 + i * 13) % 16) * (Math.PI / 8);
         this.dummy.updateMatrix();
-        mats.push(this.dummy.matrix.clone());
+        bucket.push(this.dummy.matrix.clone());
       }
     }
 
-    this.trunks.ensure(mats.length);
-    this.canopies.ensure(mats.length);
-    for (let i = 0; i < mats.length; i++) {
-      this.trunks.setMatrixAt(i, mats[i]!);
-      this.canopies.setMatrixAt(i, mats[i]!);
+    for (const species of ALL_SPECIES) {
+      const pools = this.pools.get(species)!;
+      const list = mats.get(species)!;
+      pools.canopies.ensure(list.length);
+      pools.trunks?.ensure(list.length);
+      for (let i = 0; i < list.length; i++) {
+        pools.canopies.setMatrixAt(i, list[i]!);
+        pools.trunks?.setMatrixAt(i, list[i]!);
+      }
+      pools.canopies.count = list.length;
+      pools.canopies.flush();
+      if (pools.trunks) {
+        pools.trunks.count = list.length;
+        pools.trunks.flush();
+      }
     }
-    this.trunks.count = mats.length;
-    this.canopies.count = mats.length;
-    this.trunks.flush();
-    this.canopies.flush();
   }
 }

@@ -9,7 +9,21 @@
  */
 
 import { GameMap, TileType } from './map';
-import { ClearGround, getClearDensity, getClearGround } from './clear';
+import {
+  ClearGround,
+  addClearCounter,
+  addClearDensity,
+  getClearCounter,
+  getClearDensity,
+  getClearGround,
+  getFieldType,
+  isSnowTile,
+  makeClear,
+  setClearCounter,
+  setFieldType,
+} from './clear';
+import { tileLoopClearAlps, tileLoopClearDesert } from './climate';
+import type { LandscapeType } from './tgp';
 
 export const TILE_UPDATE_FREQUENCY_LOG = 8; // landscape.cpp:89
 export const TILE_UPDATE_FREQUENCY = 1 << TILE_UPDATE_FREQUENCY_LOG;
@@ -54,21 +68,68 @@ export class TileLoop {
   }
 }
 
+/** Climate context for the clear tile loop (V4) — see docs/spec/45-climate.md. */
+export interface ClimateContext {
+  landscape: LandscapeType;
+  /** Effective snow line height; only read on arctic maps. */
+  snowLine: number;
+}
+
 /**
- * TileLoop_Clear grass regrowth (clear_cmd.cpp TileLoop_Clear, simplified to
- * the temperate path): bare/partial grass grows toward density 3; other
- * grounds' transitions (snow, desert cycles, field farming) arrive P8/P9.
- * Upstream grows when update counter cycles — approximated per visit here,
- * matching the every-256-ticks cadence.
+ * TileLoop_Clear — clear_cmd.cpp:258-314, full port.
+ *
+ * Per-climate ground transition first (arctic snow, tropic desert), then the
+ * counter-driven grass regrowth / field cycle. Consumes no RNG: the upstream
+ * `Random()` draws in this proc live in the editor branch and the ambient
+ * sound branch, neither of which we run.
  */
-export function clearTileLoop(map: GameMap, t: number, tick: number): void {
-  const ground = getClearGround(map, t);
-  if (ground !== ClearGround.Grass) return;
-  const density = getClearDensity(map, t);
-  if (density < 3) {
-    const cycle = (11 * map.tileX(t) + 9 * map.tileY(t) + (tick >>> 8)) >>> 0;
-    if ((cycle & 7) === 7) {
-      map.m5[t] = (map.m5[t]! & 0xfc) | (density + 1);
+export function clearTileLoop(map: GameMap, t: number, climate: ClimateContext): void {
+  switch (climate.landscape) {
+    case 'tropic':
+      tileLoopClearDesert(map, t);
+      break;
+    case 'arctic':
+      tileLoopClearAlps(map, t, climate.snowLine);
+      break;
+    default:
+      break;
+  }
+
+  if (isSnowTile(map, t)) return;
+
+  switch (getClearGround(map, t)) {
+    case ClearGround.Grass: {
+      if (getClearDensity(map, t) === 3) return;
+      // 8 visits (~2048 ticks) per density level.
+      if (getClearCounter(map, t) < 7) {
+        addClearCounter(map, t, 1);
+        return;
+      }
+      setClearCounter(map, t, 0);
+      addClearDensity(map, t, 1);
+      break;
     }
+
+    case ClearGround.Fields: {
+      // Fences (UpdateFences) are deferred — we have no fence model.
+      if (getClearCounter(map, t) < 7) {
+        addClearCounter(map, t, 1);
+        return;
+      }
+      setClearCounter(map, t, 0);
+
+      // Upstream also keeps a field alive while an industry owns it
+      // (GetIndustryIndexOfField); we have no field ownership yet.
+      const fieldType = getFieldType(map, t);
+      if (fieldType >= 7) {
+        makeClear(map, t, ClearGround.Grass, 2);
+      } else {
+        setFieldType(map, t, fieldType < 8 ? fieldType + 1 : 0);
+      }
+      break;
+    }
+
+    default:
+      return;
   }
 }

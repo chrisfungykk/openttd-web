@@ -33,6 +33,16 @@ export enum TileType {
   Object = 10,
 }
 
+/**
+ * Upstream TropicZone — stored in bits 0..1 of `type` (tile_type.h:76-80,
+ * tile_map.h:225-242). Only meaningful on tropic maps.
+ */
+export enum TropicZone {
+  Normal = 0,
+  Desert = 1,
+  Rainforest = 2,
+}
+
 /** Slope bits (slope_type.h). */
 export enum Slope {
   Flat = 0,
@@ -113,6 +123,16 @@ export class GameMap {
 
   setTileType(t: TileIndex, tt: TileType): void {
     this.type[t] = (this.type[t]! & 0x0f) | (tt << 4);
+  }
+
+  /** GetTropicZone — tile_map.h:236-242, bits 0..1 of the type byte. */
+  getTropicZone(t: TileIndex): TropicZone {
+    return (this.type[t]! & 0x3) as TropicZone;
+  }
+
+  /** SetTropicZone — tile_map.h:225-234. Void tiles stay Normal. */
+  setTropicZone(t: TileIndex, zone: TropicZone): void {
+    this.type[t] = (this.type[t]! & 0xfc) | zone;
   }
 
   /** Height of the north corner of tile (x,y); clamped reads at map edge. */

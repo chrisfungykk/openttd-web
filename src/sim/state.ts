@@ -11,6 +11,7 @@ import { Prices } from './prices';
 import { Terraformer } from './terraform';
 import { TreeManager } from './trees';
 import { TileLoop } from './tileloop';
+import { DEF_SNOWLINE_HEIGHT } from './climate';
 import { RailBuilder } from './rail';
 import { TunnelBridgeBuilder } from './tunnelbridge';
 import { TrainManager } from './train';
@@ -63,6 +64,12 @@ export class GameState {
   readonly map: GameMap;
   readonly prices = new Prices();
   readonly landscape: LandscapeType;
+  /**
+   * V4: snow line height — upstream `_settings_game.game_creation.snow_line_height`
+   * (landscape.cpp:602-609). Set by worldgen on arctic maps via
+   * `calculateSnowLine`; DEF_SNOWLINE_HEIGHT until then. Saved state.
+   */
+  snowLineHeight: number = DEF_SNOWLINE_HEIGHT;
 
   readonly terraformer: Terraformer;
   readonly trees: TreeManager;

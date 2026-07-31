@@ -82,6 +82,10 @@ export function hillyLandSprite(slope: number, x: number, y: number): number {
  * DrawTile_Clear — clear_cmd.cpp:117-163. `ground` is our sim's ClearGround
  * (clear.ts: 0 Grass, 1 Rough, 2 Rocks, 3 Fields, 4 Snow, 5 Desert). The GRF
  * second-rocky-set bit is NewGRF-only, so rocks always use set 1.
+ *
+ * V4: `snow` is the m3 bit-4 overlay (clear_map.h:28-32). Upstream substitutes
+ * CLEAR_SNOW for the real ground when it is set (`:119`), so a snowy tile draws
+ * the snow art at its snow density regardless of what lies underneath.
  */
 export function clearGroundSprite(
   ground: number,
@@ -89,18 +93,25 @@ export function clearGroundSprite(
   slope: number,
   x: number,
   y: number,
+  snow = false,
 ): number {
   const s = slope & 0x1f;
+  if (snow) return SNOW_DESERT_SPRITES[density & 0x3]! + SLOPE_TO_SPRITE_OFFSET[s]!;
   switch (ground) {
     case 1: return hillyLandSprite(s, x, y); // Rough
     case 2: return SPR_FLAT_ROCKY_LAND_1 + SLOPE_TO_SPRITE_OFFSET[s]!; // Rocks
     case 3: return SPR_FARMLAND_BARE + SLOPE_TO_SPRITE_OFFSET[s]!; // Fields (type 0; field art needs per-tile field state)
-    case 4: // Snow
+    case 4: // Snow (never stored in m5; kept for callers passing the enum value)
     case 5: // Desert
       return SNOW_DESERT_SPRITES[density & 0x3]! + SLOPE_TO_SPRITE_OFFSET[s]!;
     default: return clearLandSprite(s, density); // Grass
   }
 }
+
+// The snowy-rocks overlay (clear_cmd.cpp:143-147) is deliberately skipped:
+// SPR_OVERLAY_ROCKS_BASE lives in the OpenTTD extra GRF (sprites.h:321), which
+// we never load — see the base-GRF-only note in retro_water.ts. Snowy rock
+// draws the plain snow art, as it did before NewGRF overlays existed.
 
 /**
  * Tree-tile ground — DrawTile_Trees dispatch (tree_cmd.cpp): TreeGround

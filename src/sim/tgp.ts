@@ -78,6 +78,10 @@ export interface TgpSettings {
   waterBorders: number;
   /** Worldgen seed (int32). */
   seed: number;
+  /** Arctic snow coverage %, 0..100 — tile_type.h:36 (V4, spec 45 §2). */
+  snowCoverage: number;
+  /** Tropic desert coverage %, 0..100 — tile_type.h:37 (V4, spec 45 §2). */
+  desertCoverage: number;
 }
 
 export const DEFAULT_TGP: Omit<TgpSettings, 'seed'> = {
@@ -89,6 +93,8 @@ export const DEFAULT_TGP: Omit<TgpSettings, 'seed'> = {
   mapHeightLimit: 0, // def=0 auto
   freeformEdges: true, // def=true
   waterBorders: BORDERS_ALL,
+  snowCoverage: 40, // DEF_SNOW_COVERAGE, tile_type.h:36
+  desertCoverage: 50, // DEF_DESERT_COVERAGE, tile_type.h:37
 };
 
 /** Working height map: (sizeX+1) x (sizeY+1) grid of fixed-point heights. */

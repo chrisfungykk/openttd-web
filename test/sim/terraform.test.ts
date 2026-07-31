@@ -10,7 +10,7 @@ import { describe, expect, it } from 'vitest';
 import { GameMap, Slope } from '../../src/sim/map';
 import { Prices } from '../../src/sim/prices';
 import { Terraformer } from '../../src/sim/terraform';
-import { ClearGround, makeClear, clearTileClearCost } from '../../src/sim/clear';
+import { ClearGround, makeClear, makeSnow, clearTileClearCost } from '../../src/sim/clear';
 
 describe('Prices (economy.cpp:742-800 fixtures)', () => {
   const p = new Prices();
@@ -150,10 +150,18 @@ describe('clearTileClearCost (clear_cmd.cpp:26-51 fixtures)', () => {
     makeClear(m, 0, ClearGround.Fields, 3);
     expect(clearTileClearCost(m, 0, p)).toBe(375);
   });
-  it('snow adds |rough-grass| surcharge', () => {
+  it('snow adds |rough-grass| surcharge on top of the ground underneath', () => {
+    // V4: snow is the m3 bit-4 overlay (clear_map.h:28-32), not a ground value —
+    // the tile keeps its real ground, so the base price is the ground's own.
     const m = new GameMap(64, 64);
-    makeClear(m, 0, ClearGround.Snow, 3);
-    // table[SNOW]=rough(30) + |30-15| = 45
+    makeClear(m, 0, ClearGround.Rough, 3);
+    makeSnow(m, 0);
+    // rough(30) + |30-15| = 45
     expect(clearTileClearCost(m, 0, p)).toBe(45);
+
+    makeClear(m, 0, ClearGround.Rocks, 3);
+    makeSnow(m, 0);
+    // rocks(150) + |30-15| = 165 — snowy rock now costs rock, not rough.
+    expect(clearTileClearCost(m, 0, p)).toBe(165);
   });
 });

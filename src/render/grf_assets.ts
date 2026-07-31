@@ -58,6 +58,9 @@ export class GrfAssets {
   /** data-section id → entry (normal zoom preferred). */
   private idIndex = new Map<number, DataEntry>();
   private cache = new Map<number, DecodedSprite | null>();
+  /** V4 climate overlay: global sprite number → data-section id in `overlay`. */
+  private overlayIds = new Map<number, number>();
+  private overlay: GrfAssets | null = null;
 
   constructor(private buf: Uint8Array) {
     this.parse();
@@ -146,13 +149,13 @@ export class GrfAssets {
     // independent anchors — `SPR_FLAT_BARE_LAND` 3924, `SPR_FLAT_GRASS_TILE`
     // 3981 and `SPR_FLAT_WATER_TILE` 4061 each land on their expected art only
     // at id+1). Use the Action-0x0A map when present, else apply the offset.
-    const id = this.globalToId.get(global) ?? global + SPRITE_ID_OFFSET;
-    const entry = this.idIndex.get(id);
+    const found = this.entryFor(global);
     let spr: DecodedSprite | null = null;
-    if (entry) {
+    if (found) {
+      const { entry, buf } = found;
       try {
         const colourFmt = entry.info & 0x07;
-        const comp = this.buf.subarray(entry.cs, entry.ce);
+        const comp = buf.subarray(entry.cs, entry.ce);
         const header = {
           width: entry.width, height: entry.height, type: entry.info, colourFmt,
           containerVersion: 2,
@@ -165,15 +168,63 @@ export class GrfAssets {
     return spr;
   }
 
-  /** Is this an 8bpp palette sprite (needs DOS-palette resolution)? */
-  isIndexed(global: number): boolean {
+  /**
+   * Resolve a global sprite number to its data entry and the buffer holding it,
+   * following the V4 climate overlay when one replaces this id.
+   */
+  private entryFor(global: number): { entry: DataEntry; buf: Uint8Array } | null {
+    const ov = this.overlay;
+    if (ov) {
+      const oid = this.overlayIds.get(global);
+      if (oid !== undefined) {
+        const oe = ov.idIndex.get(oid);
+        if (oe) return { entry: oe, buf: ov.buf };
+      }
+    }
     const id = this.globalToId.get(global) ?? global + SPRITE_ID_OFFSET;
     const entry = this.idIndex.get(id);
-    return !!entry && (entry.info & 0x07) === 0x04; // Palette only
+    return entry ? { entry, buf: this.buf } : null;
+  }
+
+  /** Is this an 8bpp palette sprite (needs DOS-palette resolution)? */
+  isIndexed(global: number): boolean {
+    const found = this.entryFor(global);
+    return !!found && (found.entry.info & 0x07) === 0x04; // Palette only
   }
 
   /** Total sprites in the data section (diagnostic). */
   get spriteCount(): number { return this.idIndex.size; }
+
+  /**
+   * V4: overlay a per-climate GRF on top of this base set.
+   *
+   * Upstream loads exactly one of `ogfxc_arctic` / `ogfxh_tropical` /
+   * `ogfxt_toyland` for any landscape other than temperate, reading its sprites
+   * sequentially and writing them over specific base sprite ids
+   * (`LoadGrfFileIndexed`, gfxinit.cpp:82-105, ranges in
+   * `table/landscape_sprite.h`). That is what makes desert tiles sand rather
+   * than snow: both climates index the same `_clear_land_sprites_snow_desert`
+   * ids, and the *art behind those ids* is what changes.
+   *
+   * We keep the overlay's own parsed GRF alive and redirect reads for the
+   * replaced ids into it, which matches the upstream result without rebuilding
+   * the base index.
+   */
+  applyLandscapeOverlay(overlay: GrfAssets, ranges: readonly (readonly [number, number])[]): void {
+    // The overlay GRF's sprites in file order — the same sequence upstream's
+    // `LoadNextSprite` walks. Data-section ids are 1-based (SPRITE_ID_OFFSET).
+    const ids = [...overlay.idIndex.keys()].sort((a, b) => a - b);
+    let n = 0;
+    for (const [first, last] of ranges) {
+      for (let target = first; target <= last; target++) {
+        const srcId = ids[n++];
+        if (srcId === undefined) break;
+        this.overlayIds.set(target, srcId);
+      }
+    }
+    this.overlay = overlay;
+    this.cache.clear(); // previously decoded sprites may now be stale
+  }
 }
 
 /** Fetch + parse an OpenGFX .grf from a URL (browser). */

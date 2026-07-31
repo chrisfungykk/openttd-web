@@ -65,20 +65,31 @@ describe('new towns (integration)', () => {
     expect(a.hash()).toBe(b.hash());
   });
 
-  it('well-served towns grow more with New Towns on (and only then)', () => {
+  it('well-served towns grow faster with New Towns on (and only then)', () => {
+    // Asserts the growth-rate counter, not the resulting population: population
+    // is a noisy proxy (house placement draws from the RNG, so any cadence
+    // change reshuffles which candidate tiles succeed) and it flips sign with
+    // the seed even when the mechanism is working. growthRate is the mechanism.
     const off = mk(0x99, false);
     const on = mk(0x99, true);
     const serve = (sim: Simulation): void => {
-      for (const t of sim.state.townManager.towns.values()) t.cargoServedThisMonth = 500;
+      for (const t of sim.state.townManager.towns.values()) {
+        t.cargoServedThisMonth = 500;
+        t.cargoServedLastMonth = 500;
+      }
     };
     serve(on);
-    for (let i = 0; i < 24000; i++) {
+    // Long enough for every town's growth counter to expire and recompute.
+    for (let i = 0; i < 30000; i++) {
       off.tick();
       on.tick();
       if (i % 200 === 0) serve(on); // keep the monthly tally topped up
     }
-    const pop = (s: Simulation): number => [...s.state.townManager.towns.values()].reduce((a, t) => a + t.population, 0);
-    expect(pop(on)).toBeGreaterThan(pop(off));
+    const rates = (s: Simulation): number[] =>
+      [...s.state.townManager.towns.values()].map((t) => t.growthRate);
+    const mean = (a: number[]): number => a.reduce((x, y) => x + y, 0) / a.length;
+    // serviceGrowthBonus(500) = 50%, i.e. the counter halves ⇒ growth twice as fast.
+    expect(mean(rates(on))).toBeLessThan(mean(rates(off)));
   });
 
   it('save round-trips flag-on and continues hash-identical', async () => {

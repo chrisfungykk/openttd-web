@@ -11,19 +11,27 @@
  */
 
 import * as THREE from 'three/webgpu';
-import { GameMap, TileType } from '../sim/map';
+import { GameMap, TileType, TropicZone } from '../sim/map';
 import { isLock, getWaterClass, WaterClass } from '../sim/water';
-import { ClearGround, getClearGround } from '../sim/clear';
+import { ClearGround, getClearDensity, getClearGround, isSnowTile } from '../sim/clear';
 
 export const HEIGHT_STEP = 0.5;
 export const CHUNK_SIZE = 64;
 
 type RGB = [number, number, number];
 
-/** G3: per-climate band config — snow line (height ≥ ⇒ snow) + desert (tropic). */
+/**
+ * G3: per-climate band config — snow line (height ≥ ⇒ snow) + desert (tropic).
+ *
+ * V4: this is now only the *fallback* for tiles the sim has no climate state
+ * for (non-Clear tile types, and temperate/toyland maps). Real snow comes from
+ * the tile's snow bit + density and real desert from its tropic zone; a
+ * generated arctic map overrides `snowLine` with the sim's derived value
+ * (`GameState.snowLineHeight`) rather than the constant here.
+ */
 export interface ClimateBands { snowLine: number; desert: boolean; }
-export function climateBands(landscape: string): ClimateBands {
-  if (landscape === 'arctic') return { snowLine: 6, desert: false }; // snow much lower
+export function climateBands(landscape: string, snowLine?: number): ClimateBands {
+  if (landscape === 'arctic') return { snowLine: snowLine ?? 6, desert: false };
   if (landscape === 'tropic') return { snowLine: 99, desert: true }; // sand/desert, no snow
   return { snowLine: 12, desert: false }; // temperate / toyland
 }
@@ -82,6 +90,18 @@ export function clearGroundColor(ground: ClearGround): RGB | null {
   return null; // grass / snow / desert → height/climate band
 }
 
+/**
+ * V4: snow drawn from the tile's real snow *density* (0-3, clear_map.h), not
+ * from its height — the sim's tile loop ramps that density as the snow line
+ * moves, so the visual fade tracks what the simulation is actually doing.
+ */
+function snowBlend(base: RGB, density: number): RGB {
+  return lerpRGB(base, SNOW, (density + 1) / 4);
+}
+
+/** Desert sand — the tropic zone's painted ground, by density (1 fringe, 3 inland). */
+const DESERT_SAND: RGB = [0.82, 0.72, 0.45];
+
 /** Per-climate palette — water/void here, clear-ground override, else `landBand`. */
 function tileColor(map: GameMap, t: number, minH: number, cfg: ClimateBands): RGB {
   const type = map.getTileType(t);
@@ -90,10 +110,25 @@ function tileColor(map: GameMap, t: number, minH: number, cfg: ClimateBands): RG
     return waterColor(getWaterClass(map, t));
   }
   if (type === TileType.Void) return [0.05, 0.06, 0.07];
+
   if (type === TileType.Clear) {
-    const g = clearGroundColor(getClearGround(map, t));
+    const ground = getClearGround(map, t);
+    const density = getClearDensity(map, t);
+    // V4: the snow overlay bit wins over the ground underneath (DrawTile_Clear,
+    // clear_cmd.cpp:119 substitutes CLEAR_SNOW for the real ground).
+    if (isSnowTile(map, t)) {
+      return snowBlend(clearGroundColor(ground) ?? landBand(minH, cfg), density);
+    }
+    if (ground === ClearGround.Desert) {
+      return lerpRGB([0.62, 0.58, 0.34], DESERT_SAND, density / 3);
+    }
+    const g = clearGroundColor(ground);
     if (g) return g;
   }
+
+  // V4: rainforest reads greener than the surrounding sub-tropical scrub.
+  if (map.getTropicZone(t) === TropicZone.Rainforest) return [0.15, 0.34, 0.14];
+
   return landBand(minH, cfg);
 }
 
@@ -104,9 +139,9 @@ export class TerrainRenderer {
   private readonly material: THREE.MeshStandardNodeMaterial;
   private readonly bands: ClimateBands;
 
-  constructor(map: GameMap, landscape = 'temperate') {
+  constructor(map: GameMap, landscape = 'temperate', snowLine?: number) {
     this.map = map;
-    this.bands = climateBands(landscape);
+    this.bands = climateBands(landscape, snowLine);
     this.material = new THREE.MeshStandardNodeMaterial({
       vertexColors: true,
       roughness: 0.95,

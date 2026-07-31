@@ -8,9 +8,16 @@
  * arrive with the climate pass (P8). Growth/spread logic is complete.
  */
 
-import { GameMap, Slope, TileType } from './map';
+import { GameMap, Slope, TileType, TropicZone } from './map';
 import type { Randomizer } from './random';
-import { ClearGround, getClearDensity, getClearGround, makeClear } from './clear';
+import {
+  ClearGround,
+  getClearDensity,
+  getClearGround,
+  isSnowTile,
+  makeClear,
+  makeSnow,
+} from './clear';
 import type { LandscapeType } from './tgp';
 
 /** tree_map.h:26-44 */
@@ -24,7 +31,7 @@ export const TREE_INVALID = 0xff;
 
 const TREE_COUNT_TEMPERATE = TREE_SUB_ARCTIC - TREE_TEMPERATE; // 12
 const TREE_COUNT_SUB_ARCTIC = TREE_RAINFOREST - TREE_SUB_ARCTIC; // 8
-// TREE_COUNT_RAINFOREST (7) used from P8 when tropic zones land
+const TREE_COUNT_RAINFOREST = TREE_CACTUS - TREE_RAINFOREST; // 7
 const TREE_COUNT_SUB_TROPICAL = TREE_TOYLAND - TREE_SUB_TROPICAL; // 4
 const TREE_COUNT_TOYLAND = 9;
 
@@ -111,15 +118,28 @@ export class TreeManager {
     private landscape: LandscapeType = 'temperate',
   ) {}
 
-  /** GetRandomTreeType — tree_cmd.cpp:130-149. Tropic zones in P8; NORMAL zone for now. */
-  randomTreeType(_tile: number, seed: number): number {
+  /**
+   * V4: the effective snow line, set by the owner (GameState) on arctic maps.
+   * Upstream reads `GetSnowLine()` globally (landscape.cpp:602-609).
+   */
+  snowLine = 0;
+
+  /** GetRandomTreeType — tree_cmd.cpp:130-149. */
+  randomTreeType(tile: number, seed: number): number {
     switch (this.landscape) {
       case 'temperate':
         return Math.trunc((seed * TREE_COUNT_TEMPERATE) / 256) + TREE_TEMPERATE;
       case 'arctic':
         return Math.trunc((seed * TREE_COUNT_SUB_ARCTIC) / 256) + TREE_SUB_ARCTIC;
       case 'tropic':
-        return Math.trunc((seed * TREE_COUNT_SUB_TROPICAL) / 256) + TREE_SUB_TROPICAL;
+        switch (this.map.getTropicZone(tile)) {
+          case TropicZone.Normal:
+            return Math.trunc((seed * TREE_COUNT_SUB_TROPICAL) / 256) + TREE_SUB_TROPICAL;
+          case TropicZone.Desert:
+            return seed > 12 ? TREE_INVALID : TREE_CACTUS;
+          default:
+            return Math.trunc((seed * TREE_COUNT_RAINFOREST) / 256) + TREE_RAINFOREST;
+        }
       case 'toyland':
         return Math.trunc((seed * TREE_COUNT_TOYLAND) / 256) + TREE_TOYLAND;
     }
@@ -153,8 +173,10 @@ export class TreeManager {
       ground = TreeGround.Shore;
     } else {
       const cg = getClearGround(this.map, t);
-      if (cg === ClearGround.Snow) {
-        ground = TreeGround.SnowDesert;
+      // Upstream keys the snowy case off IsSnowTile (the m3 overlay bit),
+      // not a ground value — tree_cmd.cpp:84-117 / clear_map.h:28-32.
+      if (isSnowTile(this.map, t)) {
+        ground = cg === ClearGround.Rough ? TreeGround.RoughSnow : TreeGround.SnowDesert;
       } else if (cg === ClearGround.Grass) {
         ground = TreeGround.Grass;
       } else if (cg === ClearGround.Rough) {
@@ -225,13 +247,18 @@ export class TreeManager {
       }
     } while (--i);
 
+    // Rainforest pass — tree_cmd.cpp:392-406.
     if (this.landscape === 'tropic') {
       let k = this.scaleBySize(DEFAULT_RAINFOREST_TREE_STEPS);
       do {
         const r = this.rng.next();
-        const tile = r & (this.map.size - 1);
-        // Rainforest zones arrive in P8; treat none as rainforest for now.
-        void tile;
+        const tile = r & (this.map.size - 1); // RandomTileSeed
+        if (
+          this.map.getTropicZone(tile) === TropicZone.Rainforest &&
+          this.canPlantOnTile(tile, false)
+        ) {
+          this.placeTree(tile, r);
+        }
       } while (--k);
     }
   }
@@ -320,10 +347,59 @@ export class TreeManager {
   }
 
   /**
+   * TileLoopTreesDesert — tree_cmd.cpp:748-773. Desert-zoned tree tiles hold
+   * the snow/desert ground art; rainforest only plays ambient sound upstream.
+   */
+  private tileLoopTreesDesert(t: number): void {
+    if (this.map.getTropicZone(t) !== TropicZone.Desert) return;
+    if (getTreeGround(this.map, t) !== TreeGround.SnowDesert) {
+      setTreeGroundDensity(this.map, t, TreeGround.SnowDesert, 3);
+    }
+  }
+
+  /** TileLoopTreesAlps — tree_cmd.cpp:775-804. */
+  private tileLoopTreesAlps(t: number): void {
+    const k = this.tileZ(t) - this.snowLine + 1;
+
+    if (k < 0) {
+      switch (getTreeGround(this.map, t)) {
+        case TreeGround.SnowDesert:
+          setTreeGroundDensity(this.map, t, TreeGround.Grass, 3);
+          break;
+        case TreeGround.RoughSnow:
+          setTreeGroundDensity(this.map, t, TreeGround.Rough, 3);
+          break;
+        default:
+          return;
+      }
+      return;
+    }
+
+    const density = Math.min(k, 3);
+    const ground = getTreeGround(this.map, t);
+    if (ground !== TreeGround.SnowDesert && ground !== TreeGround.RoughSnow) {
+      const tg = ground === TreeGround.Rough ? TreeGround.RoughSnow : TreeGround.SnowDesert;
+      setTreeGroundDensity(this.map, t, tg, density);
+    } else if (getTreeDensity(this.map, t) !== density) {
+      setTreeGroundDensity(this.map, t, ground, density);
+    }
+  }
+
+  /**
    * TileLoop_Trees growth/spread — tree_cmd.cpp:830-946.
    * @param tick current tick counter (upstream TimerGameTick::counter).
    */
   tileLoop(t: number, tick: number): void {
+    // Climate ground transition first — tree_cmd.cpp:830-840. Shore ground
+    // goes to the water tile loop upstream; we have no tree-shore water proc.
+    if (getTreeGround(this.map, t) !== TreeGround.Shore) {
+      if (this.landscape === 'tropic') {
+        this.tileLoopTreesDesert(t);
+      } else if (this.landscape === 'arctic') {
+        this.tileLoopTreesAlps(t);
+      }
+    }
+
     const cycle = (11 * this.map.tileX(t) + 9 * this.map.tileY(t) + (tick >>> 8)) >>> 0;
 
     // Grass regrowth under trees every 8th processing
@@ -379,7 +455,14 @@ export class TreeManager {
         } else if (ground === TreeGround.Rough) {
           makeClear(this.map, t, ClearGround.Rough, 3);
         } else {
-          makeClear(this.map, t, ClearGround.Grass, 3); // snow/desert variants in P8
+          // Snow or desert — tree_cmd.cpp:927-935.
+          const density = getTreeDensity(this.map, t);
+          if (this.landscape === 'tropic') {
+            makeClear(this.map, t, ClearGround.Desert, density);
+          } else {
+            makeClear(this.map, t, ClearGround.Grass, 3);
+            makeSnow(this.map, t, density);
+          }
         }
       }
     } else {

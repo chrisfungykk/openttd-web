@@ -22,6 +22,7 @@ import { AircraftRenderer } from '../render/aircraft';
 import { ParticleRenderer } from '../render/particles';
 import { RetroRenderer, type RetroVehicle } from '../render/retro';
 import { loadGrfAssets } from '../render/grf_assets';
+import { landscapeSpriteSet } from '../render/data/landscape_sprites';
 import { DayNightCycle } from '../render/sky';
 import { WaterRenderer } from '../render/water';
 import { Toolbar } from '../ui/toolbar';
@@ -174,7 +175,9 @@ async function startGame(sim: Simulation, veil: HTMLElement, visualTier: VisualT
   scene.background = dayNight.buildSkyTexture();
   scene.fog = new THREE.Fog(0xbcd3e6, mapSize * 1.4, mapSize * 4.5);
 
-  const terrain = new TerrainRenderer(map, sim.state.landscape);
+  // V4: the 3D tier's fallback height bands take the sim's derived snow line
+  // (real snow/desert comes from per-tile climate state, spec 45 §9).
+  const terrain = new TerrainRenderer(map, sim.state.landscape, sim.state.snowLineHeight);
   scene.add(terrain.group);
   const terrainDetail = new TerrainDetailRenderer(map); // G6c rock/field/river detail
   scene.add(terrainDetail.group);
@@ -186,6 +189,9 @@ async function startGame(sim: Simulation, veil: HTMLElement, visualTier: VisualT
   // trees on a wall-clock throttle, window refresh on the day boundary.
   let seenBuildVersion = -1;
   let lastTreeRebuild = 0;
+  // V4: only arctic/tropic repaint ground from the tile loop (spec 45 §5).
+  const climateAnimates = sim.state.landscape === 'arctic' || sim.state.landscape === 'tropic';
+  let lastClimateRebuild = 0;
   let lastDay = -1;
   const railRenderer = new RailRenderer(map);
   scene.add(railRenderer.group);
@@ -212,8 +218,28 @@ async function startGame(sim: Simulation, veil: HTMLElement, visualTier: VisualT
   // the 3D game is unaffected (falls back to the modern tier).
   let retro: RetroRenderer | null = null;
   void loadGrfAssets(`${import.meta.env.BASE_URL}assets/opengfx/ogfx1_base.grf`)
+    .then(async (assets) => {
+      // V4: non-temperate climates overlay a second GRF whose art replaces
+      // specific base sprite ids (gfxinit.cpp:186-197). Without it every climate
+      // draws temperate ground — desert tiles come out snow-white, since both
+      // index the same `_clear_land_sprites_snow_desert` ids. Best-effort: a
+      // missing climate file just leaves the base art in place.
+      const climate = landscapeSpriteSet(sim.state.landscape);
+      if (climate) {
+        try {
+          const overlay = await loadGrfAssets(`${import.meta.env.BASE_URL}assets/opengfx/${climate.file}`);
+          assets.applyLandscapeOverlay(overlay, climate.ranges);
+        } catch (e) {
+          console.warn(`climate GRF ${climate.file} unavailable — using temperate art`, e);
+        }
+      }
+      return assets;
+    })
     .then((assets) => {
       retro = new RetroRenderer(map, assets, sim.state.industryManager);
+      // V4: climate context for the snow/desert infrastructure art (spec 45 §9).
+      retro.landscape = sim.state.landscape;
+      retro.snowLine = sim.state.snowLineHeight;
       scene.add(retro.group);
       retro.setEnabled(retroOn); // apply the tier chosen at landing once assets are ready
       retro.setCameraAzimuth(cam.azimuth);
@@ -1643,6 +1669,16 @@ async function startGame(sim: Simulation, veil: HTMLElement, visualTier: VisualT
     if (!toolbar.controls.paused && now - lastTreeRebuild >= 1000) {
       lastTreeRebuild = now;
       treeRenderer.rebuild();
+    }
+    // V4: on arctic/tropic maps the tile loop keeps repainting ground (snow
+    // density ramps, desert creeps to its fringe) with no build-version signal,
+    // so the ground layers need their own slow refresh. Temperate/toyland have
+    // no climate transitions, so they skip it entirely. 5s: a full tile-loop
+    // pass is 256 ticks, far slower than the eye at normal speed.
+    if (climateAnimates && !toolbar.controls.paused && now - lastClimateRebuild >= 5000) {
+      lastClimateRebuild = now;
+      terrain.buildAll();
+      retro?.rebuild();
     }
     const curDay = Math.floor(sim.state.tick / DAY_TICKS);
     if (curDay !== lastDay) {

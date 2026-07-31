@@ -44,7 +44,10 @@ import type { AutoreplaceSettings, EngineRenew } from './autoreplace';
 // flags, refit cargo, reverse/turn counters) and vehicle groups (the group table
 // + each vehicle's groupId). Pre-v7 saves load with ?? defaults — empty name,
 // interval 0/non-custom, no refit, no groups, every vehicle at DEFAULT_GROUP.
-export const SAVE_VERSION = 7;
+// v8 (V4 climate): the derived arctic snow line. Tropic zones and the snow
+// overlay bit ride along inside the existing `type`/m3 map arrays, so only the
+// scalar is new; pre-v8 saves fall back to DEF_SNOWLINE_HEIGHT.
+export const SAVE_VERSION = 8;
 /** Oldest save version this build can load. */
 const MIN_SAVE_VERSION = 4;
 
@@ -104,6 +107,8 @@ interface SaveData {
   loan: number;
   nextDepotId: number;
   tileLoopCur: number;
+  /** V4: derived arctic snow line; absent in saves < 8 (falls back to the default). */
+  snowLineHeight?: number;
   rng: { random: [number, number]; interactive: [number, number] };
   economy: { inflationPrices: number; inflationPayment: number; day: number; month: number; year: number; dayTickAccum: number };
   map: Record<string, string>; // base64 deflated arrays
@@ -182,6 +187,7 @@ export function saveGame(sim: Simulation): Uint8Array {
     loan: s.loan,
     nextDepotId: s.nextDepotId,
     tileLoopCur: s.tileLoop.cur,
+    snowLineHeight: s.snowLineHeight,
     rng: s.rng.saveSeeds(),
     economy: {
       inflationPrices: s.economy.inflationPrices,
@@ -404,6 +410,10 @@ export function loadGame(bytes: Uint8Array): Simulation {
   s.loan = data.loan;
   s.nextDepotId = data.nextDepotId;
   s.tileLoop.cur = data.tileLoopCur;
+  if (data.snowLineHeight !== undefined) {
+    s.snowLineHeight = data.snowLineHeight;
+    s.trees.snowLine = data.snowLineHeight;
+  }
   s.rng.restoreSeeds(data.rng);
   Object.assign(s.economy, data.economy);
   s.prices.inflationPrices = s.economy.inflationPrices;

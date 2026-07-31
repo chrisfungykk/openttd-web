@@ -3,15 +3,19 @@
  *
  * Upstream: ref/openttd @ 15.3
  *   src/clear_map.h (ground encoding: m5 bits — GetClearGround GB(m5,2,3),
- *   density GB(m5,0,2), counter GB(m5,5,3))
+ *   density GB(m5,0,2), counter GB(m5,5,3); snow overlay bit m3 bit 4)
  *   src/clear_cmd.cpp:26-51 (ClearTile_Clear cost)
- * Spec: docs/spec/03-terraform.md
+ * Spec: docs/spec/03-terraform.md, docs/spec/45-climate.md §4
  */
 
 import { GameMap, TileType } from './map';
 import { Prices } from './prices';
 
-/** Upstream ClearGround (clear_map.h). */
+/**
+ * Upstream ClearGround (clear_map.h:19-26). Note `Snow` is never stored in m5
+ * — upstream documents it "Not stored in map"; snow is the m3 bit-4 overlay
+ * (see `isSnowTile`). The value survives for sprite/price lookups.
+ */
 export enum ClearGround {
   Grass = 0,
   Rough = 1,
@@ -29,6 +33,54 @@ export function getClearDensity(map: GameMap, t: number): number {
   return map.m5[t]! & 0x3;
 }
 
+/** SetClearDensity — clear_map.h:98-102. */
+export function setClearDensity(map: GameMap, t: number, d: number): void {
+  map.m5[t] = (map.m5[t]! & ~0x3) | (d & 0x3);
+}
+
+/** AddClearDensity — clear_map.h:87-91 (raw m5 += d, as upstream). */
+export function addClearDensity(map: GameMap, t: number, d: number): void {
+  map.m5[t] = (map.m5[t]! + d) & 0xff;
+}
+
+/** GetClearCounter — clear_map.h:104-108, m5 bits 5..7. */
+export function getClearCounter(map: GameMap, t: number): number {
+  return (map.m5[t]! >> 5) & 0x7;
+}
+
+/** AddClearCounter — clear_map.h:110-114. */
+export function addClearCounter(map: GameMap, t: number, c: number): void {
+  map.m5[t] = (map.m5[t]! + (c << 5)) & 0xff;
+}
+
+/** SetClearCounter — clear_map.h:116-120. */
+export function setClearCounter(map: GameMap, t: number, c: number): void {
+  map.m5[t] = (map.m5[t]! & ~0xe0) | ((c & 0x7) << 5);
+}
+
+/**
+ * SetClearGroundDensity — clear_map.h:122-126.
+ * `m5 = 0 << 5 | type << 2 | density` — note this zeroes the counter.
+ */
+export function setClearGroundDensity(
+  map: GameMap,
+  t: number,
+  ground: ClearGround,
+  density: number,
+): void {
+  map.m5[t] = ((ground & 0x7) << 2) | (density & 0x3);
+}
+
+/** GetFieldType — clear_map.h:128-132, m3 bits 0..3. */
+export function getFieldType(map: GameMap, t: number): number {
+  return map.m3[t]! & 0xf;
+}
+
+/** SetFieldType — clear_map.h:134-138. */
+export function setFieldType(map: GameMap, t: number, f: number): void {
+  map.m3[t] = (map.m3[t]! & ~0xf) | (f & 0xf);
+}
+
 /** MakeClear (clear_map.h) — m5 = counter 0, ground, density. */
 export function makeClear(map: GameMap, t: number, ground: ClearGround, density: number): void {
   map.setTileType(t, TileType.Clear);
@@ -42,9 +94,32 @@ export function makeClear(map: GameMap, t: number, ground: ClearGround, density:
   map.m8[t] = 0;
 }
 
-/** Snow is modeled as ClearGround.Snow directly in P2 (arctic pass in P8). */
+/**
+ * IsSnowTile — clear_map.h:28-32. Snow is an overlay bit (m3 bit 4), not a
+ * ground type: the tile keeps its grass/rough/rocks ground underneath and can
+ * shed the snow again when the snow line moves.
+ */
 export function isSnowTile(map: GameMap, t: number): boolean {
-  return map.getTileType(t) === TileType.Clear && getClearGround(map, t) === ClearGround.Snow;
+  return map.getTileType(t) === TileType.Clear && (map.m3[t]! & 0x10) !== 0;
+}
+
+/**
+ * MakeSnow — clear_map.h:290-299. Density starts at 0 so `TileLoopClearAlps`
+ * can ramp it up. Fields don't survive snow: they revert to grass.
+ */
+export function makeSnow(map: GameMap, t: number, density = 0): void {
+  map.m3[t] = map.m3[t]! | 0x10;
+  if (getClearGround(map, t) === ClearGround.Fields) {
+    setClearGroundDensity(map, t, ClearGround.Grass, density);
+  } else {
+    setClearDensity(map, t, density);
+  }
+}
+
+/** ClearSnow — clear_map.h:301-306. */
+export function clearSnow(map: GameMap, t: number): void {
+  map.m3[t] = map.m3[t]! & ~0x10;
+  setClearDensity(map, t, 3);
 }
 
 const CLEAR_PRICE_TABLE: Record<ClearGround, 'clearGrass' | 'clearRough' | 'clearRocks' | 'clearFields'> = {
