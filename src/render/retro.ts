@@ -34,7 +34,7 @@ import {
 } from './retro_infra';
 import { industryPieces } from './retro_industry';
 import { waterSprite } from './retro_water';
-import { clearGroundSprite, treeGroundSprite, houseDraw } from './retro_ground';
+import { clearGroundSprite, treeGroundSprite, houseDraw, groundSpriteIds } from './retro_ground';
 import { vehicleSpriteIds, trainSprite, roadVehSprite, shipSprite, aircraftSprite } from './retro_vehicles';
 import type { IndustryManager } from '../sim/industry';
 import type { GrfAssets } from './grf_assets';
@@ -259,7 +259,10 @@ export class RetroRenderer {
     // V1c: vehicle sprites are packed here too even though no vehicle exists yet —
     // they move every frame, so the dynamic pass can only look up rects that are
     // already in the atlas (a rebuild is far too coarse for per-frame motion).
-    const uniqueIds = [...new Set([...raw.map((r) => r.spriteId), ...vehicleSpriteIds()])];
+    // V1d: ground/house sprites are packed as a closed set too — tiles that
+    // change *between* rebuilds (grass regrowth, new house types) must find
+    // their sprite already in the atlas.
+    const uniqueIds = [...new Set([...raw.map((r) => r.spriteId), ...vehicleSpriteIds(), ...groundSpriteIds()])];
     const decoded = new Map<number, { rgba: Uint8Array; w: number; h: number }>();
     for (const id of uniqueIds) {
       const spr = this.assets.getSprite(id);

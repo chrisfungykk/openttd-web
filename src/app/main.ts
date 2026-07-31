@@ -98,6 +98,8 @@ import {
 } from '../ui/pix/windows_w';
 import { BuildGhost } from './tools/ghost';
 import { ToolController } from './tools/tool';
+import { LabelsOverlay } from '../ui/labels_overlay';
+import { HEIGHT_STEP } from '../render/terrain';
 
 registerServiceWorker();
 installTheme();
@@ -337,6 +339,9 @@ async function startGame(sim: Simulation, veil: HTMLElement, visualTier: VisualT
   } as CSSStyleDeclaration);
   container!.appendChild(costLabel);
 
+  // V2 (spec 43): in-world name plates + floating cost text, HTML overlay.
+  const labels = new LabelsOverlay(container!, sim, (x, z) => cam.centerOn(x, z));
+
   const toolController = new ToolController({
     sim,
     map,
@@ -354,6 +359,12 @@ async function startGame(sim: Simulation, veil: HTMLElement, visualTier: VisualT
     onError: (msg) => void openErrorWindow(pixMgr, msg),
     afterCommit: (tiles) => {
       for (const t of tiles) pendingRebuilds.push({ x: t.x, y: t.y });
+    },
+    // V2: rising cost float at the committed tile (TextEffect behaviour).
+    onCommitCost: (cost, anchor) => {
+      const t = map.tileXY(anchor.x, anchor.y);
+      const y = map.tileSlope(t).minH * HEIGHT_STEP + 0.5;
+      labels.spawnFloat(cam.camera, `−£${cost.toLocaleString()}`, anchor.x + 0.5, y, anchor.y + 0.5, false);
     },
     onToolChanged: (kind) => {
       cam.panEnabled = kind === null; // a tool owns left-drag while active
@@ -573,6 +584,7 @@ async function startGame(sim: Simulation, veil: HTMLElement, visualTier: VisualT
     'view.rotateCCW': () => cam.snapRotate(-1),
     'view.rotateCW': () => cam.snapRotate(1),
     'view.iso': () => cam.toggleIso(),
+    'view.labels': () => { labels.visible = !labels.visible; }, // V2 toggle
     'view.perf': () => perfHud.toggle(),
     'game.save': () => void saveNow(),
     'game.menu': () => location.reload(),
@@ -1707,6 +1719,7 @@ async function startGame(sim: Simulation, veil: HTMLElement, visualTier: VisualT
     else renderer.render(scene, cam.camera);
     const renderMs = performance.now() - r0;
     pixMgr.draw();
+    labels.update(cam.camera, cam.distance); // V2: name plates track the camera
     toolbar.updateStatus(fps);
     toolbar.updateMinimapView(); // UI1: live view-box tracks the camera
 

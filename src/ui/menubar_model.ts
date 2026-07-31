@@ -94,6 +94,7 @@ export function buildMenubarModel(): Menu[] {
         { id: 'view.rotateCCW', label: 'Rotate left', hotkey: 'Q', icon: 'rotateCCW' },
         { id: 'view.rotateCW', label: 'Rotate right', hotkey: 'E', icon: 'rotateCW' },
         { id: 'view.iso', label: 'Isometric', hotkey: 'I', icon: 'iso' },
+        { id: 'view.labels', label: 'Name labels', icon: 'map' },
         { id: 'view.perf', label: 'Perf HUD', hotkey: 'P', icon: 'perf' },
       ],
     },

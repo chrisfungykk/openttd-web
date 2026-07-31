@@ -124,6 +124,34 @@ export function treeGroundSprite(
   }
 }
 
+/**
+ * Closed set of every ground sprite the selectors above can emit (all slope
+ * offsets × densities per family) plus every completed-stage house row —
+ * packed into the atlas at build time so tiles that appear *between* rebuilds
+ * (grass regrowing density 0→3 in the tile loop, towns building new house
+ * types) always find their sprite. Mirrors V1c's `vehicleSpriteIds` pattern.
+ */
+export function groundSpriteIds(): number[] {
+  const ids = new Set<number>();
+  const addSpan = (base: number, count = 19): void => {
+    for (let i = 0; i < count; i++) ids.add(base + i);
+  };
+  for (let d = 0; d < 4; d++) addSpan(SPR_FLAT_BARE_LAND + d * 19); // grass densities
+  addSpan(SPR_FLAT_ROUGH_LAND); // rough sloped
+  for (const s of ROUGH_LAND_SPRITES) ids.add(s); // rough flat picks
+  addSpan(SPR_FLAT_ROCKY_LAND_1); // rocks
+  for (const base of SNOW_DESERT_SPRITES) addSpan(base); // snow/desert densities
+  for (const base of FARMLAND_SPRITES) if (base !== 0) addSpan(base); // field states
+  for (let houseId = 0; houseId < NEW_HOUSE_OFFSET; houseId++) {
+    for (let hash = 0; hash < 4; hash++) {
+      const row = TOWN_DRAW_TILE_DATA[(houseId << 4) | (hash << 2) | TOWN_HOUSE_COMPLETED]!;
+      ids.add(row[0]);
+      if (row[2] !== 0) ids.add(row[2]);
+    }
+  }
+  return [...ids];
+}
+
 export interface HouseDraw {
   /** Ground sprite (upstream SpriteID). */
   ground: number;

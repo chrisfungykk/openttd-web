@@ -112,3 +112,24 @@ describe('house draw table (town_land.h + town_cmd.cpp:281)', () => {
     for (const row of TOWN_DRAW_TILE_DATA) expect(row[0]).toBeGreaterThan(0);
   });
 });
+
+describe('groundSpriteIds (closed atlas set)', () => {
+  it('contains every selector output for grass/rough/rocks/snow + house rows', async () => {
+    const { groundSpriteIds } = await import('../../src/render/retro_ground');
+    const ids = new Set(groundSpriteIds());
+    // All grass density spans
+    for (let d = 0; d < 4; d++) for (let s = 0; s < 19; s++) expect(ids.has(3924 + d * 19 + s)).toBe(true);
+    // Rough flat picks + sloped span, rocks, snow full
+    for (const s of ROUGH_LAND_SPRITES) expect(ids.has(s)).toBe(true);
+    expect(ids.has(4023 + 18)).toBe(true);
+    expect(ids.has(4550 + 16)).toBe(true);
+    // Every completed-stage house row (ground + nonzero building)
+    for (let h = 0; h < 110; h++) {
+      for (let v = 0; v < 4; v++) {
+        const row = TOWN_DRAW_TILE_DATA[(h << 4) | (v << 2) | 3]!;
+        expect(ids.has(row[0])).toBe(true);
+        if (row[2] !== 0) expect(ids.has(row[2])).toBe(true);
+      }
+    }
+  });
+});

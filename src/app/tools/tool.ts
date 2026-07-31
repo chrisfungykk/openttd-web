@@ -22,6 +22,8 @@ export interface ToolHost {
   onError: (message: string) => void;
   /** Notify the renderer which tiles changed so they can be rebuilt. */
   afterCommit: (tiles: Tile[]) => void;
+  /** V2: committed build cost at its anchor tile (for the floating cost text). */
+  onCommitCost?: (cost: number, anchor: Tile) => void;
   /** Reflect the active-tool change (e.g. toolbar button state). */
   onToolChanged?: (kind: string | null) => void;
 }
@@ -156,6 +158,7 @@ export class ToolController {
       }
     }
     this.host.afterCommit(tiles);
+    if (est.cost !== 0) this.host.onCommitCost?.(est.cost, cur);
   }
 }
 

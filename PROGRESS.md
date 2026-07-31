@@ -3374,3 +3374,55 @@ wall), farmland field-type state (all fields render type 0), the
 `PALETTE_TO_STRUCT_*` building recolours (V3 livery), hiding the 3D terrain mesh
 entirely in retro tier (needs halftile/foundation coverage first), and
 construction-stage house art (needs sim construction state).
+
+### V2 — In-world labels (tag v0.46.0-v2)
+
+Spec `docs/spec/43-labels.md`. Both tiers: town/station/waypoint/buoy/sign name
+plates + floating build-cost text, as HTML overlay labels (Roadmap v4 V2 card —
+upstream `viewport.cpp` sign behaviour as reference, no blitter text).
+
+- **`src/render/labels.ts`** (new, pure): `projectToScreen` — allocation-free
+  world→clip→CSS-px transform (verified in vitest against
+  `THREE.Vector3.project`), `visible=false` behind camera (`w<=0`) or past an
+  80px off-screen margin; `collectLabels` walks sim state and emits keyed
+  entries anchored per upstream: town `xy` tile ("name (pop)"), station
+  `signTile` (north-most platform), waypoint/buoy tile, sign tile.
+- **`src/ui/labels_overlay.ts`** (new): one absolutely-positioned DOM layer
+  (z 15 — above canvas, below pix windows); labels are a **keyed div pool**
+  (create on first sight, remove on entity death, steady frame = transform
+  writes only); per-kind styling (town pill / station cyan / waypoint green /
+  sign italic); click-to-locate → `cam.centerOn`; zoom gate hides the layer
+  past camera distance 120 (far-LOD declutter). `spawnFloat` = rising
+  cost/income text (red/green, translateY+fade 2s, transitionend cleanup +
+  hidden-tab timeout fallback) — upstream TextEffect MODE_RISING behaviour.
+- **Wiring** (`main.ts`): `labels.update(cam.camera, cam.distance)` each frame
+  after `pixMgr.draw()`; `ToolHost` gained optional `onCommitCost(cost, anchor)`
+  (fired from `tool.ts` commit when cost ≠ 0) → `spawnFloat` "−£cost" at the
+  committed tile; **View ▸ Name labels** menu toggle (menubar model + hooks +
+  the menubar exhaustiveness oracle updated — it correctly failed on the new id
+  before the hook landed).
+- **Also in this phase**: `groundSpriteIds()` (retro_ground) — the closed set of
+  every ground/house sprite the V1d selectors can emit (all slope offsets ×
+  densities × families + all 440 completed-stage house rows) is packed into the
+  atlas at build time, mirroring V1c's `vehicleSpriteIds` pattern. Without it,
+  tiles that changed *between* rebuilds (grass regrowth 0→3, towns building new
+  house types) found no rect and rendered nothing — caught in QA as missing
+  sprites for ids 3943/3962/1499.
+- Vitest: 5 `labels` oracles (projection vs three.js for in-view point,
+  behind-camera cull, off-screen margin, town label anchors/format from a
+  generated world, sign add/remove round-trip) + 1 `retro_ground` closed-set
+  oracle — 6 new.
+
+**QA** (`/browse` headless): town pills with live populations track their tiles
+through pan/zoom/Q-rotation; layer hides past the zoom gate and returns; closed
+set confirmed in-atlas (3943/3962/1499 now `true`); console clean.
+
+**Gate**: typecheck · lint · **1033 tests** (+6) · determinism 3/3 byte-identical
+(presentation-only) · build green.
+
+**Deferred within V2** (documented): station/waypoint labels show ids (sim has
+no station naming yet — GAP_CODE row), income floats from vehicle deliveries
+(needs a payment event surface; only build costs float now), error
+click-to-locate (the error window has no tile context yet), label collision
+fan-out at high density, and the sign list's click-to-locate already works via
+the existing window.

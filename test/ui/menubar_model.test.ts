@@ -17,7 +17,7 @@ const HOOK_IDS = new Set([
   'win.infrastructure', 'win.fleet', 'win.depots', 'win.groups', 'win.autoreplace',
   'win.towns', 'win.stations',
   'win.industries', 'win.settings', 'win.help',
-  'view.map', 'view.rotateCCW', 'view.rotateCW', 'view.iso', 'view.perf',
+  'view.map', 'view.rotateCCW', 'view.rotateCW', 'view.iso', 'view.labels', 'view.perf',
   'game.save', 'game.menu',
 ]);
 
