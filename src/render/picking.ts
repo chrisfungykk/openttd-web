@@ -10,12 +10,19 @@ import { HEIGHT_STEP } from './terrain';
 export class TilePicker {
   private raycaster = new THREE.Raycaster();
   private ndc = new THREE.Vector2();
-  readonly highlight: THREE.LineLoop;
+  /**
+   * V5: was a `THREE.LineLoop`, which the WebGPU renderer rejects outright
+   * ("Objects of type THREE.LineLoop are not supported") — the highlight never
+   * drew and every frame with the cursor over the map logged an error. Caught by
+   * the spec-46 §9 screenshot harness. `LineSegments` needs the closing edge
+   * spelled out, so the quad is 4 explicit edges = 8 vertices.
+   */
+  readonly highlight: THREE.LineSegments;
 
   constructor(private map: GameMap) {
     const geo = new THREE.BufferGeometry();
-    geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(4 * 3), 3));
-    this.highlight = new THREE.LineLoop(
+    geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(8 * 3), 3));
+    this.highlight = new THREE.LineSegments(
       geo,
       new THREE.LineBasicMaterial({ color: 0xffffff, linewidth: 2 }),
     );
@@ -65,10 +72,15 @@ export class TilePicker {
 
     const pos = this.highlight.geometry.getAttribute('position') as THREE.BufferAttribute;
     const lift = 0.03;
-    pos.setXYZ(0, tx, h(tx, ty) + lift, ty);
-    pos.setXYZ(1, tx + 1, h(tx + 1, ty) + lift, ty);
-    pos.setXYZ(2, tx + 1, h(tx + 1, ty + 1) + lift, ty + 1);
-    pos.setXYZ(3, tx, h(tx, ty + 1) + lift, ty + 1);
+    // The four tile corners, then each edge written as a vertex pair (LineSegments
+    // draws 0-1, 2-3, 4-5, 6-7 — the loop's closing edge is explicit).
+    const corners: Array<[number, number]> = [[tx, ty], [tx + 1, ty], [tx + 1, ty + 1], [tx, ty + 1]];
+    for (let e = 0; e < 4; e++) {
+      const [ax, ay] = corners[e]!;
+      const [bx, by] = corners[(e + 1) & 3]!;
+      pos.setXYZ(e * 2, ax, h(ax, ay) + lift, ay);
+      pos.setXYZ(e * 2 + 1, bx, h(bx, by) + lift, by);
+    }
     pos.needsUpdate = true;
     this.highlight.visible = true;
   }

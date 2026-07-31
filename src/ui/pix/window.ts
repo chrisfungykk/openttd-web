@@ -25,6 +25,15 @@ export interface PixWindowOpts {
   colour?: string;
 }
 
+/** V5: modifier state carried alongside a widget click (`_ctrl_pressed`). */
+export interface PixClickMods {
+  ctrl: boolean;
+  shift: boolean;
+  /** Click position within the widget. */
+  localX: number;
+  localY: number;
+}
+
 export class PixWindow {
   readonly key: string;
   root: NWidgetPart;
@@ -49,6 +58,12 @@ export class PixWindow {
   private clickHandlers = new Map<number, () => void>();
   /** UI-I3: click handlers that also receive the click's widget-local coords. */
   private clickAtHandlers = new Map<number, (localX: number, localY: number) => void>();
+  /**
+   * V5: click handlers that also see the modifier keys — upstream routes
+   * ctrl-click to a different action on several widgets (`_ctrl_pressed`,
+   * transparency_gui.cpp:76).
+   */
+  private clickModHandlers = new Map<number, (mods: PixClickMods) => void>();
   /** UI-I3: widgets that respond to a press-drag (e.g. a scrollbar thumb). */
   private dragHandlers = new Map<number, (localY: number) => void>();
 
@@ -124,6 +139,11 @@ export class PixWindow {
     this.clickAtHandlers.set(id, cb);
   }
 
+  /** V5: register a click handler that also receives the modifier keys. */
+  onClickMod(id: number, cb: (mods: PixClickMods) => void): void {
+    this.clickModHandlers.set(id, cb);
+  }
+
   /** UI-I3: register a press-drag handler for a widget (localY within the widget). */
   onDrag(id: number, cb: (localY: number) => void): void {
     this.dragHandlers.set(id, cb);
@@ -133,9 +153,10 @@ export class PixWindow {
     return this.dragHandlers.has(id);
   }
 
-  handleClick(id: number, localX = 0, localY = 0): void {
+  handleClick(id: number, localX = 0, localY = 0, ctrl = false, shift = false): void {
     this.clickHandlers.get(id)?.();
     this.clickAtHandlers.get(id)?.(localX, localY);
+    this.clickModHandlers.get(id)?.({ ctrl, shift, localX, localY });
   }
 
   handleDrag(id: number, localY: number): void {
@@ -218,7 +239,7 @@ export class PixWindowManager {
             this.widgetDrag = { win: w, id };
             w.handleDrag(id, ly);
           } else {
-            w.handleClick(id, lx, ly);
+            w.handleClick(id, lx, ly, e.ctrl, e.shift);
           }
         }
       }

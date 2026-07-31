@@ -11,6 +11,9 @@ export interface PixPointer {
   x: number;
   y: number;
   button: number;
+  /** V5: ctrl-click is a distinct action upstream (transparency lock). */
+  ctrl: boolean;
+  shift: boolean;
 }
 
 export type PixWheel = (x: number, y: number, deltaY: number) => void;
@@ -50,7 +53,7 @@ export class PixCanvas {
 
     const forward = (type: PixPointer['type']) => (e: MouseEvent) => {
       for (const h of this.handlers) {
-        h({ type, x: e.clientX, y: e.clientY, button: e.button });
+        h({ type, x: e.clientX, y: e.clientY, button: e.button, ctrl: e.ctrlKey, shift: e.shiftKey });
       }
       if (type !== 'move') {
         e.preventDefault();

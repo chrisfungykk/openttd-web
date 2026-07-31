@@ -102,6 +102,11 @@ import { ToolController } from './tools/tool';
 import { LabelsOverlay } from '../ui/labels_overlay';
 import { EffectsLayer } from '../render/effects_layer';
 import { HEIGHT_STEP } from '../render/terrain';
+import {
+  TransparencyState, TransparencyOption, DisplayOption, transparencyHotkey, zoomLevelFor,
+} from '../render/transparency';
+import { applyLayerMode } from '../render/layer_mode';
+import { openTransparencyToolbar } from '../ui/pix/toolbar_transparency';
 
 registerServiceWorker();
 installTheme();
@@ -110,10 +115,43 @@ const container = document.getElementById('app');
 if (!container) throw new Error('missing #app container');
 document.getElementById('boot-status')?.remove();
 
+/**
+ * V5 (spec 46 §9): `?autostart=1&seed=…&size=…&landscape=…&tier=…` skips the
+ * landing screen and boots that world directly, so the screenshot QA harness can
+ * reproduce a benchmark scene without driving the DOM. Absent/garbage values fall
+ * back to the landing screen's own defaults.
+ */
+function autostartConfig(search: string): StartConfig | null {
+  const q = new URLSearchParams(search);
+  if (q.get('autostart') !== '1') return null;
+  const LANDSCAPES = ['temperate', 'arctic', 'tropic', 'toyland'] as const;
+  const landscape = LANDSCAPES.find((l) => l === q.get('landscape')) ?? 'temperate';
+  const size = [64, 128, 256, 512].includes(Number(q.get('size'))) ? Number(q.get('size')) : 256;
+  const seed = Number.isFinite(Number(q.get('seed'))) ? Number(q.get('seed')) >>> 0 : 1;
+  const num = (key: string, def: number): number =>
+    (Number.isFinite(Number(q.get(key))) && q.get(key) !== null ? Number(q.get(key)) : def);
+  return {
+    mode: 'new',
+    seed,
+    size,
+    landscape,
+    visualTier: q.get('tier') === 'modern' ? 'modern' : 'retro',
+    terrainType: num('terrain', 1),
+    seaLevel: num('sea', 0),
+    smoothness: num('smoothness', 1),
+    heightmap: undefined,
+  };
+}
+
 // --- Start flow: landing → build/load world → run -------------------------
-showLanding(container, (cfg) => {
-  void boot(cfg);
-});
+const auto = autostartConfig(location.search);
+if (auto) {
+  void boot(auto);
+} else {
+  showLanding(container, (cfg) => {
+    void boot(cfg);
+  });
+}
 
 async function boot(cfg: StartConfig): Promise<void> {
   const veil = document.createElement('div');
@@ -243,6 +281,7 @@ async function startGame(sim: Simulation, veil: HTMLElement, visualTier: VisualT
       scene.add(retro.group);
       retro.setEnabled(retroOn); // apply the tier chosen at landing once assets are ready
       retro.setCameraAzimuth(cam.azimuth);
+      retro.applyTransparency(transparency); // V5: apply the restored masks (spec 46)
       (window as unknown as Record<string, unknown>)['retro'] = retro;
       (window as unknown as Record<string, unknown>)['grfAssets'] = assets; // QA/debug: sprite-id probing
       (window as unknown as Record<string, unknown>)['effects'] = effectsLayer; // QA/debug: V3 effect spawning
@@ -372,6 +411,55 @@ async function startGame(sim: Simulation, veil: HTMLElement, visualTier: VisualT
   // V3 (spec 44): upstream effect-vehicle engine, retro-tier billboards.
   const effectsLayer = new EffectsLayer(sim.state);
 
+  // V5 (spec 46): transparency / invisibility / lock masks + display options.
+  // Restored from localStorage; every change re-applies the layer modes to both
+  // tiers and re-persists. `MarkWholeScreenDirty` is our per-frame redraw.
+  const transparency = new TransparencyState();
+  transparency.load();
+  const applyTransparencyToScene = (): void => {
+    const m = (o: TransparencyOption): 'solid' | 'transparent' | 'invisible' => transparency.modeOf(o);
+    // 3D tier. Each layer group is owned by exactly one option (spec 46 §5).
+    applyLayerMode(treeRenderer.group, m(TransparencyOption.Trees));
+    applyLayerMode(houseRenderer.group, m(TransparencyOption.Houses));
+    applyLayerMode(roadRenderer.lightsGroup, m(TransparencyOption.Houses));
+    applyLayerMode(industryRenderer.group, m(TransparencyOption.Industries));
+    applyLayerMode(railRenderer.buildingsGroup, m(TransparencyOption.Buildings));
+    applyLayerMode(roadRenderer.buildingsGroup, m(TransparencyOption.Buildings));
+    applyLayerMode(stationStructRenderer.group, m(TransparencyOption.Buildings));
+    applyLayerMode(railRenderer.bridgesGroup, m(TransparencyOption.Bridges));
+    applyLayerMode(railRenderer.catenaryGroup, m(TransparencyOption.Catenary));
+    // Retro tier drives its own option-partitioned meshes.
+    retro?.applyTransparency(transparency);
+    transparency.save();
+  };
+  transparency.onChange(applyTransparencyToScene);
+  applyTransparencyToScene(); // apply the restored masks to the freshly-built scene
+  // QA probe: report each option-owned 3D layer's live visibility + opacity, so
+  // the screenshot harness can assert the modes rather than eyeball them.
+  (window as unknown as Record<string, unknown>)['__layerModes'] = (): Record<string, unknown> => {
+    const probe = (g: THREE.Object3D): { visible: boolean; opacity: number | null } => {
+      let opacity: number | null = null;
+      g.traverse((o) => {
+        const m = (o as THREE.Mesh).material as (THREE.Material & { opacity?: number }) | undefined;
+        if (opacity === null && m && !Array.isArray(m) && m.opacity !== undefined) opacity = m.opacity;
+      });
+      return { visible: g.visible, opacity };
+    };
+    return {
+      trees: probe(treeRenderer.group),
+      houses: probe(houseRenderer.group),
+      industries: probe(industryRenderer.group),
+      railBuildings: probe(railRenderer.buildingsGroup),
+      roadBuildings: probe(roadRenderer.buildingsGroup),
+      streetLights: probe(roadRenderer.lightsGroup),
+      bridges: probe(railRenderer.bridgesGroup),
+      catenary: probe(railRenderer.catenaryGroup),
+      stationStructures: probe(stationStructRenderer.group),
+    };
+  };
+  labels.transparency = transparency; // V5: label gating + TO_SIGNS dimming
+  (window as unknown as Record<string, unknown>)['transparency'] = transparency; // QA/debug probe
+
   const toolController = new ToolController({
     sim,
     map,
@@ -394,7 +482,7 @@ async function startGame(sim: Simulation, veil: HTMLElement, visualTier: VisualT
     onCommitCost: (cost, anchor) => {
       const t = map.tileXY(anchor.x, anchor.y);
       const y = map.tileSlope(t).minH * HEIGHT_STEP + 0.5;
-      labels.spawnFloat(cam.camera, `−£${cost.toLocaleString()}`, anchor.x + 0.5, y, anchor.y + 0.5, false);
+      labels.spawnFloat(cam.camera, `−£${cost.toLocaleString()}`, anchor.x + 0.5, y, anchor.y + 0.5, false, cam.distance);
     },
     onToolChanged: (kind) => {
       cam.panEnabled = kind === null; // a tool owns left-drag while active
@@ -419,6 +507,9 @@ async function startGame(sim: Simulation, veil: HTMLElement, visualTier: VisualT
   const openHangar = (): void => openOnce('hangar', () => openHangarList(pixMgr, sim));
   const openAir = (): void =>
     openOnce('air', () => openAirToolbar(pixMgr, { setTool, openHangar }));
+  // V5 (spec 46 §3): the transparency toolbar (Ctrl+X / View menu).
+  const openTransparency = (): void =>
+    openOnce('transparency', () => openTransparencyToolbar(pixMgr, transparency));
   const submitCmd = (type: string, payload: Record<string, number | string>): void =>
     sim.commands.submit({ tick: sim.state.tick, type, payload });
   const openEditor = (): void =>
@@ -615,6 +706,12 @@ async function startGame(sim: Simulation, veil: HTMLElement, visualTier: VisualT
     'view.rotateCW': () => cam.snapRotate(1),
     'view.iso': () => cam.toggleIso(),
     'view.labels': () => { labels.visible = !labels.visible; }, // V2 toggle
+    // V5 (spec 46 §7): the four `_display_opt` label bits, individually.
+    'view.townNames': () => transparency.toggleDisplay(DisplayOption.ShowTownNames),
+    'view.stationNames': () => transparency.toggleDisplay(DisplayOption.ShowStationNames),
+    'view.signs': () => transparency.toggleDisplay(DisplayOption.ShowSigns),
+    'view.waypointNames': () => transparency.toggleDisplay(DisplayOption.ShowWaypointNames),
+    'view.transparency': openTransparency, // V5 (spec 46 §3)
     'view.perf': () => perfHud.toggle(),
     'game.save': () => void saveNow(),
     'game.menu': () => location.reload(),
@@ -1406,6 +1503,19 @@ async function startGame(sim: Simulation, veil: HTMLElement, visualTier: VisualT
 
   // ---- input: hotkeys ----
   window.addEventListener('keydown', (e) => {
+    // V5 (spec 46 §2): Ctrl+1..9 transparency, Ctrl+Shift+1..8 invisibility,
+    // Ctrl+X toolbar, bare X reset/restore. `e.code` carries the physical digit,
+    // which `e.key` does not once Shift is held.
+    const digit = /^Digit[1-9]$/.test(e.code) ? e.code.slice(5) : e.key;
+    const hk = transparencyHotkey(digit, { ctrl: e.ctrlKey, shift: e.shiftKey });
+    if (hk) {
+      e.preventDefault();
+      if (hk.action === 'transparency') transparency.toggleTransparency(hk.opt);
+      else if (hk.action === 'invisibility') transparency.toggleInvisibilityWithTransparency(hk.opt);
+      else if (hk.action === 'toolbar') openTransparency();
+      else transparency.resetRestoreAll();
+      return;
+    }
     if (e.key === ' ') { e.preventDefault(); toolbar.togglePause(); return; }
     if (e.ctrlKey && e.key === 's') { e.preventDefault(); void saveNow(); return; }
     if (e.key === 'p' || e.key === 'P') { perfHud.toggle(); return; }
@@ -1714,9 +1824,19 @@ async function startGame(sim: Simulation, veil: HTMLElement, visualTier: VisualT
 
     // G-P5 LOD: far zoom-out drops fine detail (trees become sub-pixel noise,
     // smoke plumes vanish) for scale; retro mode owns the 3D tree/house layers.
-    const farLOD = cam.distance > mapSize * 0.85;
-    treeRenderer.group.visible = !retroOn && !farLOD;
-    houseRenderer.group.visible = !retroOn;
+    // V5 (spec 46 §6): the "fine detail" cutoff is now the upstream zoom ladder
+    // (`ZoomLevel::Detail`, road_cmd.cpp:1670) rather than a map-size fraction,
+    // and it answers to `DO_FULL_DETAIL` as upstream does.
+    const zoom = zoomLevelFor(cam.distance);
+    const farLOD = !transparency.showsRoadDetail(zoom);
+    // V5: a layer whose transparency option made it invisible must stay hidden
+    // regardless of tier/LOD — `applyLayerMode` already set `visible = false`,
+    // so fold that in rather than overwriting it.
+    const treesHidden = transparency.isInvisible(TransparencyOption.Trees);
+    const housesHidden = transparency.isInvisible(TransparencyOption.Houses);
+    const industriesHidden = transparency.isInvisible(TransparencyOption.Industries);
+    treeRenderer.group.visible = !retroOn && !farLOD && !treesHidden;
+    houseRenderer.group.visible = !retroOn && !housesHidden;
     // V1b: the retro tier now draws rail/road ground infrastructure itself
     // (spec 40), so the 3D-tier versions step aside with the trees/houses.
     railRenderer.group.visible = !retroOn;
@@ -1725,7 +1845,7 @@ async function startGame(sim: Simulation, veil: HTMLElement, visualTier: VisualT
     trainRenderer.group.visible = !retroOn;
     shipRenderer.group.visible = !retroOn;
     aircraftRenderer.group.visible = !retroOn;
-    industryRenderer.group.visible = !retroOn;
+    industryRenderer.group.visible = !retroOn && !industriesHidden;
     // The animated 3D water surface would cover the retro tier's own flat water
     // and coast sprites (spec 41 §6), so it steps aside too.
     waterRenderer.group.visible = !retroOn;

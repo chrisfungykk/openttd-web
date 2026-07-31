@@ -44,6 +44,15 @@ const PIECES: ReadonlyArray<{ bit: TrackBits; from: [number, number]; to: [numbe
 
 export class RailRenderer {
   readonly group = new THREE.Group();
+  /**
+   * V5 (spec 46 §5): sub-groups whose visibility/opacity a transparency option
+   * owns. Track, signals and tunnel portals are ungated upstream so they stay on
+   * `group` directly; depots + station platforms are `TO_BUILDINGS`, bridge
+   * decks/ramps are `TO_BRIDGES`, catenary is `TO_CATENARY`.
+   */
+  readonly buildingsGroup = new THREE.Group();
+  readonly bridgesGroup = new THREE.Group();
+  readonly catenaryGroup = new THREE.Group();
   private meshes: THREE.InstancedMesh[] = [];
 
   // R1.2: geometry + material caches. The old rebuild() created fresh geo/mat
@@ -57,7 +66,11 @@ export class RailRenderer {
   private portalGeo = new THREE.BoxGeometry(0.9, 0.4, 0.5);
   private portalMat = new THREE.MeshStandardNodeMaterial({ color: 0x776655, roughness: 0.8 });
   private deckGeo = new THREE.BoxGeometry(1, 0.08, 0.7);
-  private deckMat = new THREE.MeshStandardNodeMaterial({ color: 0x8b6f47, roughness: 0.75 });
+  // V5: the platform slab and the bridge deck used to share one material, which
+  // would make TO_BUILDINGS and TO_BRIDGES dim each other (spec 46 §5). Same
+  // colour, two instances.
+  private platformMat = new THREE.MeshStandardNodeMaterial({ color: 0x8b6f47, roughness: 0.75 });
+  private bridgeMat = new THREE.MeshStandardNodeMaterial({ color: 0x8b6f47, roughness: 0.75 });
   private signalGeo = (() => { const g = new THREE.BoxGeometry(0.06, 0.24, 0.06); g.translate(0, 0.12, 0); return g; })();
   private signalGreenMat = new THREE.MeshStandardNodeMaterial({ color: 0x22cc44, emissive: 0x22cc44, emissiveIntensity: 0.5 });
   private signalRedMat = new THREE.MeshStandardNodeMaterial({ color: 0xdd2222, emissive: 0xdd2222, emissiveIntensity: 0.5 });
@@ -70,6 +83,7 @@ export class RailRenderer {
   private catenaryMat = new THREE.MeshStandardNodeMaterial({ vertexColors: true, roughness: 0.6, metalness: 0.35 });
 
   constructor(private map: GameMap) {
+    this.group.add(this.buildingsGroup, this.bridgesGroup, this.catenaryGroup);
     this.rebuild();
   }
 
@@ -85,7 +99,7 @@ export class RailRenderer {
 
   rebuild(): void {
     for (const m of this.meshes) {
-      this.group.remove(m);
+      m.removeFromParent();
       m.dispose(); // free the instance buffer; cached geo/mat live on
     }
     this.meshes = [];
@@ -94,7 +108,10 @@ export class RailRenderer {
     const matrices = new Map<RailType, THREE.Matrix4[]>();
     const depotMatrices: THREE.Matrix4[] = [];
     const portalMatrices: THREE.Matrix4[] = [];
-    const deckMatrices: THREE.Matrix4[] = [];
+    /** V5: station platform slabs (TO_BUILDINGS). */
+    const platformMatrices: THREE.Matrix4[] = [];
+    /** V5: bridge ramps + middle decks (TO_BRIDGES). */
+    const bridgeMatrices: THREE.Matrix4[] = [];
     const signalGreen: THREE.Matrix4[] = [];
     const signalRed: THREE.Matrix4[] = [];
     const catenaryMatrices: THREE.Matrix4[] = [];
@@ -167,7 +184,7 @@ export class RailRenderer {
         dummy.rotation.set(0, axis === 0 ? 0 : Math.PI / 2, 0);
         dummy.scale.setScalar(1);
         dummy.updateMatrix();
-        deckMatrices.push(dummy.matrix.clone());
+        platformMatrices.push(dummy.matrix.clone());
         // rails on the platform
         const rt = (map.m8[t]! & 0x3f) as RailType;
         const piece = axis === 0 ? PIECES[0]! : PIECES[1]!;
@@ -193,7 +210,7 @@ export class RailRenderer {
           dummy.rotation.set(0, (getTunnelBridgeDirection(map, t) * Math.PI) / 2, 0);
           dummy.scale.setScalar(1);
           dummy.updateMatrix();
-          deckMatrices.push(dummy.matrix.clone());
+          bridgeMatrices.push(dummy.matrix.clone());
         }
       }
 
@@ -206,28 +223,35 @@ export class RailRenderer {
         dummy.rotation.set(0, axis === 1 ? 0 : Math.PI / 2, 0);
         dummy.scale.setScalar(1);
         dummy.updateMatrix();
-        deckMatrices.push(dummy.matrix.clone());
+        bridgeMatrices.push(dummy.matrix.clone());
       }
     }
 
     // Build instanced-mesh wrappers reusing the cached geometry + materials.
-    const add = (mats: THREE.Matrix4[], geo: THREE.BufferGeometry, mat: THREE.Material): void => {
+    // V5: `parent` selects the transparency-option sub-group (spec 46 §5).
+    const add = (
+      mats: THREE.Matrix4[],
+      geo: THREE.BufferGeometry,
+      mat: THREE.Material,
+      parent: THREE.Group = this.group,
+    ): void => {
       if (mats.length === 0) return;
       const mesh = new THREE.InstancedMesh(geo, mat, mats.length);
       mesh.castShadow = true;
       mesh.receiveShadow = true;
       mats.forEach((m, i) => mesh.setMatrixAt(i, m));
       mesh.instanceMatrix.needsUpdate = true;
-      this.group.add(mesh);
+      parent.add(mesh);
       this.meshes.push(mesh);
     };
 
     for (const [rt, arr] of matrices) add(arr, this.railGeo, this.railMatOf(rt));
-    add(depotMatrices, this.depotGeo, this.depotMat);
+    add(depotMatrices, this.depotGeo, this.depotMat, this.buildingsGroup);
     add(portalMatrices, this.portalGeo, this.portalMat);
-    add(deckMatrices, this.deckGeo, this.deckMat);
+    add(platformMatrices, this.deckGeo, this.platformMat, this.buildingsGroup);
+    add(bridgeMatrices, this.deckGeo, this.bridgeMat, this.bridgesGroup);
     add(signalGreen, this.signalGeo, this.signalGreenMat);
     add(signalRed, this.signalGeo, this.signalRedMat);
-    add(catenaryMatrices, this.catenaryGeo, this.catenaryMat);
+    add(catenaryMatrices, this.catenaryGeo, this.catenaryMat, this.catenaryGroup);
   }
 }

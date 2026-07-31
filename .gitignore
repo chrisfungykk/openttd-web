@@ -22,6 +22,9 @@ npm-debug.log*
 .env.local
 .gstack/
 
+# Benchmark-scene screenshots (tools/qa-screenshots.mjs) — regenerated per run
+tools/benchmark-scenes/out/
+
 # Smoke-test screenshot artifacts (tools/smoke.mjs)
 tools/smoke.png
 tools/smoke2.png

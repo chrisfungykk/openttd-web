@@ -54,6 +54,13 @@ const PIECE_DIRS: ReadonlyArray<{ bit: RoadBits; dx: number; dz: number }> = [
 
 export class RoadRenderer {
   readonly group = new THREE.Group();
+  /**
+   * V5 (spec 46 §5): road depots + bay stops are company buildings
+   * (`TO_BUILDINGS`); street lights follow `TO_HOUSES` (road_cmd.cpp:1688,1695).
+   * Road surface, tram rails, crossings and barriers are ungated upstream.
+   */
+  readonly buildingsGroup = new THREE.Group();
+  readonly lightsGroup = new THREE.Group();
   private meshes: THREE.InstancedMesh[] = [];
   private busPool: InstancePool;
   private truckPool: InstancePool;
@@ -101,6 +108,7 @@ export class RoadRenderer {
   ) {
     // G6d silhouettes: bus (body+windows+roof+wheels), truck (cab+box+wheels),
     // tram (body+roof+pantograph+wheels) — shared, testable builders.
+    this.group.add(this.buildingsGroup, this.lightsGroup);
     this.busPool = new InstancePool(busBody(), this.rvMat, this.group, 128);
     this.truckPool = new InstancePool(truckBody(), this.rvMat, this.group, 128);
     this.tramPool = new InstancePool(tramBody(), this.rvMat, this.group, 64);
@@ -109,7 +117,7 @@ export class RoadRenderer {
 
   rebuild(): void {
     for (const m of this.meshes) {
-      this.group.remove(m);
+      m.removeFromParent();
       m.dispose(); // frees the instance buffer; the cached geo/mat live on
     }
     this.meshes = [];
@@ -188,20 +196,25 @@ export class RoadRenderer {
       }
     }
 
-    const make = (mats: THREE.Matrix4[], geo: THREE.BufferGeometry, mat: THREE.Material): void => {
+    const make = (
+      mats: THREE.Matrix4[],
+      geo: THREE.BufferGeometry,
+      mat: THREE.Material,
+      parent: THREE.Group = this.group,
+    ): void => {
       if (mats.length === 0) return;
       const mesh = new THREE.InstancedMesh(geo, mat, mats.length);
       mesh.castShadow = true;
       mesh.receiveShadow = true;
       mats.forEach((m, i) => mesh.setMatrixAt(i, m));
       mesh.instanceMatrix.needsUpdate = true;
-      this.group.add(mesh);
+      parent.add(mesh);
       this.meshes.push(mesh);
     };
 
     make(roadMats, this.roadGeo, this.roadMat);
-    make(depotMats, this.depotGeo, this.depotMat);
-    make(stopMats, this.stopGeo, this.stopMat);
+    make(depotMats, this.depotGeo, this.depotMat, this.buildingsGroup);
+    make(stopMats, this.stopGeo, this.stopMat, this.buildingsGroup);
     make(tramMats, this.tramGeo, this.tramMat);
     make(xRoadMats, this.xRoadGeo, this.roadMat);
     make(xRailMats, this.xRailGeo, this.xRailMat);
@@ -209,7 +222,7 @@ export class RoadRenderer {
     make(barrierBarred, this.barrierGeo, this.barrierBarredMat);
 
     // G6b: streetlight posts (pole + emissive bulb) at the road-network edges.
-    for (const m of this.lampMeshes) { this.group.remove(m); m.dispose(); }
+    for (const m of this.lampMeshes) { m.removeFromParent(); m.dispose(); }
     this.lampMeshes = [];
     const lamps = lampPostPlacements(map);
     if (lamps.length > 0) {
@@ -233,9 +246,10 @@ export class RoadRenderer {
       poleMesh.instanceMatrix.needsUpdate = true;
       bulbMesh.instanceMatrix.needsUpdate = true;
       haloMesh.instanceMatrix.needsUpdate = true;
-      this.group.add(poleMesh);
-      this.group.add(bulbMesh);
-      this.group.add(haloMesh);
+      // V5: street lights are `TO_HOUSES` (road_cmd.cpp:1688,1695).
+      this.lightsGroup.add(poleMesh);
+      this.lightsGroup.add(bulbMesh);
+      this.lightsGroup.add(haloMesh);
       this.lampMeshes.push(poleMesh, bulbMesh, haloMesh);
     }
   }

@@ -3585,3 +3585,102 @@ field fences (`UpdateFences`), ambient climate sounds, field industry
 ownership, the snowy-rocks overlay (`SPR_OVERLAY_ROCKS_BASE` lives in the extra
 GRF we don't load), desert-aware industry/town placement beyond the existing
 check, and the scenario-editor `TileLoop_Clear` branch.
+
+### V5 — Transparency toolbar + zoom LOD + screenshot QA harness (tag v0.49.0-v5)
+
+Spec `docs/spec/46-transparency.md`. The Roadmap v4 V5 card: the 9 `TO_*`
+transparency toggles with their ctrl-locks, the zoom-level detail rules, and the
+benchmark scenes + `/browse`-style screenshot harness.
+
+**Transparency (`src/render/transparency.ts`, pure).** Ports upstream's three
+`uint` masks and every predicate/mutator by name — `IsTransparencySet`,
+`IsInvisibilitySet`, `ToggleTransparency`, `ToggleInvisibility`,
+`ToggleInvisibilityWithTransparency`, `ToggleTransparencyLock`,
+`ResetRestoreAllTransparency` (`transparency.h:23-127`). The subtlety worth
+naming: **invisibility needs both bits** — `IsInvisibilitySet` is
+`HasBit(_transparency_opt & _invisibility_opt, to)`, so setting invisibility
+alone is a no-op and the effective per-layer state is a 3-state ladder
+(solid → transparent → invisible). `ResetRestoreAllTransparency` is a
+*toggle*-all, not a clear-all: with no non-locked option set it sets them all,
+otherwise it clears them, and locked bits survive both passes.
+
+**Both tiers wired (spec 46 §4/§5).** Upstream's pattern at every gated draw
+site is `DrawGroundSprite` → `if (IsInvisibilitySet) return` →
+`AddSortableSpriteToDraw(..., IsTransparencySet)`, so **the ground always
+draws** and only what stands on it changes. The retro tier's mesh partition
+went from `(atlas page × kind)` to `(atlas page × kind × option)`, making a
+toggle one whole-mesh write with no per-instance work; ground pieces carry no
+option and land in the always-solid bucket. The 3D tier grew per-option
+sub-groups (`railRenderer.buildingsGroup`/`bridgesGroup`/`catenaryGroup`,
+`roadRenderer.buildingsGroup`/`lightsGroup`). That last split mattered:
+`rail.ts` drew station platforms and bridge decks from one shared `deckMat`,
+which would have made `TO_BUILDINGS` and `TO_BRIDGES` dim each other — now two
+materials. `applyLayerMode` (`src/render/layer_mode.ts`) remembers each
+material's authored state before dimming, so a layer that was *already* partly
+see-through (halos, foam) gets dimmer rather than brighter, and `solid` restores
+exactly what the renderer authored.
+
+**Toolbar + input.** `src/ui/pix/toolbar_transparency.ts` is the pix port of
+`TransparenciesWindow`: 9 buttons (lowered while transparent, corner marker
+while locked) over a full-width invisibility strip drawn as 9 sub-bevels with
+the `TO_TEXT` column skipped, since text has no invisibility button. Click
+routing needed a new pix-engine capability — ctrl-click is a *different action*
+upstream (`_ctrl_pressed`), so `PixPointer` now carries the modifiers and
+`PixWindow.onClickMod` exposes them. Hotkeys are the full upstream table:
+`Ctrl+1..9` transparency, `Ctrl+Shift+1..8` invisibility (`TO_TEXT` excluded),
+`Ctrl+X` toolbar, bare `X` reset/restore. `e.code` supplies the physical digit,
+which `e.key` stops reporting once Shift is held.
+
+**`_display_opt` + zoom LOD.** The View menu's blanket "Name labels" toggle is
+joined by the four real label bits (`DO_SHOW_TOWN_NAMES`/`STATION_NAMES`/
+`WAYPOINT_NAMES`/`SIGNS`), each gating its own label kind, with signs also
+answering to invisible `TO_SIGNS` (`viewport.cpp:1448-1452`). Our camera is a
+continuous orbit distance, not a discrete zoom step, so `zoomLevelFor` maps
+distance onto the upstream ladder (each step = a factor of 2, with the camera's
+own default distance defined as `ZoomLevel::Normal`); the predicates are then
+the literal upstream comparisons — `showsDetail` (`<= Detail`), `showsTextEffect`
+(`<= TextEffect`), `usesSmallSigns` (`>= Out4x`). The render loop's old
+`cam.distance > mapSize * 0.85` LOD guess is now that ported cutoff, and it
+answers to `DO_FULL_DETAIL` as `road_cmd.cpp:1670` does. Masks persist to
+localStorage; a corrupt entry falls back to upstream's defaults.
+
+**Benchmark scenes + harness.** `tools/benchmark-scenes/scenes.mjs` declares 8
+scenes as *generator descriptors* (seed + worldgen params + an optional in-page
+setup script) rather than binary saves, so they stay valid across save-format
+bumps and cost nothing in the repo — V4's save v8 would already have
+invalidated a committed `.sav`. `main.ts` gained `?autostart=1&seed=…&size=…
+&landscape=…&tier=…` so the harness can reproduce a scene without driving the
+DOM. `npm run qa:screenshots` renders each scene headlessly and writes a PNG +
+`report.json` with the render probe, failing on console errors or a zero-draw
+frame. First run caught its own bug: scenes shared a browser profile, so scene
+7's persisted masks leaked into scene 8 — it now clears the origin's storage
+between scenes.
+
+**A real bug the harness found on its first pass.** The tile-hover highlight was
+a `THREE.LineLoop`, which the WebGPU renderer rejects outright ("Objects of type
+THREE.LineLoop are not supported"). The highlight had never drawn, and every
+frame with the cursor over the map logged an error — invisible to the existing
+smoke gate, which never moves the mouse. Now `LineSegments` with the quad's
+closing edge spelled out (4 edges = 8 vertices). Console is clean at zero errors
+on both the new harness and `tools/smoke.mjs`.
+
+**QA** (headless, both tiers): the toolbar opens on Ctrl+X; plain click sets
+transparency (`opt 4`), ctrl-click adds the lock without touching it
+(`lock 4`), the strip click adds invisibility (`invis 4`); `Ctrl+2` /
+`Ctrl+Shift+2` walk trees through the ladder; `X` clears to `opt 4` — the locked
+bit surviving — then restores to `511`. All three modes verified on the 3D tier
+via a layer probe (visible/opacity per option group) with rail + coverage
+infrastructure built, and on the retro tier by screenshot. Turning off town
+names drops the label count 4 → 0 and back.
+
+**Gate**: typecheck · lint · **1124 tests** (+39: 28 transparency oracles, 7
+layer-mode, 4 toolbar hit-test) · determinism 3/3 byte-identical (render/UI-only)
+· build green · 8/8 benchmark scenes render clean.
+
+**Deferred within V5** (documented): `TO_STRUCTURES` has no consumer until
+generic objects land (RUN S6); catenary is 3D-tier-only (the retro tier draws no
+catenary yet); `DO_FULL_ANIMATION` (palette animation) has no analogue here;
+`DO_SHOW_COMPETITOR_SIGNS` is tracked but inert until multi-company play (RUN
+S4); the sprite-button art for the toolbar (emoji glyphs stand in until U1's
+monochrome icon pass); and screenshot *diffing* against a stored baseline — the
+harness produces comparable PNGs but does not yet compare them.

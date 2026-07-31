@@ -37,6 +37,8 @@ import { waterSprite } from './retro_water';
 import { clearGroundSprite, treeGroundSprite, houseDraw, groundSpriteIds } from './retro_ground';
 import { vehicleSpriteIds, trainSprite, roadVehSprite, shipSprite, aircraftSprite } from './retro_vehicles';
 import { effectSpriteIds } from './effects';
+import { TransparencyOption, type TransparencyState } from './transparency';
+import { applyLayerMode } from './layer_mode';
 import type { IndustryManager } from '../sim/industry';
 import type { GrfAssets } from './grf_assets';
 
@@ -68,7 +70,16 @@ interface RawInstance {
    * wedges). Omitted = flat.
    */
   dh?: readonly [number, number, number, number];
+  /**
+   * V5 (spec 46 §5): which transparency option hides/dims this piece. Ground
+   * pieces never carry one — upstream always draws the ground sprite and only
+   * gates what stands on it (town_cmd.cpp:285-295).
+   */
+  opt?: TransparencyOption;
 }
+
+/** V5: an `InfraPiece` carrying its transparency option (spec 46 §4). */
+type TaggedPiece = InfraPiece & { opt?: TransparencyOption };
 
 interface BillboardInstance {
   mesh: THREE.InstancedMesh;
@@ -104,6 +115,10 @@ export class RetroRenderer {
   private atlasRects: Map<string, AtlasRect> | null = null;
   private decodedSizes: Map<number, { w: number; h: number }> | null = null;
   private vehObj = new THREE.Object3D();
+  /** V5: static meshes owned by a transparency option (spec 46 §5). */
+  private optionGroups: Array<{ mesh: THREE.InstancedMesh; opt: TransparencyOption }> = [];
+  /** V5: applied after each build so a rebuild keeps the current options. */
+  private transparency: TransparencyState | null = null;
 
   /**
    * `industries` is optional (V1c): without it, industry tiles keep their 3D-tier
@@ -155,7 +170,12 @@ export class RetroRenderer {
         raw.push({ spriteId: g, x, y, z, kind: 'ground', dh });
         if (getTreeCount(map, t) === 0) continue;
         // G5: sprite keyed to the tile's actual tree species (not tile position).
-        raw.push({ spriteId: TREE_SPRITES[getTreeType(map, t) % TREE_SPRITES.length]!, x, y, z, kind: 'billboard' });
+        // V5: the tree itself answers to TO_TREES; its ground never does
+        // (tree_cmd.cpp:637-644 draws the ground before the invisibility test).
+        raw.push({
+          spriteId: TREE_SPRITES[getTreeType(map, t) % TREE_SPRITES.length]!,
+          x, y, z, kind: 'billboard', opt: TransparencyOption.Trees,
+        });
       } else if (type === TileType.Clear) {
         // V1d: clear land — grass density, rough, rocks, fields, snow, desert
         // (DrawTile_Clear, clear_cmd.cpp:117-163). Slope 0: see Trees above.
@@ -173,15 +193,22 @@ export class RetroRenderer {
         const hd = houseDraw(getHouseType(map, t), tx, ty);
         if (hd) {
           raw.push({ spriteId: hd.ground, x, y, z, kind: 'ground', dh });
-          if (hd.building !== 0) raw.push({ spriteId: hd.building, x, y, z, kind: 'billboard' });
+          if (hd.building !== 0) {
+            raw.push({ spriteId: hd.building, x, y, z, kind: 'billboard', opt: TransparencyOption.Houses });
+          }
         } else {
-          raw.push({ spriteId: HOUSE_SPRITES[getHouseType(map, t) % HOUSE_SPRITES.length]!, x, y, z, kind: 'billboard' });
+          raw.push({
+            spriteId: HOUSE_SPRITES[getHouseType(map, t) % HOUSE_SPRITES.length]!,
+            x, y, z, kind: 'billboard', opt: TransparencyOption.Houses,
+          });
         }
       } else {
         // V1b: ground infrastructure (spec 40). Ground pieces get the corner
         // displacement too (V1d) so sloped rail/road/coast hug the terrain.
+        // V5: only the billboard pieces carry a transparency option (spec 46 §4).
         for (const p of this.infraPieces(t, type)) {
           if (p.kind === 'ground') raw.push({ spriteId: p.spriteId, x, y, z, kind: p.kind, dh });
+          else if (p.opt !== undefined) raw.push({ spriteId: p.spriteId, x, y, z, kind: p.kind, opt: p.opt });
           else raw.push({ spriteId: p.spriteId, x, y, z, kind: p.kind });
         }
       }
@@ -195,8 +222,11 @@ export class RetroRenderer {
    * Selection tables live in `retro_infra.ts` (pure, upstream-cited); this only
    * reads sim tile state and dispatches.
    */
-  private infraPieces(t: number, type: TileType): InfraPiece[] {
+  private infraPieces(t: number, type: TileType): TaggedPiece[] {
     const map = this.map;
+    /** Tag every billboard piece of a tile with its transparency option. */
+    const tag = (pieces: InfraPiece[], opt: TransparencyOption): TaggedPiece[] =>
+      pieces.map((p) => (p.kind === 'billboard' ? { ...p, opt } : p));
     // V4: infrastructure shares one "snow or desert" art flag upstream
     // (RailGroundType::SnowOrDesert / IsOnSnowOrDesert). Arctic sets it above
     // the snow line (rail_cmd.cpp:2650, road_cmd.cpp:2011 — strictly `>`),
@@ -208,26 +238,35 @@ export class RetroRenderer {
         : this.landscape === 'arctic' && map.tileSlope(t).minH > this.snowLine;
     switch (type) {
       case TileType.Railway: {
-        if (getRailTileType(map, t) === RailTileType.Depot) return railDepotPieces(getDepotDirection(map, t));
+        // V5: depot buildings are TO_BUILDINGS (rail_cmd.cpp:2452); plain track
+        // is not gated at all.
+        if (getRailTileType(map, t) === RailTileType.Depot) {
+          return tag(railDepotPieces(getDepotDirection(map, t)), TransparencyOption.Buildings);
+        }
         if (!isPlainRail(map, t)) return [];
         const { slope } = map.tileSlope(t);
         return [{ spriteId: railTrackSprite(getTrackBits(map, t), slope, snow), kind: 'ground' }];
       }
       case TileType.Road: {
-        if (getRoadTileType(map, t) === RoadTileType.Depot) return roadDepotPieces(getDepotDirection(map, t));
+        if (getRoadTileType(map, t) === RoadTileType.Depot) {
+          return tag(roadDepotPieces(getDepotDirection(map, t)), TransparencyOption.Buildings);
+        }
         if (getRoadTileType(map, t) !== RoadTileType.Normal) return []; // crossings keep their 3D-tier art
         return [{ spriteId: roadSprite(getRoadBits(map, t), null, snow), kind: 'ground' }];
       }
       case TileType.Station:
         // m5 bit 0 = axis for both plain platforms and waypoints (station.ts).
-        return railStationPieces(map.m5[t]! & 1, false);
+        // V5: the platform structures are company buildings (TO_BUILDINGS).
+        return tag(railStationPieces(map.m5[t]! & 1, false), TransparencyOption.Buildings);
       case TileType.TunnelBridge: {
         const dir = getTunnelBridgeDirection(map, t);
         const road = ((map.m5[t]! >> 2) & 0x3) === TransportType.Road;
         if (isBridgeHead(map, t)) {
           const sloped = map.tileSlope(t).slope !== 0;
-          return bridgeRampPieces(getBridgeType(map, t), dir, road, sloped);
+          // V5: bridge ramps answer to TO_BRIDGES (tunnelbridge_cmd.cpp:1671).
+          return tag(bridgeRampPieces(getBridgeType(map, t), dir, road, sloped), TransparencyOption.Bridges);
         }
+        // Tunnel portals carry no IsTransparencySet call upstream (spec 46 §4).
         return tunnelPieces(dir, road, snow);
       }
       // V1c (spec 41 §6): flat water + slope-resolved coast tiles.
@@ -238,7 +277,12 @@ export class RetroRenderer {
       case TileType.Industry: {
         const ind = this.industries?.industries.get(map.m2[t]!);
         if (!ind) return [];
-        return industryPieces(ind.spec.id, map.tileX(t) - map.tileX(ind.tile), map.tileY(t) - map.tileY(ind.tile));
+        // V5: TO_INDUSTRIES gates the building, never the ground
+        // (industry_cmd.cpp:369-380).
+        return tag(
+          industryPieces(ind.spec.id, map.tileX(t) - map.tileX(ind.tile), map.tileY(t) - map.tileY(ind.tile)),
+          TransparencyOption.Industries,
+        );
       }
       default:
         return [];
@@ -260,6 +304,8 @@ export class RetroRenderer {
       (mesh.material as THREE.Material).dispose();
     }
     this.instances = [];
+    this.optionGroups = [];
+    this.vehicleMeshes = [];
     this.built = false;
     // Page textures are owned by the material nodes we just disposed; the atlas
     // is repacked from scratch on the next build.
@@ -313,19 +359,23 @@ export class RetroRenderer {
     // One mesh per (atlas page × orientation class): ground quads and upright
     // billboards can't share a mesh because only the latter re-orients with the
     // camera, and their base geometries differ (V1b, spec 40 §7).
+    // V5 (spec 46 §5): the partition also splits on the transparency option, so
+    // hiding or dimming a layer is one whole-mesh write with no per-instance
+    // work. Ground pieces share the option-less bucket — they always draw solid.
     const byPage = new Map<string, RawInstance[]>();
     for (const inst of raw) {
       if (!decoded.has(inst.spriteId)) continue;
       const page = rects.get(String(inst.spriteId))!.page;
-      const key = `${page}:${inst.kind}`;
+      const key = `${page}:${inst.kind}:${inst.opt ?? 'none'}`;
       const arr = byPage.get(key);
       if (arr) arr.push(inst); else byPage.set(key, [inst]);
     }
 
     const obj = new THREE.Object3D();
     for (const [key, list] of byPage) {
-      const page = Number(key.split(':')[0]);
-      const ground = key.endsWith(':ground');
+      const [pageStr, kindStr, optStr] = key.split(':');
+      const page = Number(pageStr);
+      const ground = kindStr === 'ground';
       // A ground piece is the tile's own footprint, laid flat rather than
       // standing up — but an OpenGFX ground sprite is the *isometric projection*
       // of a tile: the painted content is a diamond inscribed in the bitmap
@@ -384,6 +434,11 @@ export class RetroRenderer {
 
       const mesh = new THREE.InstancedMesh(geo, mat, list.length);
       mesh.frustumCulled = false;
+      // V5: remember which option owns this mesh so `applyTransparency` can find
+      // it again without re-deriving the partition.
+      if (optStr !== undefined && optStr !== 'none') {
+        this.optionGroups.push({ mesh, opt: Number(optStr) as TransparencyOption });
+      }
       list.forEach((inst, i) => {
         if (ground) {
           // Exactly one tile, sitting a hair above the terrain so it wins the
@@ -431,6 +486,9 @@ export class RetroRenderer {
       this.group.add(mesh);
       this.vehicleMeshes.push(mesh);
     }
+
+    // V5: a rebuild throws away the option meshes, so re-apply the current masks.
+    if (this.transparency) this.applyTransparency(this.transparency);
   }
 
   /**
@@ -503,6 +561,18 @@ export class RetroRenderer {
 
   /** Total billboarded entities across all atlas pages (diagnostic). */
   get spriteCount(): number { return this.instances.length; }
+
+  /**
+   * V5 (spec 46 §5): apply the transparency masks to the option-owned meshes.
+   * Remembered, so a later `rebuild()` re-applies them to the fresh meshes.
+   */
+  applyTransparency(state: TransparencyState): void {
+    this.transparency = state;
+    for (const g of this.optionGroups) applyLayerMode(g.mesh, state.modeOf(g.opt));
+  }
+
+  /** Options owned by at least one mesh (diagnostic / QA probe). */
+  get transparencyGroupCount(): number { return this.optionGroups.length; }
 
   /**
    * Re-orient every billboard to face `azimuth` (world-Y rotation, matching

@@ -95,6 +95,15 @@ export function buildMenubarModel(): Menu[] {
         { id: 'view.rotateCW', label: 'Rotate right', hotkey: 'E', icon: 'rotateCW' },
         { id: 'view.iso', label: 'Isometric', hotkey: 'I', icon: 'iso' },
         { id: 'view.labels', label: 'Name labels', icon: 'map' },
+        sep(),
+        // V5 (spec 46 §7): the individual `_display_opt` label bits, mirroring
+        // upstream's Options dropdown (toolbar_gui.cpp:284-293).
+        { id: 'view.townNames', label: 'Town names displayed', icon: 'towns' },
+        { id: 'view.stationNames', label: 'Station names displayed', icon: 'stations' },
+        { id: 'view.waypointNames', label: 'Waypoints displayed', icon: 'map' },
+        { id: 'view.signs', label: 'Signs displayed', icon: 'map' },
+        sep(),
+        { id: 'view.transparency', label: 'Transparency options', hotkey: 'Ctrl+X', icon: 'view' },
         { id: 'view.perf', label: 'Perf HUD', hotkey: 'P', icon: 'perf' },
       ],
     },
