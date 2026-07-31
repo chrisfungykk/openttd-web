@@ -3321,3 +3321,56 @@ yet), railtype-specific vehicle sprite bases for monorail/maglev, industry layou
 1+ (only layout 0 is transcribed — worldgen currently places layout 0 shapes), and
 the `full`/loaded sprite variants are wired in the selectors but not yet driven by
 cargo state.
+
+### V1d — Retro ground layer + original-house table (tag v0.45.0-v1d)
+
+Spec `docs/spec/42-retro-ground.md`. Driven by the goal-run screen review against the official openttd.org gallery
+(`ref/screen_reference/`, new INDEX.md + 16 crawled full-size shots): the V1c
+close-up showed Clear/Trees tiles rendering as the 3D tier's flat-shaded
+polygons (near-black at some sun angles) under the sprites, and houses using
+the 8-entry empirical G5 sprite set.
+
+- **`src/render/retro_ground.ts`** (new, pure): `_slope_to_sprite_offset[32]`
+  (`landscape.cpp:84-87`), clear-land family (grass by density / rough via
+  `TileHash` pick / rocks / fields / snow-desert — `clear_cmd.cpp:53-163`,
+  `table/clear_land.h:12-78`), tree-tile ground dispatch (`tree_cmd.cpp`
+  `DrawTile_Trees`; shore delegates to retro_water), `TileHash`/`TileHash2Bit`
+  (`tile_map.h:324-345`), and `houseDraw` over the full 1760-row
+  `_town_draw_tile_data` (`town_land.h`, indexed `house_id<<4 | hash2bit<<2 |
+  stage`, `town_cmd.cpp:281`; always completed stage — the sim has no
+  construction-stage tile state).
+- **`src/render/data/town_land.ts`** (new, generated): all 1760 rows extracted
+  programmatically by `tools/extract-town-land.mjs` (parses `town_land.h`,
+  resolves `SPR_*` against `sprites.h`; `PALETTE_TO_STRUCT_*` kept as a class
+  byte for V3's livery pass).
+- **retro.ts**: Clear tiles emit a ground sprite; Trees tiles get real ground
+  under the billboard; house tiles emit their table row (ground + building
+  billboard, 0-building rows ground-only; NewGRF ids ≥110 fall back to the G5
+  set).
+- **Slope-following ground quads**: V1b ground quads lay flat at `minH`, so on
+  any sloped tile the 3D terrain rose through them as black wedges (QA
+  screenshot). Ground instances now carry `instanceDh` (N,W,E,S corner deltas)
+  and the material's `positionNode` bilinearly displaces the 2×2-segment quad —
+  edge midpoints land exactly on the tile corners, centre takes the higher
+  diagonal so saddles can't poke through. Applies to all V1b/V1c ground pieces
+  too (rail/road/coast on slopes).
+- Vitest: 12 `retro_ground` oracles (slope-offset table incl. all four steep
+  remaps, grass density arithmetic, rough flat-vs-sloped, rocks/fields/snow
+  dispatch, farmland zero-fill tail, TileHash formula vs a reference impl,
+  1760-row shape, house-0 stage rows vs `town_land.h:28-31`, completed-stage +
+  hash-variant lookup, NewGRF null, no zero grounds).
+
+**QA** (`/browse` headless, real OpenGFX): map-wide view is now grass-green with
+proper shore fringes (was black-on-dark); town close-up shows real OpenGFX house
+art (brick/roof pixel detail) on real grass with roads; slopes hug the terrain
+with no black wedges through 2 world regenerations. Console clean.
+
+**Gate**: typecheck · lint · **1027 tests** (+12) · determinism 3/3 byte-identical
+(render-only phase) · build green.
+
+**Deferred within V1d** (documented): foundations (upstream `DrawFoundation` —
+houses on slopes float over the levelled corner rather than showing a foundation
+wall), farmland field-type state (all fields render type 0), the
+`PALETTE_TO_STRUCT_*` building recolours (V3 livery), hiding the 3D terrain mesh
+entirely in retro tier (needs halftile/foundation coverage first), and
+construction-stage house art (needs sim construction state).

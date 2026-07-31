@@ -17,10 +17,11 @@
  */
 
 import * as THREE from 'three/webgpu';
-import { attribute, nodeObject, texture, uv, vec2 } from 'three/tsl';
+import { attribute, clamp, max, mix, nodeObject, positionLocal, texture, uv, vec2, vec3 } from 'three/tsl';
 import { GameMap, TileType } from '../sim/map';
 import { isHouseTile, getHouseType } from '../sim/town';
-import { getTreeCount, getTreeType } from '../sim/trees';
+import { getTreeCount, getTreeType, getTreeGround, getTreeDensity } from '../sim/trees';
+import { getClearGround, getClearDensity } from '../sim/clear';
 import { isPlainRail, getRailTileType, getTrackBits, getDepotDirection, RailTileType } from '../sim/rail';
 import { getRoadTileType, getRoadBits, RoadTileType } from '../sim/road';
 import { isBridgeHead, getTunnelBridgeDirection, getBridgeType, TransportType } from '../sim/tunnelbridge';
@@ -33,6 +34,7 @@ import {
 } from './retro_infra';
 import { industryPieces } from './retro_industry';
 import { waterSprite } from './retro_water';
+import { clearGroundSprite, treeGroundSprite, houseDraw } from './retro_ground';
 import { vehicleSpriteIds, trainSprite, roadVehSprite, shipSprite, aircraftSprite } from './retro_vehicles';
 import type { IndustryManager } from '../sim/industry';
 import type { GrfAssets } from './grf_assets';
@@ -57,6 +59,14 @@ interface RawInstance {
   z: number;
   /** V1b: `ground` pieces lie flat on the tile plane and never re-orient. */
   kind: 'ground' | 'billboard';
+  /**
+   * V1d: corner-height deltas above the tile's min height, in world units,
+   * order (N, W, E, S) matching `tileSlope`'s corner naming. Ground quads are
+   * displaced per-vertex by these so they hug the terrain on slopes instead of
+   * lying flat at minH (which left the 3D terrain poking through as black
+   * wedges). Omitted = flat.
+   */
+  dh?: readonly [number, number, number, number];
 }
 
 interface BillboardInstance {
@@ -113,16 +123,56 @@ export class RetroRenderer {
       const x = map.tileX(t) + 0.5;
       const z = map.tileY(t) + 0.5;
       const y = map.tileSlope(t).minH * HEIGHT_STEP;
+      const tx = map.tileX(t);
+      const ty = map.tileY(t);
+      // V1d: corner heights above minH (world units), for ground-quad
+      // displacement — same clamped corner reads as tileSlope (tile_map.cpp).
+      const x2 = Math.min(tx + 1, map.sizeX - 1);
+      const y2 = Math.min(ty + 1, map.sizeY - 1);
+      const minH = map.tileSlope(t).minH;
+      const dh: [number, number, number, number] = [
+        (map.height[map.tileXY(tx, ty)]! - minH) * HEIGHT_STEP,
+        (map.height[map.tileXY(x2, ty)]! - minH) * HEIGHT_STEP,
+        (map.height[map.tileXY(tx, y2)]! - minH) * HEIGHT_STEP,
+        (map.height[map.tileXY(x2, y2)]! - minH) * HEIGHT_STEP,
+      ];
       if (type === TileType.Trees) {
+        // V1d: real tree-tile ground under the billboard (tree_cmd.cpp
+        // DrawTile_Trees dispatch); shore falls back to the water layer's art.
+        const { slope } = map.tileSlope(t);
+        const g = treeGroundSprite(getTreeGround(map, t), getTreeDensity(map, t), slope, tx, ty)
+          ?? waterSprite(slope);
+        raw.push({ spriteId: g, x, y, z, kind: 'ground', dh });
         if (getTreeCount(map, t) === 0) continue;
         // G5: sprite keyed to the tile's actual tree species (not tile position).
         raw.push({ spriteId: TREE_SPRITES[getTreeType(map, t) % TREE_SPRITES.length]!, x, y, z, kind: 'billboard' });
+      } else if (type === TileType.Clear) {
+        // V1d: clear land — grass density, rough, rocks, fields, snow, desert
+        // (DrawTile_Clear, clear_cmd.cpp:117-163).
+        const { slope } = map.tileSlope(t);
+        raw.push({
+          spriteId: clearGroundSprite(getClearGround(map, t), getClearDensity(map, t), slope, tx, ty),
+          x, y, z, kind: 'ground', dh,
+        });
       } else if (isHouseTile(map, t)) {
-        // G5: sprite keyed to the house spec id.
-        raw.push({ spriteId: HOUSE_SPRITES[getHouseType(map, t) % HOUSE_SPRITES.length]!, x, y, z, kind: 'billboard' });
+        // V1d: the real per-house draw row (ground + building) from
+        // `_town_draw_tile_data` — house_id << 4 | hash2bit << 2 | stage
+        // (town_cmd.cpp:281). Falls back to the G5 empirical set for ids
+        // without an original-art row (NewGRF substitutes).
+        const hd = houseDraw(getHouseType(map, t), tx, ty);
+        if (hd) {
+          raw.push({ spriteId: hd.ground, x, y, z, kind: 'ground', dh });
+          if (hd.building !== 0) raw.push({ spriteId: hd.building, x, y, z, kind: 'billboard' });
+        } else {
+          raw.push({ spriteId: HOUSE_SPRITES[getHouseType(map, t) % HOUSE_SPRITES.length]!, x, y, z, kind: 'billboard' });
+        }
       } else {
-        // V1b: ground infrastructure (spec 40).
-        for (const p of this.infraPieces(t, type)) raw.push({ spriteId: p.spriteId, x, y, z, kind: p.kind });
+        // V1b: ground infrastructure (spec 40). Ground pieces get the corner
+        // displacement too (V1d) so sloped rail/road/coast hug the terrain.
+        for (const p of this.infraPieces(t, type)) {
+          if (p.kind === 'ground') raw.push({ spriteId: p.spriteId, x, y, z, kind: p.kind, dh });
+          else raw.push({ spriteId: p.spriteId, x, y, z, kind: p.kind });
+        }
       }
     }
     return raw;
@@ -263,7 +313,11 @@ export class RetroRenderer {
       // Un-project instead: a √2-sided quad rotated 45° about Y puts the sprite's
       // edge midpoints — the diamond's corners — exactly on the tile's corners,
       // and stretching the 64×31 bitmap over a square undoes the 2:1 squash.
-      const geo = ground ? new THREE.PlaneGeometry(Math.SQRT2, Math.SQRT2) : new THREE.PlaneGeometry(1, 1);
+      // V1d: ground quads get 2×2 segments so their edge-midpoint vertices —
+      // which sit exactly on the tile's corners after the 45° un-projection —
+      // can be displaced to the terrain's corner heights (slopes no longer
+      // leave the flat quad, so the 3D terrain can't poke through as wedges).
+      const geo = ground ? new THREE.PlaneGeometry(Math.SQRT2, Math.SQRT2, 2, 2) : new THREE.PlaneGeometry(1, 1);
       if (ground) {
         geo.rotateX(-Math.PI / 2); // lay flat (+v runs along world +z)
         geo.rotateY(Math.PI / 4); // diamond corners -> tile corners
@@ -281,6 +335,30 @@ export class RetroRenderer {
       const mat = new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite: false, alphaTest: 0.3 });
       const rect = nodeObject(attribute<'vec4'>('instanceUvRect', 'vec4'));
       mat.colorNode = texture(pageTextures[page]!, uv().mul(vec2(rect.z, rect.w)).add(rect.xy));
+
+      if (ground) {
+        // Per-instance corner deltas (N,W,E,S above minH). Vertex height =
+        // bilinear interp in tile space (clamped — the quad's true corners lie
+        // outside the tile but under transparent sprite pixels, so their value
+        // is irrelevant), with the center vertex lifted to the higher tile
+        // diagonal so saddle tiles can't have terrain rise through the middle.
+        const dhAttrData = new Float32Array(list.length * 4);
+        list.forEach((inst, i) => {
+          const d = inst.dh;
+          dhAttrData[i * 4 + 0] = d?.[0] ?? 0;
+          dhAttrData[i * 4 + 1] = d?.[1] ?? 0;
+          dhAttrData[i * 4 + 2] = d?.[2] ?? 0;
+          dhAttrData[i * 4 + 3] = d?.[3] ?? 0;
+        });
+        geo.setAttribute('instanceDh', new THREE.InstancedBufferAttribute(dhAttrData, 4));
+        const dh = nodeObject(attribute<'vec4'>('instanceDh', 'vec4'));
+        const u = clamp(positionLocal.x.add(0.5), 0, 1);
+        const v = clamp(positionLocal.z.add(0.5), 0, 1);
+        const bil = mix(mix(dh.x, dh.y, u), mix(dh.z, dh.w, u), v);
+        const diagMax = max(dh.x.add(dh.w), dh.y.add(dh.z)).mul(0.5);
+        const centerW = u.mul(2).sub(1).abs().oneMinus().mul(v.mul(2).sub(1).abs().oneMinus());
+        mat.positionNode = positionLocal.add(vec3(0, max(bil, mix(bil, diagMax, centerW)), 0));
+      }
 
       const mesh = new THREE.InstancedMesh(geo, mat, list.length);
       mesh.frustumCulled = false;
