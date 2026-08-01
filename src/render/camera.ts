@@ -60,6 +60,12 @@ export class OrbitIsoCamera {
   private dragging: 'rotate' | 'pan' | null = null;
   /** When false, plain left-drag does not pan (a build tool owns left-drag). */
   panEnabled = true;
+  /**
+   * U2: when false the camera ignores keyboard input entirely — set while the
+   * command palette owns the keyboard (spec 48 §4), so typing "wasd" in the
+   * search box does not also pan the map.
+   */
+  keyboardEnabled = true;
   private lastX = 0;
   private lastY = 0;
 
@@ -89,6 +95,21 @@ export class OrbitIsoCamera {
       this.distance = Math.min(Math.max(distance, this.minDistance), this.maxDistance);
     }
     this.clampTarget();
+    this.update();
+  }
+
+  /**
+   * U2: one discrete zoom step — `-1` in, `+1` out (the sign matches a wheel
+   * `deltaY`, and the factor is the wheel's own for a ~1.5× step). Upstream's
+   * `zoomin`/`zoomout` hotkeys move one `ZoomLevel`; our camera is continuous,
+   * so a step is a fixed distance ratio instead.
+   */
+  zoomStep(dir: 1 | -1): void {
+    const factor = dir > 0 ? 1.5 : 1 / 1.5;
+    this.distance = Math.min(
+      Math.max(this.distance * factor, this.minDistance),
+      this.maxDistance,
+    );
     this.update();
   }
 
@@ -170,10 +191,11 @@ export class OrbitIsoCamera {
       },
       { passive: false },
     );
+    // U2: `I`/`Q`/`E` used to be handled here as well as by the app; they are
+    // now registry commands (spec 48 §5) that call the methods above, so this
+    // listener only tracks the held keys the WASD/arrow pan reads each frame.
     window.addEventListener('keydown', (e) => {
-      if (e.key === 'i' || e.key === 'I') this.toggleIso();
-      else if (e.key === 'q' || e.key === 'Q') this.snapRotate(-1);
-      else if (e.key === 'e' || e.key === 'E') this.snapRotate(1);
+      if (!this.keyboardEnabled) return;
       this.keys.add(e.key.toLowerCase());
     });
     window.addEventListener('keyup', (e) => this.keys.delete(e.key.toLowerCase()));

@@ -3790,3 +3790,95 @@ no analogue (no NewGRF inspector); the monochrome icon pass for chrome glyphs
 (emoji still stand in, carried over from V5); and rich tooltips on *every*
 widget — the chrome boxes and the migrated pulldowns carry them, the rest of the
 window set gets its strings as those windows are reworked in U3-U7.
+
+### U2 — Command palette + hotkey registry (tag v0.51.0-u2)
+
+Spec `docs/spec/48-hotkeys-command-palette.md`. The Roadmap v4 U2 card: a Ctrl+K
+palette over every command, a real hotkey registry (remappable + persisted)
+wiring the unwired F-keys, and the retirement of the keyboard-tool bypass into
+the tool FSM.
+
+**Three keyboard systems became one.** Before U2 the app had a `keydown` listener
+for transparency digits, a second for Space/Ctrl+S/P/O/R and the 5/6 debug
+scenes, a third — inside a dynamic `import('../sim/map')` — that submitted
+`terraform` / `plant_tree` / `clear_land` / `build_rail*` **directly at the
+picked tile**, plus `I`/`Q`/`E` claimed inside `camera.ts`. None of them shared a
+table, none were rebindable, and the third bypassed `ToolController` entirely, so
+those builds had no ghost, no cost estimate, no drag and no error window. All
+four are gone; there is now exactly one listener, and `test/app/tool_fsm_routing.
+test.ts` asserts that structurally (no `commands.submit` reachable from a
+`keydown` body, and every `tool.*` command naming a kind `TOOL_ACTIONS` knows).
+
+**Keycodes (`keycode.ts`).** Upstream packs a binding into a `uint16` —
+modifiers in the high bits, a base code below (`gfx_type.h:28-106`) — and its
+config form round-trips through `ParseKeycode` / `KeycodeToString`
+(`hotkeys.cpp:97-202`). Both directions are ported verbatim, including the fixed
+`GLOBAL, SHIFT, CTRL, ALT, META` emit order (so `CTRL+SHIFT+3` normalises to
+`SHIFT+CTRL+3`) and the two-base-codes parse error. The browser bridge reads
+**`event.code`, not `event.key`**: every upstream binding is physical, and
+`event.key` shifts under modifiers (`Shift+1` is `!`) and under non-US layouts.
+
+**Registry (`hotkeys.ts`).** `HotkeyList` (`:255-311`) over one flat global list
+— we have no per-window hotkey lists, so `HandleKeypress`'s front-to-back window
+walk (`window.cpp:2683-2691`) collapses to a single `match()`. A command carries
+a *set* of keycodes (`Hotkey::AddKeycode`), `CheckMatch` is first-registered-wins,
+and `Load` (`:269-284`) **clears** an entry's defaults when storage names it, so
+a stored `""` means unbound rather than "use the default".
+
+**Defaults (`commands_table.ts`).** The `maintoolbar` F-key row, the `SHIFT+F7..
+F11` build row, `main_gui`'s `global` list and the rail/terraform/dock toolbar
+digits, ported with their upstream `Hotkey(...)` names kept alongside for a
+future `hotkeys.cfg` import. The 9 transparency + 8 invisibility toggles are
+*generated*, because upstream's own table is a `GHK_TOGGLE_TRANSPARENCY + n`
+arithmetic sequence. A oracle asserts no two commands ship the same default.
+
+**Documented deviations (spec 48 §5.1).** Our camera predates the port and owns
+`Q`/`E` (rotate) and `WASD` (pan). Upstream's terraform toolbar binds `Q`/`W`/`E`
+and its global list binds `C`/`Z` to centre-view — five keys that would shadow
+live camera controls. Terraform keeps our `T`/`G` pair, centre-view stays
+unbound, and since everything is rebindable the upstream layout is reachable by
+choice rather than by default.
+
+**Palette (`palette_model.ts` + `command_palette.ts`).** No upstream equivalent.
+Ranking is a subsequence score — word-boundary hits beat contiguous ones beat
+plain, minus an earliness penalty and a per-gap penalty, plus a whole-query
+substring bonus — then title-ascending, so the order is total and the oracle can
+pin it. The per-gap penalty came out of the oracle: without it `"rail"` against
+*"Restore all invisible layers"* lands on four word boundaries and ties
+*"Rail construction"* exactly. The keyboard model clamps rather than wraps,
+because the list re-filters on every keystroke.
+
+**Rebinding window (`window_hotkeys.ts`).** Upstream has no rebinding GUI at all
+(hotkeys are hand-edited in `hotkeys.cfg`), so this is our UI over the same
+model: click a row to arm capture, the next keypress binds, `Esc` cancels,
+`Delete` unbinds. A binding shadowed by an earlier command is drawn in red —
+upstream's config permits duplicates and `CheckMatch` silently resolves them, so
+the loser would otherwise be invisible.
+
+**A consistency bug the oracle caught.** `keycodesToString` sorts (a stable
+store), but the in-memory array did not, so a save→load round-trip reordered a
+multi-binding command. Upstream's source is a `std::set`; ours now normalises
+(dedupe + sort + drop `WKC_NONE`) on every write.
+
+**QA** (headless, 21/21 checks): `F5` opens the town directory and `Shift+F7`
+rail construction; `T` sets the terraform tool on the FSM with nothing queued
+behind it and `Esc` clears it; `Ctrl+1` flips the transparency mask; `Ctrl+K`
+opens a palette listing all 76 commands, `"finan"` filters to Finances +
+Infrastructure with the best match preselected, `Enter` runs it and closes;
+keys typed into the palette fire no hotkeys; the rebinding window captures `F6`
+onto `game.pause`, writes `{"game.pause":"F6"}` to localStorage, the old `F1`
+stops matching, reset restores it, and a binding survives a reload. Zero JS
+errors, and the 8/8 benchmark scenes still render clean.
+
+**Gate**: typecheck · lint · **1256 tests** (+72: 23 keycode, 23 registry +
+default table, 21 palette model, 5 FSM-routing structural) · determinism 3/3
+byte-identical (UI-only) · build green · 8/8 benchmark scenes · 21/21 U2 QA
+checks.
+
+**Deferred within U2** (documented): upstream's per-window `HotkeyList` scoping —
+its rail/road/dock toolbar digits only fire while that toolbar is focused, ours
+are global, which is why only one toolbar's digit set could be adopted; the four
+per-type vehicle lists (`SHIFT+F1..F4`) map to our single filtered list until U4
+splits them; `hotkeys.cfg` *import* (the string form round-trips, but nothing
+reads a user's real OpenTTD config yet); and chord/sequence bindings, which
+upstream does not have either.

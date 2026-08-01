@@ -315,6 +315,61 @@ const CSS = `
  * the pixel engine on its own canvas, so .ui-window / .win-* and the table /
  * badge / meter styles those windows used are gone with it. */
 
+/* ================= COMMAND PALETTE (U2) ================= */
+.ottd-palette {
+  position: absolute; inset: 0; z-index: 120;
+  display: grid; justify-items: center; align-items: start;
+  padding-top: 14vh;
+  background: rgba(6,9,13,.55); backdrop-filter: blur(3px);
+}
+.ottd-palette-card {
+  width: min(620px, 92vw); max-height: 66vh; display: flex; flex-direction: column;
+  background: var(--bg-1); border: 1px solid var(--line-2); border-radius: var(--r);
+  box-shadow: var(--shadow); overflow: hidden;
+}
+.ottd-palette .pal-bar {
+  display: flex; align-items: center; gap: 10px;
+  padding: 12px 14px; border-bottom: 1px solid var(--line);
+  background: linear-gradient(180deg, var(--bg-2), var(--bg-1));
+}
+.ottd-palette .pal-glyph { color: var(--go); font-family: var(--font-mono); font-size: 16px; }
+.ottd-palette .pal-input {
+  flex: 1; background: transparent; border: 0; outline: none;
+  color: var(--ink); font-family: var(--font-sans); font-size: 15px;
+}
+.ottd-palette .pal-input::placeholder { color: var(--ink-faint); }
+.ottd-palette .pal-list { overflow-y: auto; padding: 6px; }
+.ottd-palette .pal-row {
+  display: grid; grid-template-columns: 92px 1fr auto; align-items: center; gap: 10px;
+  padding: 7px 10px; border-radius: 6px; cursor: pointer;
+  font-family: var(--font-sans); font-size: 13px; color: var(--ink-dim);
+}
+.ottd-palette .pal-row.sel { background: var(--bg-3); color: var(--ink); }
+.ottd-palette .pal-row.sel .pal-cat { color: var(--go); }
+.ottd-palette .pal-cat {
+  font-family: var(--font-mono); font-size: 10.5px; letter-spacing: 1px;
+  text-transform: uppercase; color: var(--ink-faint); overflow: hidden; text-overflow: ellipsis;
+}
+.ottd-palette .pal-title { color: inherit; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ottd-palette .pal-kb {
+  font-family: var(--font-mono); font-size: 11px; color: var(--ink-dim);
+  border: 1px solid var(--line-2); border-radius: 4px; padding: 1px 6px; background: var(--bg-0);
+}
+.ottd-palette .pal-empty {
+  padding: 18px; text-align: center; color: var(--ink-faint);
+  font-family: var(--font-mono); font-size: 12px;
+}
+.ottd-palette .pal-hint {
+  display: flex; gap: 16px; justify-content: flex-end;
+  padding: 8px 14px; border-top: 1px solid var(--line); background: var(--bg-0);
+  font-family: var(--font-mono); font-size: 10.5px; color: var(--ink-faint);
+}
+.ottd-palette .pal-hint kbd {
+  display: inline-block; min-width: 16px; text-align: center; margin-right: 4px;
+  border: 1px solid var(--line-2); border-radius: 3px; padding: 0 3px;
+  background: var(--bg-2); color: var(--ink-dim);
+}
+
 /* boot / loading veil */
 .ottd-veil {
   position: absolute; inset: 0; z-index: 90; display: grid; place-items: center;

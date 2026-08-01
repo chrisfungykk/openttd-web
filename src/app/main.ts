@@ -103,11 +103,18 @@ import { LabelsOverlay } from '../ui/labels_overlay';
 import { EffectsLayer } from '../render/effects_layer';
 import { HEIGHT_STEP } from '../render/terrain';
 import {
-  TransparencyState, TransparencyOption, DisplayOption, transparencyHotkey, zoomLevelFor,
+  TransparencyState, TransparencyOption, DisplayOption, zoomLevelFor,
 } from '../render/transparency';
 import { applyLayerMode } from '../render/layer_mode';
 import { openTransparencyToolbar } from '../ui/pix/toolbar_transparency';
 import { openSmallmap } from '../ui/pix/window_smallmap';
+// U2 (spec 48): hotkey registry + command palette.
+import { HotkeyRegistry } from './hotkeys';
+import { allCommandSpecs, buildCommands, type CommandActions } from './commands_table';
+import { keycodeFromEvent, keycodeLabel, WKC_ESC, WKC_DELETE, WKC_NONE } from './keycode';
+import { CommandPalette } from '../ui/command_palette';
+import type { PaletteEntry } from '../ui/palette_model';
+import { openHotkeyWindow, type HotkeyRow } from '../ui/pix/window_hotkeys';
 
 registerServiceWorker();
 installTheme();
@@ -686,7 +693,12 @@ async function startGame(sim: Simulation, veil: HTMLElement, visualTier: VisualT
     }));
   };
 
-  const menubarHooks: MenubarHooks = {
+  // U2 (spec 48): one action map is the single source of truth for the menubar,
+  // the hotkey registry and the command palette — a command cannot exist in one
+  // and be missing from another (`buildCommands` throws either way round).
+  const openHotkeys = (): void =>
+    openOnce('hotkeys', () => openHotkeyWindow(pixMgr, hotkeyWindowHooks));
+  const actions: CommandActions = {
     'build.land': openLand,
     'build.rail': openRail,
     'build.road': openRoad,
@@ -728,13 +740,132 @@ async function startGame(sim: Simulation, veil: HTMLElement, visualTier: VisualT
     'view.perf': () => perfHud.toggle(),
     'game.save': () => void saveNow(),
     'game.menu': () => location.reload(),
+    // ---- U2 additions: hotkey-only / palette-only commands ----
+    'game.pause': () => toolbar.togglePause(),
+    'game.speed': () => toolbar.cycleSpeed(),
+    'win.signs': openSigns,
+    'win.hangar': openHangar,
+    'win.landinfo': () => gwin['__openLandInfo']!(),
+    'win.hotkeys': openHotkeys,
+    'win.closeAll': () => pixMgr.closeAll(),
+    'view.zoomIn': () => cam.zoomStep(-1),
+    'view.zoomOut': () => cam.zoomStep(+1),
+    'view.retro': () => toggleRetro(),
+    'view.postfx': () => postfx.toggle(),
+    'view.transparencyReset': () => transparency.resetRestoreAll(),
+    // Tools route through the FSM (spec 48 §7) — no keyboard path submits a
+    // command directly any more.
+    'tool.railX': () => setTool('rail', { track: 0 }),
+    'tool.railY': () => setTool('rail', { track: 1 }),
+    'tool.railDepot': () => setTool('rail_depot', { dir: 2 }),
+    'tool.railRemove': () => setTool('rail_remove', { track: 0 }),
+    'tool.terraformUp': () => setTool('terraform', { up: 1 }),
+    'tool.terraformDown': () => setTool('terraform', { up: 0 }),
+    'tool.tree': () => setTool('tree'),
+    'tool.clear': () => setTool('clear'),
+    'tool.cancel': () => toolController.cancel(),
+    'ui.palette': () => palette.toggle(),
+    'debug.demoLine': () => buildDemoLine(),
+    'debug.coverage': () => coverageDemo(),
   };
+  // V5's 9 transparency + 8 invisibility toggles, generated to match the spec
+  // table's generated ids (commands_table.ts `transparencySpecs`).
+  for (let i = 0; i < 9; i++) {
+    actions[`transparency.${i}`] = (): void => transparency.toggleTransparency(i as TransparencyOption);
+    if (i < 8) {
+      actions[`invisibility.${i}`] = (): void =>
+        transparency.toggleInvisibilityWithTransparency(i as TransparencyOption);
+    }
+  }
+  // The menubar only ever activates the ids in its own model, but it fails loud
+  // on a missing hook, so hand it the whole map.
+  const menubarHooks: MenubarHooks = actions;
   new Menubar(container!, menubarHooks, {
     togglePause: () => toolbar.togglePause(),
     cycleSpeed: () => toolbar.cycleSpeed(),
     get: () => ({ paused: toolbar.controls.paused, speed: toolbar.controls.speed }),
     onChange: (cb) => toolbar.onControlsChange(cb),
   });
+
+  // ---- U2 (spec 48): hotkey registry, rebinding window, command palette ----
+  const hotkeys = new HotkeyRegistry();
+  hotkeys.registerAll(buildCommands(allCommandSpecs(), actions));
+  hotkeys.load(); // stored bindings replace the defaults (HotkeyList::Load)
+
+  /** All bindings of a command as one label, e.g. 'F1, Pause, Space'. */
+  const bindingLabel = (id: string): string => {
+    const codes = hotkeys.keycodesOf(id);
+    return codes.length === 0 ? '(unbound)' : codes.map(keycodeLabel).join(', ');
+  };
+
+  const palette = new CommandPalette(container!, {
+    entries: (): PaletteEntry[] =>
+      hotkeys.all().map((c) => {
+        const e: PaletteEntry = { id: c.id, category: c.category, title: c.title };
+        if (c.keywords !== undefined) e.keywords = c.keywords;
+        const codes = hotkeys.keycodesOf(c.id);
+        if (codes.length > 0) e.binding = keycodeLabel(codes[0]!);
+        return e;
+      }),
+    run: (id) => hotkeys.get(id)?.run(),
+    // The camera reads held keys each frame; park it while the palette types.
+    onOpenChange: (open) => { cam.keyboardEnabled = !open; },
+  });
+
+  /** Command id awaiting a captured keypress from the rebinding window. */
+  let capturingId: string | null = null;
+  const hotkeyWindowHooks = {
+    rows: (): HotkeyRow[] =>
+      hotkeys.all().map((c) => {
+        const codes = hotkeys.keycodesOf(c.id);
+        // A binding is shadowed when an earlier command claims the same keycode
+        // (CheckMatch is first-wins, hotkeys.cpp:301-311).
+        const shadowed = codes.some((k) => hotkeys.conflicts(k)[0]?.id !== c.id);
+        return { id: c.id, category: c.category, title: c.title, binding: bindingLabel(c.id), shadowed };
+      }),
+    capture: (id: string): void => { capturingId = id; },
+    clear: (id: string): void => hotkeys.setKeycodes(id, []),
+    reset: (): void => hotkeys.resetDefaults(),
+    capturing: (): string | null => capturingId,
+  };
+
+  // Single global key handler (spec 48 §4). The palette owns the keyboard while
+  // open (our `EditBoxInGlobalFocus`), then capture, then the registry.
+  window.addEventListener('keydown', (e) => {
+    if (palette.isOpen) {
+      // The palette's own input handles its keys; the only thing that must still
+      // work here is re-pressing the palette hotkey to dismiss it.
+      const kc = keycodeFromEvent(e);
+      if (kc !== WKC_NONE && hotkeys.match(kc)?.id === 'ui.palette') {
+        e.preventDefault();
+        palette.close();
+      }
+      return;
+    }
+    if (capturingId !== null) {
+      const kc = keycodeFromEvent(e);
+      if (kc === WKC_NONE) return; // a bare modifier — wait for the real key
+      e.preventDefault();
+      const id = capturingId;
+      capturingId = null;
+      if (kc === WKC_ESC) return; // cancel
+      if (kc === WKC_DELETE) hotkeys.setKeycodes(id, []);
+      else hotkeys.setKeycodes(id, [kc]);
+      return;
+    }
+    // A modifier-less keystroke typed into a focused text input belongs to it.
+    const el = document.activeElement;
+    if (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement) return;
+    const kc = keycodeFromEvent(e);
+    if (kc === WKC_NONE) return;
+    if (hotkeys.dispatch(kc)) e.preventDefault();
+  });
+  // The camera must not pan while the palette has the keyboard.
+  hotkeys.onChange(() => pixMgr.refresh());
+  (window as unknown as Record<string, unknown>)['hotkeys'] = hotkeys;
+  (window as unknown as Record<string, unknown>)['palette'] = palette;
+  (window as unknown as Record<string, unknown>)['__openHotkeys'] = openHotkeys;
+
   // QA hook: open every Track-W window (smoke — must not throw).
   (window as unknown as Record<string, unknown>)['__openAllW'] = (): void => {
     openNews(pixMgr, sim);
@@ -1545,38 +1676,17 @@ async function startGame(sim: Simulation, veil: HTMLElement, visualTier: VisualT
     }
   });
   renderer.domElement.addEventListener('contextmenu', () => toolController.cancel());
-  window.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape') toolController.cancel();
-  });
 
-  // ---- input: hotkeys ----
-  window.addEventListener('keydown', (e) => {
-    // V5 (spec 46 §2): Ctrl+1..9 transparency, Ctrl+Shift+1..8 invisibility,
-    // Ctrl+X toolbar, bare X reset/restore. `e.code` carries the physical digit,
-    // which `e.key` does not once Shift is held.
-    const digit = /^Digit[1-9]$/.test(e.code) ? e.code.slice(5) : e.key;
-    const hk = transparencyHotkey(digit, { ctrl: e.ctrlKey, shift: e.shiftKey });
-    if (hk) {
-      e.preventDefault();
-      if (hk.action === 'transparency') transparency.toggleTransparency(hk.opt);
-      else if (hk.action === 'invisibility') transparency.toggleInvisibilityWithTransparency(hk.opt);
-      else if (hk.action === 'toolbar') openTransparency();
-      else transparency.resetRestoreAll();
-      return;
-    }
-    if (e.key === ' ') { e.preventDefault(); toolbar.togglePause(); return; }
-    if (e.ctrlKey && e.key === 's') { e.preventDefault(); void saveNow(); return; }
-    if (e.key === 'p' || e.key === 'P') { perfHud.toggle(); return; }
-    if (e.key === 'o' || e.key === 'O') { postfx.toggle(); return; }
-    if (e.key === 'r' || e.key === 'R') {
-      if (!retro) return;
-      retroOn = !retroOn;
-      retro.setEnabled(retroOn); // loop drives the 3D tree/house visibility
-      return;
-    }
-    if (e.key === '5') { buildDemoLine(); return; }
-    if (e.key === '6') { coverageDemo(); return; }
-  });
+  // U2 (spec 48 §4, §7): every keyboard path now goes through the hotkey
+  // registry installed above — the old per-key listeners (transparency digits,
+  // Space/Ctrl+S/P/O/R, the 5/6 debug scenes, Escape-cancels-tool) and the
+  // direct-submit build keys (1-4/T/G/B/X) are gone. `view.retro` needs the
+  // renderer's own toggle, so it lives here rather than inline in the map.
+  function toggleRetro(): void {
+    if (!retro) return;
+    retroOn = !retroOn;
+    retro.setEnabled(retroOn); // loop drives the 3D tree/house visibility
+  }
 
   let demoBuilt = false;
   function buildDemoLine(): void {
@@ -1718,32 +1828,11 @@ async function startGame(sim: Simulation, veil: HTMLElement, visualTier: VisualT
   }
   (window as unknown as Record<string, unknown>)['coverageDemo'] = coverageDemo;
 
-  // Terraform / build tools: T raise, G lower, B tree, X clear, 1-4 rail.
-  void import('../sim/map').then(({ Slope }) => {
-    window.addEventListener('keydown', (e) => {
-      if (!picked) return;
-      const tile = map.tileXY(picked.x, picked.y);
-      const k = e.key.toLowerCase();
-      if (k === 't' || k === 'g') {
-        sim.commands.submit({ tick: sim.state.tick, type: 'terraform', payload: { tile, slope: Slope.N | Slope.W | Slope.E | Slope.S, up: k === 't' ? 1 : 0 } });
-      } else if (k === 'b') {
-        sim.commands.submit({ tick: sim.state.tick, type: 'plant_tree', payload: { tile } });
-      } else if (k === 'x') {
-        sim.commands.submit({ tick: sim.state.tick, type: 'clear_land', payload: { tile } });
-      } else if (k === '1') {
-        sim.commands.submit({ tick: sim.state.tick, type: 'build_rail', payload: { tile, railtype: 0, track: 0 } });
-      } else if (k === '2') {
-        sim.commands.submit({ tick: sim.state.tick, type: 'build_rail', payload: { tile, railtype: 0, track: 1 } });
-      } else if (k === '3') {
-        sim.commands.submit({ tick: sim.state.tick, type: 'build_rail_depot', payload: { tile, railtype: 0, dir: 2 } });
-      } else if (k === '4') {
-        sim.commands.submit({ tick: sim.state.tick, type: 'remove_rail', payload: { tile, track: 0 } });
-      } else {
-        return;
-      }
-      pendingRebuilds.push({ x: picked.x, y: picked.y });
-    });
-  });
+  // U2 (spec 48 §7): the keyboard build bypass that lived here — T/G/B/X and
+  // 1-4 submitting `terraform`/`plant_tree`/`clear_land`/`build_rail*` straight
+  // at the picked tile — is deleted. Those keys are now `tool.*` commands that
+  // set a tool on the FSM, so they get the ghost, the cost estimate, drag and
+  // the error window like every mouse-driven build.
 
   window.addEventListener('resize', () => {
     cam.setAspect(window.innerWidth / window.innerHeight);
