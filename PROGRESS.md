@@ -4052,3 +4052,69 @@ per-engine NewGRF overrides, so ours uses the default 0.3 coefficient throughout
 badges are a NewGRF feature (P1/P2); refit-in-order needs the order payload to
 carry a cargo; and vehicle *rename* waits on the same text-entry widget spec 49
 §8 flagged for the town-name box — the button is drawn but inert.
+
+### U5 — Settings tree + worldgen options (tag v0.54.0-u5)
+
+Spec `docs/spec/51-settings-worldgen.md`. The Roadmap v4 U5 card: a real
+settings tree with search and the Basic/Advanced/All/Changed restrict tabs, plus
+the landing's missing town/industry density and start-date pickers.
+
+**Settings tree.** `RestrictionMode` and `SettingCategory`
+(`settingentry_gui.h:32-39`, `settings_internal.h:45-52`) port straight across,
+including the bit layering that makes a *basic* setting appear in every list and
+an *expert* one in the expert list alone. `UpdateFilterState`
+(`settingentry_gui.cpp:217-247`) fixes the order the two filters run in: the
+search text is matched against the title **and the help text** first, and only a
+surviving entry is then tested against the restriction mode. The search itself is
+upstream's `StringFilter` — whitespace-split, case-insensitive, every word must
+appear.
+
+The window is a folded page tree over that filter. Upstream's is `SettingsPage`
+nodes over `SettingEntry` leaves; ours is one level deep because our settings
+surface is, and a page vanishes when all of its leaves filter out — the same
+behaviour reduced.
+
+The search box needed no text widget: while it holds focus the app routes
+printable keys to it, the arrangement U2's command palette already established
+for the same missing-widget reason.
+
+**The settings themselves.** `set_setting` previously accepted three keys; U5
+widens it to the whole opt-in flag surface (12 keys across Vehicles / Aircraft /
+Towns / Economy) so the tree has real content. Flags whose owner seeds a
+dedicated RNG now go through that owner's `enable*` method rather than the raw
+field — turning a mechanic on mid-game has to seed its randomizer exactly as boot
+does, and setting the boolean alone would have left it unseeded.
+
+**Worldgen options.** The town and industry density tables are upstream's
+(`num_initial_towns = {5,11,23,46}`, `numof_industry_table = {0,0,10,25,55,80,0}`),
+both scaled by `Map::ScaleBySize` (`map_func.h:340-345`) —
+`CeilDiv(n << (LogX+LogY-12), 16)`, which is `CeilDiv(n,16)` at the 64² minimum,
+the identity at 256², and `4n` at 512². The landing's summary line shows the
+count that will actually be generated, so the number displayed is the number
+built. `ID_FUND_ONLY` means no industries at all — the player funds every one
+(U3's fund window is now load-bearing). The start year is a clamped field.
+
+**QA** (headless, 17/17 checks): the landing shows `23 towns · 55 industries ·
+1950` by default and `92 towns · 220 industries` once the map is 512²; a year of
+99999 clamps to 2500; starting with very-low towns and funding-only industries
+produces exactly 5 towns, 0 industries and a game clock reading 1975. The
+settings tree opens, its pulldown lists all five restrict modes, Basic re-labels
+it, typing `town` filters the tree down to the Towns page live, the clear button
+empties it, clicking a setting flips `breakdownsEnabled` through `set_setting`,
+and folding a page leaves the window healthy. Zero JS errors, 8/8 benchmark
+scenes clean.
+
+**Gate**: typecheck · lint · **1403 tests** (+38: 38 settings-tree / worldgen
+model oracles) · determinism 3/3 byte-identical (`set_setting` is absent from the
+corpus, and the density options only change explicit counts the caller passes) ·
+build green · 8/8 benchmark scenes · 17/17 U5 QA checks.
+
+**Deferred within U5** (documented in spec 51 §5): `RM_CHANGED_AGAINST_NEW` needs
+a separate `_settings_newgame` object we do not have, so it compares against the
+defaults like `RM_CHANGED_AGAINST_DEFAULT`; the *custom* town/industry counts
+(`CUSTOM_TOWN_NUMBER_DIFFICULTY`, `ID_CUSTOM`) need the numeric text field specs
+49 §8 and 50 §6 are also waiting on, so only the presets are selectable; the
+standalone date picker and textfile viewer have no consumer here (the start-date
+field covers the one place a date is chosen, and there are no README/changelog
+files to view); and currency/units/language are settings with nothing behind
+them in this port.

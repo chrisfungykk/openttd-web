@@ -5,6 +5,11 @@
  */
 
 import type { LandscapeType } from '../sim/tgp';
+// U5 (spec 51 §4): the town/industry density tables + the map-size scaler.
+import {
+  TOWN_DENSITY_LABELS, INDUSTRY_DENSITY_LABELS, worldgenSummary,
+  MIN_START_YEAR, MAX_START_YEAR,
+} from './worldgen_options';
 
 /** Roadmap v4 decision #1: dual visual tiers, retro OpenGFX default. */
 export type VisualTier = 'retro' | 'modern';
@@ -24,6 +29,12 @@ export interface NewGameConfig {
   heightmap?: { grey: Uint8Array; width: number; height: number } | undefined;
   /** V1a: starting presentation tier (retro sprite billboards vs modern 3D). */
   visualTier: VisualTier;
+  /** U5 (spec 51 §4): `_num_towns` index (0 very low .. 3 high). */
+  townDensity?: number;
+  /** U5: `_num_inds` index (0 funding-only .. 5 high). */
+  industryDensity?: number;
+  /** U5: starting calendar year. */
+  startYear?: number;
 }
 export interface LoadGameConfig {
   mode: 'load';
@@ -32,6 +43,7 @@ export interface LoadGameConfig {
   visualTier: VisualTier;
 }
 export type StartConfig = NewGameConfig | LoadGameConfig;
+
 
 const LANDSCAPES: Array<[LandscapeType, string]> = [
   ['temperate', 'Temperate'],
@@ -144,6 +156,20 @@ export function showLanding(parent: HTMLElement, onStart: (cfg: StartConfig) => 
             </div>
           </div>
 
+          <div class="ottd-field">
+            <label>Towns · industries · start year</label>
+            <div class="row">
+              <select id="lg-towns" class="ottd-select">
+                ${TOWN_DENSITY_LABELS.slice(0, 4).map((n, i) => `<option value="${i}" ${i === 2 ? 'selected' : ''}>${n} towns</option>`).join('')}
+              </select>
+              <select id="lg-inds" class="ottd-select">
+                ${INDUSTRY_DENSITY_LABELS.slice(0, 6).map((n, i) => `<option value="${i}" ${i === 4 ? 'selected' : ''}>${n}</option>`).join('')}
+              </select>
+              <input id="lg-year" class="ottd-input" value="1950" inputmode="numeric" style="max-width:90px" />
+            </div>
+            <div class="hint" id="lg-worldgen-summary"></div>
+          </div>
+
           <label class="ottd-field" style="flex-direction:row;align-items:center;gap:8px;cursor:pointer">
             <input type="checkbox" id="lg-newtowns" style="width:15px;height:15px;accent-color:var(--go)" />
             <span style="font-size:13px">New Towns <span style="color:var(--ink-faint);font-size:11px">— experimental fan design (tiers + cargo-driven growth)</span></span>
@@ -231,12 +257,43 @@ export function showLanding(parent: HTMLElement, onStart: (cfg: StartConfig) => 
     }).catch(() => { hmName.textContent = 'decode failed'; });
   });
 
+  // U5 (spec 51 §4): the town/industry density + start-year options. The
+  // summary shows the *actual* counts `Map::ScaleBySize` yields for the chosen
+  // map size, so the number displayed is the number generated.
+  const townsSel = $('#lg-towns') as HTMLSelectElement;
+  const indsSel = $('#lg-inds') as HTMLSelectElement;
+  const yearInput = $('#lg-year') as HTMLInputElement;
+  const summaryEl = $('#lg-worldgen-summary');
+  const clampYear = (v: number): number =>
+    Math.min(Math.max(Number.isFinite(v) ? Math.round(v) : 1950, MIN_START_YEAR), MAX_START_YEAR);
+  const refreshSummary = (): void => {
+    const size = Number(sizeSel.value);
+    summaryEl.textContent = worldgenSummary(
+      {
+        townDensity: Number(townsSel.value),
+        industryDensity: Number(indsSel.value),
+        startYear: clampYear(Number(yearInput.value)),
+      },
+      size, size,
+    );
+  };
+  for (const el of [townsSel, indsSel, sizeSel]) el.addEventListener('change', refreshSummary);
+  yearInput.addEventListener('input', refreshSummary);
+  yearInput.addEventListener('blur', () => {
+    yearInput.value = String(clampYear(Number(yearInput.value)));
+    refreshSummary();
+  });
+  refreshSummary();
+
   const startNew = (seed: number, size: number, landscape: LandscapeType, newTowns = false): void =>
     dismiss({
       mode: 'new', seed, size, landscape, newTowns,
       terrainType: Number(terrainSel.value),
       seaLevel: Number(seaSel.value),
       smoothness: Number(smoothSel.value),
+      townDensity: Number(townsSel.value),
+      industryDensity: Number(indsSel.value),
+      startYear: clampYear(Number(yearInput.value)),
       heightmap,
       visualTier,
     });

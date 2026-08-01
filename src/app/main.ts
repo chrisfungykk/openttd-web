@@ -38,6 +38,7 @@ import { makeCanal, makeLockTile, LockPart } from '../sim/water';
 import { SHIP_ENGINES, AIRCRAFT_ENGINES } from '../sim/data/water_air_engines';
 import { installTheme } from '../ui/theme';
 import { showLanding, type StartConfig, type VisualTier } from '../ui/landing';
+import { townsForDensity, industriesForDensity } from '../ui/worldgen_options';
 import { PerfHud } from '../ui/perf_hud';
 import { PixCanvas } from '../ui/pix/canvas';
 import { PixWindowManager, type PixWindow } from '../ui/pix/window';
@@ -118,6 +119,9 @@ import type { PaletteEntry } from '../ui/palette_model';
 import { openHotkeyWindow, type HotkeyRow } from '../ui/pix/window_hotkeys';
 // U4 (spec 50): buy-vehicle window + vehicle view (follow-cam).
 import { openBuildVehicle } from '../ui/pix/window_buildvehicle';
+// U5 (spec 51): the settings tree.
+import { openSettingsTree } from '../ui/pix/window_settings_tree';
+import { SC_BASIC, SC_ADVANCED, SC_EXPERT, type SettingEntry } from '../ui/settings_tree';
 import { openVehicleView } from '../ui/pix/window_vehicleview';
 import { VehType, type EngineRow } from '../ui/engine_list';
 import { FollowCam, type VehicleViewState } from '../ui/vehicle_view';
@@ -219,8 +223,18 @@ async function boot(cfg: StartConfig): Promise<void> {
     }
     sim.state.enableVanillaTowns(); // T1: cities/growth-speed/modernization for new games (before generateTowns)
     if (cfg.newTowns) sim.state.enableNewTowns(); // T2: experimental fan-design tier/service layer (opt-in)
-    sim.state.townManager.generateTowns(Math.max(2, cfg.size >> 6));
-    sim.state.industryManager.generate(Math.max(4, cfg.size >> 5));
+    // U5 (spec 51 §4): the landing's density pickers, through upstream's own
+    // tables + `Map::ScaleBySize`. Absent (quick-start / autostart URL) they
+    // fall back to the pre-U5 heuristics.
+    const towns = cfg.townDensity === undefined
+      ? Math.max(2, cfg.size >> 6)
+      : townsForDensity(cfg.townDensity, cfg.size, cfg.size);
+    const inds = cfg.industryDensity === undefined
+      ? Math.max(4, cfg.size >> 5)
+      : industriesForDensity(cfg.industryDensity, cfg.size, cfg.size);
+    if (cfg.startYear !== undefined) sim.state.economy.year = cfg.startYear;
+    sim.state.townManager.generateTowns(towns);
+    if (inds > 0) sim.state.industryManager.generate(inds);
   }
   await startGame(sim, veil, cfg.visualTier);
 }
@@ -771,6 +785,69 @@ async function startGame(sim: Simulation, veil: HTMLElement, visualTier: VisualT
     }));
   };
 
+  // ---- U5 (spec 51): the settings tree ----
+  /**
+   * Our settings surface: the opt-in mechanics `set_setting` accepts. Category
+   * bits follow upstream's convention (settings_internal.h:50-52) — the
+   * everyday toggles are `SC_BASIC` (visible in every list), the model-shape
+   * ones `SC_ADVANCED`, and the fidelity switches a normal player never touches
+   * are `SC_EXPERT`. All default off, which is what makes the "Changed" filter
+   * meaningful here.
+   */
+  const settingEntries = (): SettingEntry[] => {
+    const s = sim.state;
+    const e = (
+      key: string, page: string, title: string, help: string,
+      cat: number, value: boolean,
+    ): SettingEntry => ({ key, page, title, help, cat, value, def: false });
+    return [
+      e('breakdowns', 'Vehicles', 'Train breakdowns',
+        'Trains age, lose reliability and break down', SC_BASIC, s.trainManager.breakdownsEnabled),
+      e('rvBreakdowns', 'Vehicles', 'Road vehicle breakdowns',
+        'Road vehicles age and break down', SC_BASIC, s.roadVehicles.breakdownsEnabled),
+      e('crashes', 'Vehicles', 'Vehicle crashes',
+        'Trains crash at signals passed at danger; road vehicles at level crossings',
+        SC_BASIC, s.trainManager.crashesEnabled),
+      e('timetables', 'Vehicles', 'Timetables',
+        'Per-order travel and wait times, with automatic separation',
+        SC_ADVANCED, s.trainManager.timetablesEnabled),
+      e('autorenew', 'Vehicles', 'Autorenew',
+        'Replace vehicles automatically as they near the end of their life',
+        SC_ADVANCED, s.trainManager.autorenewEnabled),
+      e('airportFsm', 'Aircraft', 'Airport terminal queueing',
+        'Aircraft queue for terminals instead of landing straight away',
+        SC_ADVANCED, s.waterAir.airportFsmDepthEnabled),
+      e('airportFta', 'Aircraft', 'Full airport movement graph',
+        'Aircraft taxi through the airport state machine', SC_EXPERT, s.waterAir.airportFtaEnabled),
+      e('townBuilds', 'Towns', 'Town road layouts',
+        'Towns lay out roads on a grid and build bridges', SC_BASIC, s.townManager.townBuildsEnabled),
+      e('vanillaTowns', 'Towns', 'Cities and growth speed',
+        'Some towns are cities; growth follows the upstream rate', SC_ADVANCED,
+        s.townManager.vanillaTownsEnabled),
+      e('newTowns', 'Towns', 'New Towns (experimental)',
+        'Fan-design tiers and cargo-driven growth', SC_EXPERT, s.townManager.newTownsEnabled),
+      e('dynamicIndustries', 'Economy', 'Industries open and close',
+        'New industries appear and unprofitable ones shut down', SC_BASIC,
+        s.industryManager.dynamicOpenEnabled),
+      e('perTypeCatchment', 'Economy', 'Per-type station catchment',
+        'Each station type has its own catchment radius instead of a flat one',
+        SC_ADVANCED, s.stationManager.perTypeCatchmentEnabled),
+    ];
+  };
+  /** The settings window while its search box has focus (spec 51 §3). */
+  let settingsWin: PixWindow | null = null;
+  const openSettingsTreeWindow = (): void =>
+    openOnce('settingstree', () => {
+      settingsWin = openSettingsTree(pixMgr, {
+        entries: settingEntries,
+        onActivate: (key) => {
+          const cur = settingEntries().find((x) => x.key === key);
+          submitCmd('set_setting', { key, value: cur?.value === true ? 0 : 1 });
+        },
+      });
+      return settingsWin;
+    });
+
   const openLand = (): void =>
     openOnce('land', () => openLandToolbar(pixMgr, {
       setTool, openSigns,
@@ -1007,7 +1084,8 @@ async function startGame(sim: Simulation, veil: HTMLElement, visualTier: VisualT
     'win.towns': () => gwin['__openTownView']!(),
     'win.stations': () => gwin['__openStationList']!(),
     'win.industries': () => gwin['__openIndustryView']!(),
-    'win.settings': () => openOnce('w-set', () => openSettings(pixMgr, sim, { onSave: () => void saveNow(), submit: submitCmd })),
+    // U5 (spec 51): the settings tree replaces the flat toggle list.
+    'win.settings': openSettingsTreeWindow,
     'win.help': () => openOnce('w-help', () => openHelp(pixMgr)),
     'view.map': openSmallmapWindow, // U1: the smallmap is a pix window now
     'view.rotateCCW': () => cam.snapRotate(-1),
@@ -1131,6 +1209,19 @@ async function startGame(sim: Simulation, veil: HTMLElement, visualTier: VisualT
         e.preventDefault();
         palette.close();
       }
+      return;
+    }
+    // U5 (spec 51 §3): the settings tree's search box has no text widget, so
+    // while it holds focus the keyboard belongs to it — the same arrangement
+    // the command palette uses.
+    const sw = settingsWin as unknown as {
+      closed?: boolean;
+      searchFocused?: () => boolean;
+      typeKey?: (k: string) => void;
+    } | null;
+    if (sw && sw.closed === false && sw.searchFocused?.() === true) {
+      e.preventDefault();
+      sw.typeKey?.(e.key);
       return;
     }
     if (capturingId !== null) {
