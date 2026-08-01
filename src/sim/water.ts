@@ -38,9 +38,13 @@ export enum LockPart {
   Upper = 2,
 }
 
-/** Price bases (pricebase.h:71,75). */
+/** Price bases (pricebase.h:71,75,18). */
 export const PR_BUILD_CANAL_BASE = 5000;
 export const PR_BUILD_LOCK_BASE = 7500;
+export const PR_BUILD_DEPOT_SHIP_BASE = 700;
+
+/** DepotPart — which half of a two-tile ship depot a tile is (water_map.h). */
+export enum DepotPart { North = 0, South = 1 }
 
 export function getWaterClass(map: GameMap, t: number): WaterClass {
   return ((map.m1[t]! >> 5) & 0x3) as WaterClass;
@@ -69,6 +73,35 @@ export function makeCanal(map: GameMap, t: number, owner = 1): void {
   map.setTileType(t, TileType.Water);
   map.m1[t] = (owner & 0x1f) | (WaterClass.Canal << 5);
   map.m5[t] = WaterTileType.Clear << 4;
+}
+
+/**
+ * MakeShipDepot (water_map.h:463-472). A ship depot is two tiles, North and
+ * South halves of one depot; each keeps the **water class it already had**, so
+ * a depot dug into a canal stays canal and one in the sea stays sea — which is
+ * what makes the infrastructure count come out right (spec 60 §2).
+ */
+export function makeShipDepot(
+  map: GameMap, t: number, depotId: number, part: DepotPart, axis: number,
+  wc: WaterClass, owner = 1,
+): void {
+  map.setTileType(t, TileType.Water);
+  map.m1[t] = (owner & 0x1f) | (wc << 5);
+  map.m2[t] = depotId & 0xffff;
+  map.m5[t] = (WaterTileType.Depot << 4) | (part << 1) | (axis & 1);
+}
+
+/** The depot id stored on a ship-depot tile. */
+export function getShipDepotId(map: GameMap, t: number): number {
+  return map.m2[t]!;
+}
+/** Which half of the depot this tile is. */
+export function getShipDepotPart(map: GameMap, t: number): DepotPart {
+  return ((map.m5[t]! >> 1) & 1) as DepotPart;
+}
+/** The depot's axis (0 = X, 1 = Y). */
+export function getShipDepotAxis(map: GameMap, t: number): number {
+  return map.m5[t]! & 1;
 }
 
 /** MakeLockTile (water_map.h:487). */
@@ -120,6 +153,47 @@ export class WaterBuilder {
       makeLockTile(this.map, t, dir, LockPart.Middle, 1);
       makeLockTile(this.map, lower, dir, LockPart.Lower, 1);
       makeLockTile(this.map, upper, dir, LockPart.Upper, 1);
+    }
+    return { ok: true, cost };
+  }
+
+  /**
+   * `CmdBuildShipDepot` (S6, spec 60 §2; water_cmd.cpp:112-170). Two tiles —
+   * `t` and its neighbour along `axis` — both of which must be flat water.
+   * "No depots on rapids" is the flatness check, and it is why a depot cannot
+   * be dropped on a river running downhill.
+   */
+  buildShipDepot(
+    t: number, axis: number, depotId: number, execute: boolean,
+  ): { ok: boolean; cost: number; error?: string } {
+    if (axis !== 0 && axis !== 1) return { ok: false, cost: 0, error: 'bad axis' };
+    const x = this.map.tileX(t);
+    const y = this.map.tileY(t);
+    const x2 = x + (axis === 0 ? 1 : 0);
+    const y2 = y + (axis === 0 ? 0 : 1);
+    if (!this.map.isValidXY(x2, y2)) return { ok: false, cost: 0, error: 'depot runs off the map' };
+    const t2 = this.map.tileXY(x2, y2);
+
+    for (const tile of [t, t2]) {
+      if (this.map.getTileType(tile) !== TileType.Water) {
+        return { ok: false, cost: 0, error: 'ship depots must be built on water' };
+      }
+      if (this.map.tileSlope(tile).slope !== Slope.Flat) {
+        return { ok: false, cost: 0, error: 'site unsuitable (no depots on rapids)' };
+      }
+      // A lock or an existing depot is water, but not buildable water.
+      if (getWaterTileType(this.map, tile) !== WaterTileType.Clear) {
+        return { ok: false, cost: 0, error: 'site unsuitable' };
+      }
+    }
+
+    const cost = this.prices.computeBase(PR_BUILD_DEPOT_SHIP_BASE);
+    if (execute) {
+      // Read each tile's class *before* writing, so canal stays canal.
+      const wc1 = getWaterClass(this.map, t);
+      const wc2 = getWaterClass(this.map, t2);
+      makeShipDepot(this.map, t, depotId, DepotPart.North, axis, wc1);
+      makeShipDepot(this.map, t2, depotId, DepotPart.South, axis, wc2);
     }
     return { ok: true, cost };
   }

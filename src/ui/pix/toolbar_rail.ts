@@ -42,6 +42,8 @@ export function openRailToolbar(
       row([tb(30, '1×1'), tb(31, '1×3'), tb(32, '2×4'), tb(33, 'Axis'), tb(34, 'Waypt'), tb(35, '⋯', 24)]),
       label('Bridge / Tunnel', { minHeight: 14 }),
       row([tb(40, 'Bridge', 66), tb(41, 'Tunnel', 66), tb(42, '⋯', 24)]),
+      // S6 (spec 60 §3): drag a box to convert the rails inside it.
+      row([tb(50, 'Elec', 50), tb(51, 'Mono', 50), tb(52, 'Maglev', 56)]),
     ],
     { space: 2, pad: [3, 3, 3, 3] },
   );
@@ -57,6 +59,11 @@ export function openRailToolbar(
   win.onClick(11, () => hooks.setTool('rail_depot', { dir: 1 }));
   win.onClick(12, () => hooks.setTool('rail_depot', { dir: 2 }));
   win.onClick(13, () => hooks.setTool('rail_depot', { dir: 3 }));
+
+  // S6: RailType.Electric = 1, Monorail = 2, Maglev = 3 (sim/rail.ts).
+  win.onClick(50, () => hooks.setTool('convert_rail', { type: 1 }));
+  win.onClick(51, () => hooks.setTool('convert_rail', { type: 2 }));
+  win.onClick(52, () => hooks.setTool('convert_rail', { type: 3 }));
 
   win.onClick(20, () => hooks.setTool('signal', { sigtype: 0, oneway, track: 0 }));
   win.onClick(21, () => hooks.setTool('signal', { sigtype: 1, oneway, track: 0 }));

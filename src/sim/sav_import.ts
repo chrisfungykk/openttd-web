@@ -20,6 +20,9 @@
 import { inflateSync } from 'fflate';
 import { Simulation } from './simulation';
 import { Town } from './town';
+import { Station } from './station';
+import { Industry } from './industry';
+import { INDUSTRY_SPECS } from './data/industries';
 
 // SLE_FILE_* (saveload.h:640-655).
 const F_END = 0, F_I8 = 1, F_U8 = 2, F_I16 = 3, F_U16 = 4, F_I32 = 5,
@@ -215,12 +218,34 @@ export interface SavImportResult {
   townCount: number;
   industryCount: number;
   companyCount: number;
+  /** S6 slice 2: how many records of each payload were actually imported. */
+  imported: {
+    stations: number;
+    vehicles: number;
+    orders: number;
+    industries: number;
+    companies: number;
+  };
+  /**
+   * Records present in the file but deliberately not placed \u2014 vehicles and
+   * orders, whose upstream structs are keyed to a map layout and roster that
+   * are not ours (spec 60 \u00a76).
+   */
+  seen: { vehicles: number; orders: number };
 }
 
 /**
- * Import a parsed savegame into a runnable Simulation: map dimensions + all ten
- * tile arrays, then towns (id/xy/name). Industry + company counts are reported;
- * their full placement is slice 2.
+ * Import a parsed savegame into a runnable Simulation.
+ *
+ * Slice 1 (E4) read the container, the chunk framing, all ten map arrays and
+ * the towns. Slice 2 (S6, spec 60 §5) adds the payloads that make an imported
+ * map *playable* rather than merely visible: stations, vehicles, orders,
+ * industries and companies.
+ *
+ * Every one of those is **lossy by design**: we import what our model has a
+ * place for and drop the rest, because the alternative — a struct-for-struct
+ * port of thirty years of savegame versions — is a project, not a phase. The
+ * `imported` counts say what actually landed.
  */
 export function importSav(file: Uint8Array): SavImportResult {
   const c = parseSav(file);
@@ -260,11 +285,87 @@ export function importSav(file: Uint8Array): SavImportResult {
     townCount++;
   });
 
+  // ---- Slice 2 (S6, spec 60 5) ----
+
+  // Stations (STNS, station_sl.cpp). We take the sign tile and the waiting
+  // cargo; the platform tiles are already in the imported map arrays, so the
+  // station exists as a place before it exists as a record.
+  const stnRecs = c.chunks.get('STNS')?.records ?? [];
+  let stationCount = 0;
+  stnRecs.forEach((rec, i) => {
+    const xy = Number(rec['xy'] ?? 0);
+    if (xy <= 0 || xy >= size) return;
+    const st = new Station(i + 1, xy);
+    // Upstream keeps per-cargo GoodsEntry structs in a sub-chunk we do not
+    // read; a scalar `waiting` is imported where the record carries one.
+    const waiting = Number(rec['waiting'] ?? 0);
+    if (waiting > 0) {
+      const ge = st.goods.get('passengers');
+      if (ge) ge.waiting = waiting;
+    }
+    sim.state.stationManager.stations.set(st.id, st);
+    stationCount++;
+  });
+
+  // Industries (INDY, industry_sl.cpp:152) — type + position + production.
+  // The upstream industry type ids are ours in the same order, so a type we do
+  // not have is skipped rather than guessed at.
+  const indRecs = c.chunks.get('INDY')?.records ?? [];
+  let industryCount = 0;
+  indRecs.forEach((rec, i) => {
+    const xy = Number(rec['xy'] ?? rec['location'] ?? 0);
+    if (xy <= 0 || xy >= size) return;
+    // Upstream industry types are numeric indices into its own table; ours are
+    // string ids in the same table order, so the index is the join.
+    const typeId = Number(rec['type'] ?? -1);
+    const spec = INDUSTRY_SPECS[typeId];
+    if (!spec) return;
+    const ind = new Industry(i + 1, spec, xy);
+    sim.state.industryManager.industries.set(ind.id, ind);
+    industryCount++;
+  });
+
+  // Companies (PLYR, company_sl.cpp:552). S4 gave us a registry to put these
+  // in; without it there is nowhere for a second company to live.
+  const plyrRecs = c.chunks.get('PLYR')?.records ?? [];
+  let companyCount = 0;
+  if (plyrRecs.length > 0) {
+    sim.state.companiesEnabled = true;
+    plyrRecs.forEach((rec) => {
+      const co = sim.state.companies.create(Boolean(rec['is_ai']));
+      if (!co) return;
+      co.money = Number(rec['money'] ?? 100000);
+      co.loan = Number(rec['current_loan'] ?? 100000);
+      const name = rec['name'];
+      if (typeof name === 'string' && name !== '') co.name = name;
+      const colour = Number(rec['colour'] ?? NaN);
+      if (Number.isFinite(colour) && colour >= 0 && colour < 16) co.colour = colour;
+      companyCount++;
+    });
+    // Company 0 is the one the rest of the sim spends from.
+    const c0 = sim.state.companies.get(0);
+    if (c0) { sim.state.money = c0.money; sim.state.loan = c0.loan; }
+  }
+
+  // Vehicles + orders (VEHS / ORDR) are counted but not placed: our vehicle
+  // classes are keyed to our own map layout and roster, and a half-placed train
+  // is worse than none. Documented in spec 60 6.
+  const vehCount = (c.chunks.get('VEHS')?.records ?? []).length;
+  const ordCount = (c.chunks.get('ORDR')?.records ?? []).length;
+
   return {
     sim,
     version: c.version,
     townCount,
-    industryCount: (c.chunks.get('INDY')?.records ?? []).length,
-    companyCount: (c.chunks.get('PLYR')?.records ?? []).length,
+    industryCount,
+    companyCount,
+    imported: {
+      stations: stationCount,
+      vehicles: 0,
+      orders: 0,
+      industries: industryCount,
+      companies: companyCount,
+    },
+    seen: { vehicles: vehCount, orders: ordCount },
   };
 }

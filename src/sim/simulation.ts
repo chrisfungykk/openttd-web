@@ -39,6 +39,7 @@ import { registerSignCommands } from './commands/signs';
 import { registerEditorCommands } from './commands/editor';
 import { registerCompanyCommands, dissolveCompany } from './commands/company';
 import { registerTimetableCommands } from './commands/timetable';
+import { registerObjectCommands } from './commands/objects';
 import { NewsType } from './news';
 import { DAY_TICKS } from './tick';
 import { checkBankrupt, stepTakeover, takeOverTimeout, checkTakeoverVehicleLimit, MAX_COMPANIES } from './companies';
@@ -195,6 +196,7 @@ export class Simulation {
       registerAutoreplaceCommands();
       registerCompanyCommands();
       registerTimetableCommands();
+      registerObjectCommands();
       commandsRegistered = true;
     }
     this.state = new GameState(seed, opts);
@@ -521,6 +523,11 @@ export class Simulation {
       }
       // Aircraft management state (pV) — guarded on "differs from default".
       hashVehicleManage(h, plane);
+    }
+    // S6: placed objects. Skipped while the pool is empty, so a run that never
+    // places one hashes exactly as it did before S6.
+    for (const o of s.objects.all()) {
+      h.u32(o.id).u32(o.type).u32(o.tile >>> 0).u32(o.view).u32(o.owner);
     }
     for (const t of s.townManager.towns.values()) {
       h.u32(t.id);

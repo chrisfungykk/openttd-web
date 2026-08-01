@@ -4627,3 +4627,63 @@ aircraft, as upstream does) but the vehicle tick does not yet cap speed to it;
 unbunching, which we do not model, so the invalidation the commands perform is a
 no-op; conditional orders on the stops-based kinds, which have none; and
 implicit orders, which we never create.
+
+
+## S6 — Small orphans: objects, ship depots, convert rail, move sign, .sav slice 2 (v0.63.0-s6, 2026-08-01)
+
+GAP_CODE rows 8/9/10/11 — four unrelated gaps, each small enough that shipping
+them separately would cost more in ceremony than in code.
+
+**Generic objects.** `_original_objects` transcribed in id order (transmitter,
+lighthouse, statue, owned land, HQ). Two of those already existed here under
+other names — owned land is B6's `LandManager`, the HQ is W4's `hqTile` — so the
+new placeable ones are the transmitter and the lighthouse, and the table exists
+so the ids line up with upstream. `size` is packed and **which nibble is X
+depends on the view** (`:226`), so a rotated object swaps its dimensions rather
+than needing a second spec. Build cost is the base times the spec's multiplier,
+which is why scenario decoration costs nothing.
+
+The slope rule cost me a QA cycle and is worth stating: the *anchor* tile's
+slope sets the level, a non-flat anchor raises the allowed height by one, and
+every tile of the footprint must reach it — so an object may sit on a slope but
+not straddle a change in one. My first pass hand-rolled a corner comparison;
+the map already has `tileSlope`, and using it is both shorter and correct at the
+map edge. Owned land is the documented exception: any slope.
+
+**Ship depots.** Two tiles, North and South halves of one depot, both of which
+must be *flat* water — "no depots on rapids" is the flatness check, and it is
+what stops a depot being dropped on a river running downhill. Each tile keeps
+the water class it already had, read before the write, so a depot dug into a
+canal stays canal and one in the sea stays sea.
+
+**Convert rail / road.** The per-tile walk skips a tile with no track rather
+than failing, which is what lets a player drag a box across mixed terrain and
+convert only the rails in it. `RailConvertCost` charges a *related* upgrade
+(rail↔electric) an eighth of the new track plus any price difference — labour
+plus materials — capped at the cost of a full rebuild; unrelated types pay the
+rebuild outright. `RoadConvertCost` is the instructive contrast: same type is
+**free**, which is exactly why building a road stop over existing road costs
+nothing, and otherwise it is build + clear with no discount at all. An
+overlapping crossing counts its bits *squared*.
+
+**Move sign** is four lines and no cost, as upstream says: pure eyecandy.
+
+**`.sav` slice 2** adds stations, industries and companies to E4's map-and-towns
+import — companies only became importable because S4 built somewhere to put
+them. Vehicles and orders are counted but deliberately not placed: their
+upstream structs are keyed to a map layout and roster that are not ours, and a
+half-placed train is worse than none. The result now reports both what was
+imported and what was seen-but-skipped, so the UI can say so rather than
+implying a clean load.
+
+Objects are hashed and saved (v10) only once one exists, so the determinism
+corpus is byte-identical.
+
+Gate: typecheck · lint · **1775 tests** · determinism · build · 8/8 screenshot
+scenes · 7/7 S6 QA checks (`tools/qa-s6.mjs`). Spec `docs/spec/60-small-orphans.md`.
+
+**Deferred, documented:** NewGRF-defined objects and their callbacks;
+`CmdBuildObjectArea` (the drag variant over the single-tile mechanism); ship
+depots as vehicle *destinations*, which is the ship-order surface rather than
+this phase; conversion across tunnels and bridges, which needs both ends handled
+together; and `.sav` OTTX (lzma) containers.

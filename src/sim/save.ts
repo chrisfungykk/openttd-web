@@ -48,10 +48,12 @@ import type { AutoreplaceSettings, EngineRenew } from './autoreplace';
 // v8 (V4 climate): the derived arctic snow line. Tropic zones and the snow
 // overlay bit ride along inside the existing `type`/m3 map arrays, so only the
 // scalar is new; pre-v8 saves fall back to DEF_SNOWLINE_HEIGHT.
+// v10 (S6): placed generic objects (transmitter/lighthouse/...), written only
+// once one exists; pre-v10 saves load with an empty object pool.
 // v9 (S4): the company registry (money/loan/face/livery/bankruptcy state per
 // company), written only when `companiesEnabled`. Pre-v9 saves load with the
 // registry empty and the flag off, i.e. the single implicit company.
-export const SAVE_VERSION = 9;
+export const SAVE_VERSION = 10;
 /** Oldest save version this build can load. */
 const MIN_SAVE_VERSION = 4;
 
@@ -141,6 +143,8 @@ interface SaveData {
   newTownsEnabled?: boolean | undefined;
   /** E1: signs (list + id allocator). */
   signs?: { signs: import('./signs').Sign[]; nextId: number };
+  /** S6: placed generic objects; present only once one exists. */
+  objects?: { objects: import('./objects').PlacedObject[]; nextId: number } | undefined;
   /** E1: owned-land claims as [tile, company] pairs. */
   land?: [number, number][];
   /** E1: company HQ tile (B6/W4). */
@@ -422,6 +426,9 @@ export function saveGame(sim: Simulation): Uint8Array {
     newTownsEnabled: s.townManager.newTownsEnabled || undefined,
     townBuildsEnabled: s.townManager.townBuildsEnabled || undefined,
     signs: s.signs.serialize(),
+    // S6 (v10): placed objects. Written only once one exists, so an untouched
+    // game keeps the v9 shape.
+    objects: s.objects.objects.size > 0 ? s.objects.serialize() : undefined,
     land: s.land.serialize(),
     hqTile: s.hqTile,
     editorMode: s.editorMode || undefined,
@@ -777,6 +784,7 @@ export function loadGame(bytes: Uint8Array): Simulation {
 
   // E1: signs + owned land + HQ tile (pre-v6 saves omit → empty/null defaults).
   if (data.signs) s.signs.restore(data.signs);
+  if (data.objects) s.objects.restore(data.objects, s.map);
   if (data.land) s.land.restore(data.land);
   s.hqTile = data.hqTile ?? null;
   if (data.editorMode) s.editorMode = true;

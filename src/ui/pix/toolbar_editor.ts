@@ -34,6 +34,8 @@ export function openEditorToolbar(mgr: PixWindowManager, hooks: EditorToolbarHoo
       hbox([tb(5, 'Raise'), tb(6, 'Lower')], { space: 2 }),
       hbox([tb(7, 'Level'), tb(8, 'Clear')], { space: 2 }),
       hbox([tb(9, 'Trees', 168)], { space: 2 }),
+      // S6 (spec 60 §1): the scenario-only decorations.
+      hbox([tb(10, 'Transmitter', 82), tb(11, 'Lighthouse', 82)], { space: 2 }),
     ],
     { space: 2, pad: [3, 3, 3, 3] },
   );
@@ -47,6 +49,9 @@ export function openEditorToolbar(mgr: PixWindowManager, hooks: EditorToolbarHoo
   win.onClick(7, () => hooks.setTool('level', { mode: 0 }));
   win.onClick(8, () => hooks.setTool('clear'));
   win.onClick(9, () => hooks.setTool('tree'));
+  // ObjectType.Transmitter = 0, Lighthouse = 1 (sim/objects.ts).
+  win.onClick(10, () => hooks.setTool('build_object', { type: 0 }));
+  win.onClick(11, () => hooks.setTool('build_object', { type: 1 }));
   mgr.add(win);
   return win;
 }

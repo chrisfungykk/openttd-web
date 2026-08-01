@@ -256,10 +256,10 @@ All other v1 subsystem assessments held under function-level scrutiny. The v1 *s
 | — | ~~Autoreplace [pY]~~ | autoreplace_cmd (3) | — | — | **done v0.41.1** — spec 38; the P11d map is now an ALL_GROUP rule. |
 | ~~6~~ | ~~Company bankruptcy / buyout~~ | CmdBuyCompany + company_cmd | M | M | **shipped S4 (v0.61.0-s4)** — registry, clock, offer rotation, buyout, face/livery/rename/give-money; WC_BUY_COMPANY unblocked. |
 | ~~7~~ | ~~Player timetable editing~~ | timetable_cmd (5) | M | S | **shipped S5 (v0.62.0-s5)** — 5 commands, the timetabled/measured split, autofill and WC_VEHICLE_TIMETABLE. |
-| 8 | .sav import slice 2 | saveload/ | M | M | vehicles/orders/companies for full import. |
-| 9 | Generic objects | object_cmd (2) | L | S | lighthouse/transmitter; unblocks WC_BUILD_OBJECT. |
-| 10 | Ship depots | CmdBuildShipDepot | L | S | last water-build gap. |
-| 11 | Convert rail/road, move-sign | CmdConvertRail/Road, CmdMoveSign | L | S | small orphan commands. |
+| ~~8~~ | ~~.sav import slice 2~~ | saveload/ | M | M | vehicles/orders/companies for full import. **slice 1 shipped E4, slice 2 shipped S6 (v0.63.0-s6)** — stations/industries/companies; vehicles + orders counted but not placed; OTTX (lzma) still unsupported. |
+| ~~9~~ | ~~Generic objects~~ | object_cmd (2) | L | S | lighthouse/transmitter; unblocks WC_BUILD_OBJECT. **shipped S6 (v0.63.0-s6)** — the five original specs + placement + the object pool. |
+| ~~10~~ | ~~Ship depots~~ | CmdBuildShipDepot | L | S | last water-build gap. **shipped S6 (v0.63.0-s6)** — two-tile depots keeping their water class. |
+| ~~11~~ | ~~Convert rail/road, move-sign~~ | CmdConvertRail/Road, CmdMoveSign | L | S | small orphan commands. **shipped S6 (v0.63.0-s6)** — the area walk + the upgrade-vs-rebuild pricing. |
 
 Cross-ref: GAP_SCREENS.md v2 backlog covers the UI-side; code items 2/4/5/7 directly unblock its rows 6/10/18 and the vehicle-management feature top-tier. Rows 2/4/5 are struck (v0.40.0 / v0.41.0 / v0.41.1), and their screen rows 6/10/18 with them. **Densest remaining: row 1 (cargodist/linkgraph), then 3 (aircraft FTA) and 6 (bankruptcy/buyout).**
 
@@ -275,9 +275,9 @@ RUN S in `docs/ROADMAP.md` (Roadmap v4) is this backlog's execution track — ea
 | 3 | Aircraft-tick FTA integration | **S3** |
 | ~~6~~ | ~~Company bankruptcy / buyout~~ | **S4 shipped v0.61.0-s4** |
 | ~~7~~ | ~~Player timetable editing~~ | **S5 shipped v0.62.0-s5** |
-| 8 | `.sav` import slice 2 | **S6** |
-| 9 | Generic objects | **S6** (also unblocks the `WC_BUILD_OBJECT` picker, folded into RUN U's **U3** build-picker phase) |
-| 10 | Ship depots | **S6** |
-| 11 | Convert rail/road, move-sign | **S6** |
+| ~~8~~ | ~~`.sav` import slice 2~~ | **S6 shipped v0.63.0-s6** |
+| ~~9~~ | ~~Generic objects~~ | **S6** (also unblocks the `WC_BUILD_OBJECT` picker, folded into RUN U's **U3** build-picker phase) shipped v0.63.0-s6 |
+| ~~10~~ | ~~Ship depots~~ | **S6** shipped v0.63.0-s6 |
+| ~~11~~ | ~~Convert rail/road, move-sign~~ | **S6** shipped v0.63.0-s6 |
 
 All 8 rows are covered by RUN S (S1–S6); none deferred further. RUN P's **P1** additionally depends on none of these rows (NewGRF param application is independent of sim-command completeness) but is sequenced after RUN S per the locked priority order (visual → windows/UX → sim completion → NewGRF → GS/tutorial).

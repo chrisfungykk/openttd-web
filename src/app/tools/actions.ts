@@ -434,6 +434,31 @@ export const TOOL_ACTIONS: Record<string, ToolAction> = {
             payload: { tile, size: o.size, city: o.city ?? 0, layout: o.layout ?? 0 },
           },
   },
+  // S6 (spec 60 §1): place a generic object (transmitter / lighthouse). Opts
+  // carry the ObjectType id; scenario-only specs are enforced by the command.
+  build_object: {
+    method: 'point',
+    rectCommand: (x0, y0, _x1, _y1, o) => ({
+      type: 'build_object',
+      payload: { x: x0, y: y0, type: o.type ?? 0, view: o.view ?? 0 },
+    }),
+  },
+  // S6: a two-tile ship depot along the dragged axis.
+  build_ship_depot: {
+    method: 'point',
+    rectCommand: (x0, y0, _x1, _y1, o) => ({
+      type: 'build_ship_depot',
+      payload: { x: x0, y: y0, axis: o.axis ?? 0 },
+    }),
+  },
+  // S6: convert every rail tile in the dragged box to the chosen type.
+  convert_rail: {
+    method: 'rect',
+    rectCommand: (x0, y0, x1, y1, o) => ({
+      type: 'convert_rail',
+      payload: { x0, y0, x1, y1, type: o.type ?? 0 },
+    }),
+  },
   place_industry: {
     method: 'point',
     // spec chosen via the editor toolbar → EDITOR_INDUSTRY_SPECS[o.spec].

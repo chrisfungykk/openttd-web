@@ -25,6 +25,7 @@ import { WaterAirManager } from './watervehicles';
 import { WaterBuilder } from './water';
 import { LinkGraph, FleetManager } from './linkgraph';
 import { SignManager, LandManager } from './signs';
+import { ObjectManager } from './objects';
 import { SubsidyManager } from './subsidy';
 import { NewsManager, NewsType } from './news';
 import { CompanyLedger } from './ledger';
@@ -93,6 +94,11 @@ export class GameState {
   readonly linkGraph: LinkGraph;
   /** B6: signs + owned land (command-created; inert in the replay corpus). */
   readonly signs = new SignManager();
+  /**
+   * S6 (spec 60 §1): placed generic objects (transmitter, lighthouse, …).
+   * Empty until a command places one, so the hash is untouched.
+   */
+  readonly objects = new ObjectManager();
   readonly land = new LandManager();
   /** W4: company HQ tile (null until built). */
   hqTile: number | null = null;
