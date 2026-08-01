@@ -214,9 +214,13 @@ async function main() {
     JSON.parse(behind ?? '{}').dropped === 0, behind ?? '(none)');
 
   // ---- 7. Turning it off stops the painting again.
+  //
+  // The canvas is repainted per frame, and at ~1 fps under SwiftShader a single
+  // read can land on the frame *before* the toggle took effect — which reads as
+  // "still painted" and is a sampling race, not a bug. Sample until the canvas
+  // settles, with a bounded wait.
   await ev(`window.hotkeys.get('view.linkgraph')?.run?.()`);
-  await sleep(600);
-  const off = await ev(`(() => {
+  const sampleCanvas = () => ev(`(() => {
     const cv = window.pix.canvas.canvas;
     const ctx = window.pix.canvas.ctx;
     const img = ctx.getImageData(0, 0, cv.width, cv.height);
@@ -224,6 +228,12 @@ async function main() {
     for (let i = 3; i < img.data.length; i += 4 * 37) if (img.data[i] !== 0) painted++;
     return String(painted);
   })()`);
+  let off = '0';
+  for (let i = 0; i < 12; i++) {
+    await sleep(400);
+    off = await sampleCanvas();
+    if (Number(off) === 0) break;
+  }
   check('turning the overlay off stops the painting',
     Number(off) < Number(after), `after=${after} off=${off}`);
 
