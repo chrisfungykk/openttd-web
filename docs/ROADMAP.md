@@ -2,7 +2,7 @@
 
 Design: `docs/superpowers/specs/2026-07-30-sota-uiux-design.md`. Sim parity is deep (946 tests, 84 commands, save v7) but presentation lags: capped retro sprite mode, no window resize/close/dropdowns, dead livery hook, keyboard tools bypass the FSM. This run: full OpenTTD function coverage + SOTA UI/UX, dual visual tiers (retro OpenGFX default + modern 3D), benchmarked against openttd.org/screenshots.
 
-**Status (2026-08-01): docs shipped; RUN V complete (V1a-V1d + V2 + V3 + V4 + V5); RUN U complete (U1-U8) — 1485 tests. Next: RUN S (sim completion), starting with S1 cargodist.**
+**Status (2026-08-01): docs shipped; RUN V complete; RUN U complete (U1-U8); RUN S started — S1 cargodist shipped (1521 tests). Next: S2 (linkgraph UI).**
 
 Four RUNs, ~24 phases, sizes S/M/L (≈ session fractions). **Every phase gate:** `npm run typecheck && npm run lint && npm test && npm run determinism && npm run build` + (RUN V) `gstack /browse` headless screenshot QA against a benchmark scene, then PROGRESS.md entry, commit + push + tag `v0.42+`, STOP for review.
 
@@ -57,8 +57,8 @@ Pointer events on the pix canvas + camera (pinch-zoom, drag-build), menubar over
 
 ## RUN S — Sim completion
 
-### S1 — Cargodist (L) — GAP_CODE #1
-Link graph + MCF (multi-commodity flow) solver, deterministic async join (matches upstream's background-thread linkgraph job, but single-threaded deterministic). Upstream cites: `src/linkgraph/*` (8 files). Our files: new `src/sim/linkgraph.ts` extension (skeleton already exists per grep), `src/sim/commands/` linkgraph job tick. Spec: new `docs/spec/40-cargodist.md`. Acceptance: demand-flow routing measurably changes cargo destinations vs FIFO; determinism replay byte-identical given the job is deterministic-ordered.
+### S1 — Cargodist (L) — GAP_CODE #1 ✅ shipped v0.58.0-s1
+Link graph + MCF (multi-commodity flow) solver, deterministic async join (matches upstream's background-thread linkgraph job, but single-threaded deterministic). Upstream cites: `src/linkgraph/*` (8 files). Our files: new `src/sim/linkgraph.ts` extension (skeleton already exists per grep), `src/sim/commands/` linkgraph job tick. Spec: new `docs/spec/40-cargodist.md`. Acceptance: demand-flow routing measurably changes cargo destinations vs FIFO; determinism replay byte-identical given the job is deterministic-ordered. **Shipped** — the P11 placeholder (capacity-proportional splitting, no demand model or routing) is replaced by the real algorithm: both demand scalers with the full fixed-point divisor, and the annotated Dijkstra + two MCF passes, with passengers/mail/express routing by time and freight by distance. Determinism is by construction rather than by a join point — synchronous solve, node indices in ascending station id, a frontier keyed `(annotation, node id)`, FIFO demand queues. Stays behind `DT_MANUAL` by default so the corpus is untouched. Spec `docs/spec/55-cargodist.md`.
 
 ### S2 — Linkgraph UI (M)
 Viewport flow overlay + legend, smallmap LINKSTATS mode (GAP_SCREENS `WC_SMALLMAP` "✗" row). Our files: `src/ui/minimap_modes.ts` (add LINKSTATS), new `src/render/linkgraph_overlay.ts`. Acceptance: LINKSTATS mode renders flow lines sized by cargo volume.

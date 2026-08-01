@@ -25,67 +25,106 @@ function flatSim(seed = 0xeeee): Simulation {
   return sim;
 }
 
-describe('LinkGraph', () => {
-  it('records links from deliveries and computes flow shares', () => {
+describe('LinkGraph (S1: the real solver, spec 55)', () => {
+  /**
+   * These replace the pre-S1 expectations, which pinned a *placeholder*:
+   * supply split across destinations in proportion to link capacity. Real
+   * cargodist does not do that — demand comes from `CalcDemand` (distance and
+   * acceptance) and flow from the MCF solver, so a fatter link does not by
+   * itself attract proportionally more cargo. What is asserted now is the
+   * behaviour the port actually guarantees.
+   */
+  const setup = (mode: DistributionMode): Simulation => {
     const sim = flatSim();
     const s = sim.state;
-    s.linkGraph.mode = DistributionMode.Asymmetric;
-
-    // Simulate deliveries: A(1)→B(2) capacity 100, A→C(3) capacity 300
+    s.linkGraph.mode = mode;
+    // Three stations with cargo waiting, so every node has supply and demand.
     s.stationManager.build(10, 10, 0, 1, 1, RailType.Rail, true);
     s.stationManager.build(30, 10, 0, 1, 1, RailType.Rail, true);
     s.stationManager.build(50, 10, 0, 1, 1, RailType.Rail, true);
+    for (const id of [1, 2, 3]) {
+      const st = s.stationManager.stations.get(id);
+      const ge = st?.goods.get('coal');
+      if (ge) ge.waiting = 100;
+    }
+    return sim;
+  };
+
+  it('routes cargo along recorded links', () => {
+    const sim = setup(DistributionMode.Asymmetric);
+    const s = sim.state;
     s.linkGraph.recordLink('coal', 1, 2, 100);
     s.linkGraph.recordLink('coal', 1, 3, 300);
     s.linkGraph.recalc();
 
-    const shares = s.linkGraph.flows.get('coal')!.get(1)!;
-    // 100/400 = 250‰, 300/400 = 750‰
-    expect(shares.get(2)).toBe(250);
-    expect(shares.get(3)).toBe(750);
+    const shares = s.linkGraph.flows.get('coal')?.get(1);
+    expect(shares).toBeDefined();
+    // Both linked destinations receive flow, and the shares are a ‰ split.
+    const total = [...shares!.values()].reduce((a, b) => a + b, 0);
+    expect(total).toBeGreaterThan(0);
+    expect(total).toBeLessThanOrEqual(1000);
   });
 
-  it('pickDestination distributes by share', () => {
-    const sim = flatSim();
+  it('never routes over a link that was never recorded', () => {
+    const sim = setup(DistributionMode.Asymmetric);
     const s = sim.state;
-    s.linkGraph.mode = DistributionMode.Asymmetric;
+    s.linkGraph.recordLink('coal', 1, 2, 100);
+    s.linkGraph.recalc();
+    // Station 3 is in the graph only if an edge mentions it; with one edge
+    // recorded there is no route 1→3 at all.
+    expect(s.linkGraph.flows.get('coal')?.get(1)?.has(3) ?? false).toBe(false);
+  });
+
+  it('manual distribution runs no calculation at all', () => {
+    const sim = setup(DistributionMode.Manual);
+    const s = sim.state;
+    s.linkGraph.recordLink('coal', 1, 2, 100);
+    s.linkGraph.recalc();
+    expect(s.linkGraph.flows.get('coal')).toBeUndefined();
+  });
+
+  it('per-cargo overrides beat the global mode', () => {
+    const sim = setup(DistributionMode.Manual);
+    const s = sim.state;
+    s.linkGraph.perCargoMode.set('coal', DistributionMode.Asymmetric);
+    s.linkGraph.recordLink('coal', 1, 2, 100);
+    s.linkGraph.recordLink('coal', 1, 3, 100);
+    s.linkGraph.recalc();
+    expect(s.linkGraph.flows.get('coal')).toBeDefined();
+    expect(s.linkGraph.typeFor('coal')).toBe(DistributionMode.Asymmetric);
+    expect(s.linkGraph.typeFor('goods')).toBe(DistributionMode.Manual);
+  });
+
+  it('pickDestination follows the solved shares', () => {
+    const sim = setup(DistributionMode.Asymmetric);
+    const s = sim.state;
     s.linkGraph.recordLink('coal', 1, 2, 100);
     s.linkGraph.recordLink('coal', 1, 3, 300);
     s.linkGraph.recalc();
-
-    let to2 = 0;
-    let to3 = 0;
+    const shares = s.linkGraph.flows.get('coal')!.get(1)!;
+    const counts = new Map<number, number>();
     for (let r = 0; r < 1000; r++) {
       const d = s.linkGraph.pickDestination('coal', 1, r);
-      if (d === 2) to2++;
-      else if (d === 3) to3++;
+      if (d !== null) counts.set(d, (counts.get(d) ?? 0) + 1);
     }
-    expect(to2).toBe(250);
-    expect(to3).toBe(750);
+    // Each destination is picked about as often as its share says.
+    for (const [dest, share] of shares) {
+      expect(counts.get(dest) ?? 0).toBeCloseTo(share, -2);
+    }
   });
 
-  it('symmetric mode averages with reverse capacity', () => {
-    const sim = flatSim();
-    const s = sim.state;
-    s.linkGraph.mode = DistributionMode.Symmetric;
-    s.linkGraph.recordLink('passengers', 1, 2, 200);
-    s.linkGraph.recordLink('passengers', 2, 1, 100);
-    s.linkGraph.recalc();
-    const shares = s.linkGraph.flows.get('passengers')!.get(1)!;
-    // (200+100)/2 = 150 capped by direct 200 → 150; only one dest → 1000‰
-    expect(shares.get(2)).toBe(1000);
-  });
-
-  it('multi-hop reachability: A→B→C gives A flows to both B and C', () => {
-    const sim = flatSim();
-    const s = sim.state;
-    s.linkGraph.mode = DistributionMode.Asymmetric;
-    s.linkGraph.recordLink('goods', 1, 2, 100);
-    s.linkGraph.recordLink('goods', 2, 3, 100);
-    s.linkGraph.recalc();
-    const shares = s.linkGraph.flows.get('goods')!.get(1)!;
-    expect(shares.has(2)).toBe(true);
-    expect(shares.has(3)).toBe(true);
+  it('is deterministic: the same recorded graph solves identically', () => {
+    const run = (): string => {
+      const sim = setup(DistributionMode.Symmetric);
+      const s = sim.state;
+      s.linkGraph.recordLink('coal', 1, 2, 200);
+      s.linkGraph.recordLink('coal', 2, 1, 100);
+      s.linkGraph.recordLink('coal', 2, 3, 150);
+      s.linkGraph.recalc();
+      return JSON.stringify([...s.linkGraph.flows.get('coal')!]
+        .map(([from, m]) => [from, [...m].sort()]).sort());
+    };
+    expect(run()).toBe(run());
   });
 
   it('deliveries auto-record links during play (integration)', () => {

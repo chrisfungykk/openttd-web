@@ -4315,3 +4315,71 @@ which stays open until the pix engine grows a text widget (specs 49 §8, 50 §6,
 51 §5).
 
 **RUN U is complete** — U1 through U8 shipped, 1184 → 1485 tests.
+
+## RUN S — Sim completion
+
+### S1 — Cargodist: demand + MCF (tag v0.58.0-s1)
+
+Spec `docs/spec/55-cargodist.md`. GAP_CODE row 1, and the largest remaining sim
+gap: `src/sim/linkgraph.ts` has carried a *placeholder* since P11 that recorded
+edges from deliveries and split supply proportionally to link capacity. That is
+not cargodist — no demand model, no shortest-path routing, no capacity
+constraint. This phase replaces it with the real algorithm.
+
+**Demand** (`demands.cpp:160-292`) is ported whole, including the fixed-point
+divisor that makes distance matter:
+
+```
+scaled_distance = max(0, base + ((dist - base) * mod_dist / 1024))
+divisor         = 16 + (accuracy * scaled_distance * 16) / (base_distance * 2)
+demand_forw     = (supply * 16) / divisor
+```
+
+with `base_distance = IntSqrt(DistanceMaxPlusManhattan(0,0 → maxX,maxY))`, the
+quadratic bend applied to `mod_dist > 100` (`100 + over100²/12`), and the
+"after enough tries, hand out 1" fallback that stops far-away nodes being
+starved entirely. Both scalers are ported: asymmetric takes the supplier's raw
+supply, symmetric weighs the *remote* supply in and sets the reverse demand as
+well — which is why passenger flows come back.
+
+**MCF** (`mcf.cpp:257-575`) is the annotated Dijkstra plus the two passes.
+Passengers, mail and express route by **time**, everything else by **distance**
+(`:286-289`), an in-between stop costing a tile or a day. The first pass
+saturates shortest paths at `short_path_saturation` percent and allows one
+over-capacity path when a destination has had nothing assigned yet; the second
+assigns the remainder by the *capacity* annotation, preferring the widest route.
+
+**Determinism.** Upstream runs each job on a background thread and joins it at a
+fixed point, so the game state is deterministic even though the computation is
+not synchronous. Ours runs synchronously, which is deterministic by
+construction — and every container that could affect the result is
+iteration-ordered: nodes are indices assigned in ascending station id, the
+Dijkstra frontier picks by `(annotation, node id)` so ties are total, and the
+demand queues are FIFO over the same ids. No `Map` iteration order and no float
+comparison decides a branch.
+
+**The whole subsystem stays behind `DT_MANUAL`**, which is the default, so the
+determinism corpus is untouched and a default game behaves exactly as before.
+A per-cargo override exists for the same reason upstream has one.
+
+**The old tests pinned the placeholder.** Four `linkgraph.test.ts` cases asserted
+capacity-proportional shares — precisely what real cargodist does *not* do. They
+are replaced with assertions about what the port actually guarantees: cargo
+routes only along recorded links, manual distribution computes nothing, per-cargo
+overrides win, `pickDestination` follows the solved shares, and the same recorded
+graph solves identically twice.
+
+**Gate**: typecheck · lint · **1521 tests** (+36: 34 cargodist oracles covering
+the distance metric, both scalers, the divisor, both Dijkstra annotations, both
+MCF passes and flow mapping, plus 2 live-integration cases) · determinism 3/3
+byte-identical (`DT_MANUAL` default) · build green · 8/8 benchmark scenes.
+
+**Deferred within S1** (documented in spec 55 §6): NewGRF cargo classes — our
+`express` is `!freight`, the same partition for the default cargo set but not
+NewGRF-general; per-edge `TravelTime` from real vehicle runs (`refresh.cpp`), so
+edge time falls back to `distance × DAY_TICKS`, which is the branch upstream
+itself takes for an unmeasured edge; the link *refresher* that predicts links
+from a vehicle's orders before it has run them, so a new route takes one delivery
+to appear; and per-component job scheduling, where we simply recalculate each
+cargo's whole graph per interval. Cycle elimination is replaced by a hard round
+bound — cheaper than porting it, and it cannot loop forever.

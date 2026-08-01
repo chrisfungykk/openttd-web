@@ -279,7 +279,9 @@ export class GameState {
     this.industryManager = new IndustryManager(this.map, this.rng.random, this.stationManager);
     this.waterAir = new WaterAirManager(this.map, this.prices, this.stationManager);
     this.water = new WaterBuilder(this.map, this.prices);
-    this.linkGraph = new LinkGraph(this.stationManager);
+    this.linkGraph = new LinkGraph(this.stationManager, this.map);
+    this.linkGraph.mapMaxX = this.map.sizeX - 1;
+    this.linkGraph.mapMaxY = this.map.sizeY - 1;
     this.wireTrainHooks();
     // pY: the renew list resolves rules through the real group tree (spec 38 §1),
     // and deleting a group drops its rules (group_cmd.cpp:414-416).
