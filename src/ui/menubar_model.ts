@@ -95,6 +95,8 @@ export function buildMenubarModel(): Menu[] {
         { id: 'win.extraviewport', label: 'Extra viewport', icon: 'map' },
         sep(),
         { id: 'win.settings', label: 'Settings', icon: 'settings' },
+        // P1 (spec 61): the NewGRF manager.
+        { id: 'win.newgrf', label: 'NewGRF settings', icon: 'settings' },
         { id: 'win.help', label: 'Help', icon: 'help' },
       ],
     },

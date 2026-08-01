@@ -2,7 +2,7 @@
 
 Design: `docs/superpowers/specs/2026-07-30-sota-uiux-design.md`. Sim parity is deep (946 tests, 84 commands, save v7) but presentation lags: capped retro sprite mode, no window resize/close/dropdowns, dead livery hook, keyboard tools bypass the FSM. This run: full OpenTTD function coverage + SOTA UI/UX, dual visual tiers (retro OpenGFX default + modern 3D), benchmarked against openttd.org/screenshots.
 
-**Status (2026-08-01): docs shipped; RUN V complete; RUN U complete (U1-U8); **RUN S complete (S1-S6, 1775 tests)**. Next: RUN P — P1 (NewGRF management UI).**
+**Status (2026-08-01): docs shipped; RUN V complete; RUN U complete (U1-U8); RUN S complete (S1-S6); RUN P in progress — P1 shipped (1827 tests). Next: P2 (NewGRF sprites → retro billboards).**
 
 Four RUNs, ~24 phases, sizes S/M/L (≈ session fractions). **Every phase gate:** `npm run typecheck && npm run lint && npm test && npm run determinism && npm run build` + (RUN V) `gstack /browse` headless screenshot QA against a benchmark scene, then PROGRESS.md entry, commit + push + tag `v0.42+`, STOP for review.
 
@@ -77,8 +77,8 @@ Generic objects (lighthouse/transmitter + picker, GAP_CODE row 9), ship depots (
 
 ## RUN P — Pillars
 
-### P1 — NewGRF management UI (L)
-Local `.grf` file add (file picker + drag-drop), reorder, parameters window, presets, apply→sim pipeline. Our files: new `src/ui/newgrf_manager.ts`, wire into `src/render/grf_assets.ts` loading path + `src/sim/newgrf.ts` param application. Acceptance: a user-provided `.grf` loads, reorders, and its params affect the sim.
+### P1 — NewGRF management UI (L) ✅ shipped v0.64.0-p1
+Local `.grf` file add (file picker + drag-drop), reorder, parameters window, presets, apply→sim pipeline. Our files: new `src/ui/newgrf_manager.ts`, wire into `src/render/grf_assets.ts` loading path + `src/sim/newgrf.ts` param application. Acceptance: a user-provided `.grf` loads, reorders, and its params affect the sim. **Shipped** — Action 14 is a tagged tree (branch / binary / text nodes, four-character ids), and the property that carries the design is that an **unknown node is skipped, not fatal**, which is what lets an old client load a newer GRF. One asymmetric endianness trap: node *ids* are big-endian tags while *data* dwords go through `ReadDWord` and are little-endian. Parameters are bit fields inside the GRF's parameter dwords, with `num_bit == 32` a genuine special case (the mask `(1 << n) - 1` overflows at 32) and `MASK`'s clamps stopping a malformed mask addressing past its own dword. Load order is meaning: the list folds into the roster in order, each GRF applied over what the previous ones produced, so reordering changes the result. No “available GRFs” pane — a browser has no filesystem scan, so the list is exactly what the user added. Spec `docs/spec/61-newgrf-management.md`.
 
 ### P2 — NewGRF sprites → retro billboards (M)
 NewGRF-provided sprites render as live retro-tier billboards (not just base OpenGFX); sprite-aligner/inspect debug windows. Our files: `src/render/retro.ts` (NewGRF sprite source), new `src/ui/sprite_inspector.ts`. Acceptance: a loaded NewGRF's custom sprites appear in-world in retro tier.

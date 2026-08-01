@@ -4687,3 +4687,57 @@ scenes · 7/7 S6 QA checks (`tools/qa-s6.mjs`). Spec `docs/spec/60-small-orphans
 depots as vehicle *destinations*, which is the ship-order surface rather than
 this phase; conversion across tunnels and bridges, which needs both ends handled
 together; and `.sav` OTTX (lzma) containers.
+
+
+## P1 — NewGRF management: Action 14, parameters, load order (v0.64.0-p1, 2026-08-01)
+
+Opens RUN P. We could already *parse* a GRF (P14a/b: container framing, Action 8
+identity, Action 0 train overrides) and apply one at boot. What was missing was
+everything a player touches: reading a GRF's **declared parameters**, setting
+them, ordering several, and seeing why one was rejected.
+
+**Action 14 is a tagged tree, not a record.** Three node kinds — `'C'` branch,
+`'B'` binary leaf (uint16 length then bytes), `'T'` text leaf (language byte
+then a NUL-terminated string) — each `type:uint8, id:uint32`, with a zero type
+byte ending a branch. The ids are four-character tags.
+
+The property that carries the whole design is that **an unknown node is skipped,
+not fatal**: a branch is walked to its terminating zero, a text leaf reads a
+language byte and a string, a binary leaf reads its own length. That is what
+lets an old client load a newer GRF, and it is the one thing that must be right
+— without it a single unrecognised tag desynchronises the entire parse.
+
+One endianness trap, and it is not symmetric. Node **ids** are compared against
+multi-character literals via `byteswap(ReadDWord())`, which is reading those
+four bytes big-endian; the **data** dwords (`LIMI`, `DFLT`, `VRSN`, `MINV`) go
+through `ReadDWord` and are little-endian. I wrote both big-endian first;
+`tagId()` and `leU32()` now keep them apart by name.
+
+**Parameters are bit fields inside the GRF's parameter dwords.** `MASK` names
+the dword, the first bit and the bit count, so several options pack into one —
+and `num_bit == 32` is a genuine special case rather than defensive noise,
+because the mask `(1 << n) - 1` overflows at 32. `MASK`'s clamps are equally
+load-bearing: `first_bit` capped at 31 and `num_bit` at `32 - first_bit`, so a
+malformed mask cannot address past the end of its own dword. Values are clamped
+to the declared `LIMI` range on write, and `LIMI` itself is rejected when
+incoherent (min > max) or when the parameter is a bool.
+
+**Load order is meaning.** The list folds into the roster in order, each GRF's
+overrides applied over what the previous ones produced rather than over the base
+table — so reordering changes the result, which the QA driver checks end to end
+by clicking Move Down in the window and watching which GRF's intro date wins.
+
+The window lists name / grfid / status with move / remove / add / apply, plus a
+parameter pane for the selection: a checkbox for a bool, a stepper for a
+uint/enum, showing the `VALU` label where the GRF supplied one. There is no
+"available GRFs" pane, because a browser has no filesystem scan — the list is
+exactly what the user has added through the file input.
+
+Gate: typecheck · lint · **1827 tests** · determinism · build · 8/8 screenshot
+scenes · 12/12 P1 QA checks (`tools/qa-p1.mjs`). Spec `docs/spec/61-newgrf-management.md`.
+
+**Deferred, documented:** presets (upstream stores named sets in a config file
+we do not have); the online content service; MD5 identity, so two versions of
+the same grfid are indistinguishable here; Action 0 decoding beyond feature 0x00
+(P14b), so parameters gating house or industry properties are read and stored
+but change nothing yet; and Action 0x0B's error severity and message text.

@@ -124,6 +124,11 @@ import { openBuildVehicle } from '../ui/pix/window_buildvehicle';
 import { openSettingsTree } from '../ui/pix/window_settings_tree';
 import { openBuyCompany } from '../ui/pix/window_buycompany';
 import { openTimetable } from '../ui/pix/window_timetable';
+import { openNewGrfManager } from '../ui/pix/window_newgrf';
+import { grfRows, paramRows, grfButtons, grfSummary } from '../ui/newgrf_manager';
+import {
+  GrfConfigList, declaredParams, writeParam, rosterFromList,
+} from '../sim/newgrf_manager';
 import { NO_SPEED_LIMIT, type TtLeg } from '../ui/timetable_window';
 import { openCompanyColour } from '../ui/pix/window_companycolour';
 import { openCompanyFace } from '../ui/pix/window_companyface';
@@ -1061,6 +1066,57 @@ async function startGame(sim: Simulation, veil: HTMLElement, visualTier: VisualT
       setTool, submit: submitCmd, isEditor: () => sim.state.editorMode,
     }));
 
+  // ---- P1 (spec 61): the NewGRF manager ----
+  // The list is the source of truth; the roster is re-folded from it in order,
+  // so a reorder or a parameter change takes effect on Apply.
+  const grfList = new GrfConfigList();
+  let grfSelected: number | null = null;
+  const applyGrfList = (): void => {
+    sim.state.trainManager.roster = rosterFromList(grfList);
+    // Keep the save's GRF list in step, so a reload reproduces this roster.
+    sim.state.loadedGrfs = grfList.buffers();
+  };
+  // Exposed for the P1 QA driver, which needs to drive the same list the
+  // window reads rather than a copy of it.
+  (window as unknown as Record<string, unknown>)['__grfList'] = grfList;
+  (window as unknown as Record<string, unknown>)['__grfApply'] = applyGrfList;
+  const addGrfFile = (): void => {
+    const input = document.createElement('input');
+    input.type = 'file';
+    input.accept = '.grf';
+    input.addEventListener('change', () => {
+      const file = input.files?.[0];
+      if (!file) return;
+      void file.arrayBuffer().then((buf) => {
+        grfList.add(new Uint8Array(buf), file.name);
+        applyGrfList();
+        pixMgr.windows.forEach((w) => { if (!w.closed) w.refresh?.(); });
+      });
+    });
+    input.click();
+  };
+  const openNewGrfWindow = (): void =>
+    openOnce('newgrf', () => openNewGrfManager(pixMgr, {
+      rows: () => grfRows(grfList),
+      params: () => (grfSelected !== null && grfList.items[grfSelected]
+        ? paramRows(grfList.items[grfSelected]!)
+        : []),
+      buttons: () => grfButtons(grfList, grfSelected),
+      summary: () => grfSummary(grfList),
+      add: addGrfFile,
+      move: (index, delta) => { grfList.move(index, delta); applyGrfList(); },
+      remove: (index) => { grfList.remove(index); applyGrfList(); },
+      setParam: (paramIndex, value) => {
+        const cfg = grfSelected !== null ? grfList.items[grfSelected] : undefined;
+        if (!cfg) return;
+        const p = declaredParams(cfg)[paramIndex];
+        if (!p) return;
+        writeParam(cfg, p, value);
+      },
+      apply: applyGrfList,
+      select: (index) => { grfSelected = index; },
+    }));
+
   // ---- S5 (spec 59): the vehicle timetable editor ----
   // Trains keep per-order times where presence means "timetabled"; the window
   // reads legs, and every button routes through the command stream.
@@ -1370,6 +1426,7 @@ async function startGame(sim: Simulation, veil: HTMLElement, visualTier: VisualT
     // S4 (spec 58): the company lifecycle windows. They need the registry, so
     // opening one turns it on — the flag is opt-in and this is the opt-in.
     'win.timetable': openTimetableWindow,
+    'win.newgrf': openNewGrfWindow,
     'win.companycolour': openCompanyColourWindow,
     'win.companyface': openCompanyFaceWindow,
     'win.buycompany': openBuyCompanyWindow,
