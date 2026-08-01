@@ -5162,3 +5162,57 @@ deferral, unchanged — we have one company); upstream's separate link-graph leg
 window, since ours shares the smallmap's; and occlusion — a flow line crosses in
 front of a hill rather than behind it, which is upstream's behaviour rather than
 an approximation of it.
+
+
+## D5 — Orphan completions: order speed limits, tunnel/bridge conversion (v0.72.0-d5, 2026-08-02)
+
+Two deferrals from different phases, both the last thing standing between a
+shipped feature and the thing a player expects it to do.
+
+**S5:** *"`MTF_TRAVEL_SPEED` is stored and validated (rejected on aircraft, as
+upstream does) but the vehicle tick does not yet cap speed to it."* The timetable
+editor accepted a speed limit and nothing obeyed it.
+
+The clamp is one line (train_cmd.cpp:425), and its *position* is the whole
+content: it is applied **last**, after the curve limit, the station-approach
+ramp, the depot cap and the bridge cap — and is itself followed by a
+`cached_max_track_speed` clamp. So an order limit can only ever slow a train,
+never lift it past a physical limit however absurd the number. `NO_SPEED_LIMIT`
+is `UINT16_MAX`, which is why the clamp needs no branch: `min(max, 65535)` is a
+no-op for an unlimited order.
+
+Trains clamp at the raw value; road vehicles and ships clamp at `× 2`
+(roadveh_cmd.cpp:484, ship.h:52). That is a unit difference between two speed
+scales, not a rounding detail — applying the train form to a road vehicle would
+halve every limit. Aircraft have no order clamp at all, which is exactly why
+upstream rejects `MTF_TRAVEL_SPEED` on them, and S5 already ported that
+rejection.
+
+**S6:** *"conversion across tunnels and bridges, which needs both ends handled
+together."* A converted line stopped at the tunnel mouth.
+
+Three rules make it more than "convert this tile too". **Both ends convert
+together, once**: a drag box usually contains both, and converting from each
+would double-charge, so the pair converts from the lower-numbered end when both
+are inside — and when only one is, that end does it and *both* tiles change,
+because converting half a tunnel is not a thing. **Occupancy spans**: a train
+inside a tunnel is on neither head tile, so `TunnelBridgeIsFree` checks the
+interior, and the compatible/incompatible split (rail↔electric can convert under
+a train) applies to that span rather than to a head. **The price is by span, not
+by track bits**: `(length + 2) × RailConvertCost`, the `+2` being the two heads,
+where a plain tile pays per track piece.
+
+The de-duplication needs the box, so it lives in the area walk while the
+per-tile function just reports the pair — which keeps the per-tile function pure
+and independently testable, and is why the walk owns the "have I seen this end?"
+question.
+
+Gate: typecheck · lint · **2123 tests** · determinism · build · 8/8 screenshot
+scenes. Spec `docs/spec/69-orphan-completions.md`.
+
+**Deferred, documented:** reservation rerouting on conversion
+(rail_cmd.cpp:1690-1697) — upstream reroutes a reserved train whose engine has
+no power on the new type, where our occupancy check refuses the conversion
+outright, which is the stricter side; `TUNNELBRIDGE_TRACKBIT_FACTOR` in the
+infrastructure counter, since our totals use a single scale (spec 36); and
+aircraft order speed limits, which upstream does not have either.

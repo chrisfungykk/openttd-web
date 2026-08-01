@@ -954,7 +954,13 @@ export class TrainManager {
       const curveMax = curveSpeedLimit(dirs, lens, 0);
       max = Math.min(max, curveMax);
     }
-    return max;
+    // D5 (spec 69 §1): the order's own speed limit, applied last
+    // (train_cmd.cpp:425) so it can only ever slow the train, never lift it
+    // past a physical limit. `NO_SPEED_LIMIT` is UINT16_MAX, so the clamp is a
+    // no-op for an unlimited order and needs no branch.
+    const order = train.orders[train.currentOrder];
+    if (order?.maxSpeed !== undefined) max = Math.min(max, order.maxSpeed);
+    return Math.min(max, train.cache.maxSpeed);
   }
 
   /** Update slope dir per part from occupied tiles. */
