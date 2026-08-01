@@ -82,6 +82,10 @@ export const COMMAND_SPECS: readonly CommandSpec[] = [
   { id: 'win.newgrf', category: 'Windows', title: 'NewGRF settings', defaults: [], upstream: 'newgrf', keywords: 'grf mod addon parameters' },
   // P2 (spec 62): which sprite ids a NewGRF actually replaces.
   { id: 'win.spriteinspect', category: 'Windows', title: 'Sprite inspector', defaults: [], upstream: 'sprite_aligner', keywords: 'grf sprite debug override' },
+  // P3 (spec 63): the game-script windows.
+  { id: 'win.goals', category: 'Windows', title: 'Goals', defaults: [], upstream: 'goal', keywords: 'objectives script gs' },
+  { id: 'win.storybook', category: 'Windows', title: 'Story book', defaults: [], upstream: 'story', keywords: 'script gs narrative' },
+  { id: 'win.league', category: 'Windows', title: 'League table', defaults: [], upstream: 'league', keywords: 'script gs scoreboard' },
   // S4 (spec 58): company lifecycle windows.
   { id: 'win.companycolour', category: 'Windows', title: 'Company colour', defaults: [], upstream: 'company_livery', keywords: 'livery colour scheme paint' },
   { id: 'win.companyface', category: 'Windows', title: 'Company manager face', defaults: [], upstream: 'company_face', keywords: 'president portrait avatar' },

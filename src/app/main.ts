@@ -126,6 +126,13 @@ import { openBuyCompany } from '../ui/pix/window_buycompany';
 import { openTimetable } from '../ui/pix/window_timetable';
 import { openNewGrfManager } from '../ui/pix/window_newgrf';
 import { openSpriteInspector } from '../ui/pix/window_spriteinspect';
+import { openGoals } from '../ui/pix/window_goals';
+import { openStoryBook } from '../ui/pix/window_storybook';
+import { openLeague } from '../ui/pix/window_league';
+import {
+  goalRows, goalsSummary, pendingQuestion, storyPages, storyElements,
+  leagueRows, leagueTitles, GoalType,
+} from '../ui/gs_windows';
 import { scanAll, blockRows, inspectorSummary, resolveSprite } from '../ui/sprite_inspector';
 import { mergeOverrides } from '../sim/newgrf_act5';
 import { readRecords } from '../sim/newgrf';
@@ -1072,6 +1079,60 @@ async function startGame(sim: Simulation, veil: HTMLElement, visualTier: VisualT
       setTool, submit: submitCmd, isEditor: () => sim.state.editorMode,
     }));
 
+  // ---- P3 (spec 63): the game-script host windows ----
+  // The host is sim state, so these windows only read it; everything a player
+  // does (answering a question, pressing a story button) goes back as a command.
+  const gsHost = () => sim.state.gs;
+  /** Company 0 is the player, whether or not the S4 registry is on. */
+  const localCompanyId = (): number => 0;
+
+  /** Scroll to a goal or league destination, where it resolves to a tile. */
+  const goToDestination = (type: number, id: number): void => {
+    if (type === GoalType.Tile) { cam.centerOn(map.tileX(id), map.tileY(id)); return; }
+    if (type === GoalType.Town) {
+      const t = sim.state.townManager.towns.get(id);
+      if (t) cam.centerOn(map.tileX(t.xy), map.tileY(t.xy));
+      return;
+    }
+    if (type === GoalType.Industry) {
+      const i = sim.state.industryManager.industries.get(id);
+      if (i) cam.centerOn(map.tileX(i.tile), map.tileY(i.tile));
+    }
+  };
+
+  const openGoalsWindow = (): void =>
+    openOnce('goals', () => openGoals(pixMgr, {
+      rows: () => goalRows(gsHost(), localCompanyId()),
+      summary: () => goalsSummary(gsHost(), localCompanyId()),
+      goTo: goToDestination,
+      question: () => pendingQuestion(gsHost(), localCompanyId()),
+      answer: (uniqueId, button) => submitCmd('gs_goal_answer', { id: uniqueId, button }),
+    }));
+
+  const openStoryBookWindow = (): void =>
+    openOnce('storybook', () => openStoryBook(pixMgr, {
+      pages: () => storyPages(gsHost(), localCompanyId()),
+      elements: (page) => storyElements(gsHost(), page),
+      goToTile: (tile) => cam.centerOn(map.tileX(tile), map.tileY(tile)),
+      // A push button is the only kind we can fire today; the tile/vehicle
+      // select modes are the documented deferral (spec 63 §6).
+      press: (elementId) => submitCmd('gs_story_button', { element: elementId }),
+    }));
+
+  const openLeagueWindow = (): void =>
+    openOnce('league', () => openLeague(pixMgr, {
+      tables: () => leagueTitles(gsHost()),
+      rows: (table) => leagueRows(gsHost(), table),
+      chrome: (table) => {
+        const t = gsHost().tables.get(table);
+        return { header: t?.header ?? '', footer: t?.footer ?? '' };
+      },
+      follow: (table, rank) => {
+        const row = gsHost().leagueRows(table)[rank - 1];
+        if (row?.link) goToDestination(row.link.type, row.link.target);
+      },
+    }));
+
   // ---- P2 (spec 62): NewGRF sprite overrides + the inspector ----
   // Every added GRF is scanned for Action 1/5 blocks; the Action 5 ones claim
   // built-in sprite ids, and those claims are folded in list order (later wins)
@@ -1488,6 +1549,9 @@ async function startGame(sim: Simulation, veil: HTMLElement, visualTier: VisualT
     'win.timetable': openTimetableWindow,
     'win.newgrf': openNewGrfWindow,
     'win.spriteinspect': openSpriteInspectorWindow,
+    'win.goals': openGoalsWindow,
+    'win.storybook': openStoryBookWindow,
+    'win.league': openLeagueWindow,
     'win.companycolour': openCompanyColourWindow,
     'win.companyface': openCompanyFaceWindow,
     'win.buycompany': openBuyCompanyWindow,

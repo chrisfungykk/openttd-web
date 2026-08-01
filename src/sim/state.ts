@@ -26,6 +26,7 @@ import { WaterBuilder } from './water';
 import { LinkGraph, FleetManager } from './linkgraph';
 import { SignManager, LandManager } from './signs';
 import { ObjectManager } from './objects';
+import { GameScriptHost } from './gs_host';
 import { SubsidyManager } from './subsidy';
 import { NewsManager, NewsType } from './news';
 import { CompanyLedger } from './ledger';
@@ -99,6 +100,12 @@ export class GameState {
    * Empty until a command places one, so the hash is untouched.
    */
   readonly objects = new ObjectManager();
+  /**
+   * P3 (spec 63): game-script host state — goals, story pages, league tables.
+   * Empty until a script (or the console) posts something, so the hash and the
+   * save skip it and a scriptless game is byte-identical to one before P3.
+   */
+  readonly gs = new GameScriptHost();
   readonly land = new LandManager();
   /** W4: company HQ tile (null until built). */
   hqTile: number | null = null;

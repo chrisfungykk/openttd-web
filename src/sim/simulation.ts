@@ -40,6 +40,7 @@ import { registerEditorCommands } from './commands/editor';
 import { registerCompanyCommands, dissolveCompany } from './commands/company';
 import { registerTimetableCommands } from './commands/timetable';
 import { registerObjectCommands } from './commands/objects';
+import { registerGsCommands } from './commands/gs';
 import { NewsType } from './news';
 import { DAY_TICKS } from './tick';
 import { checkBankrupt, stepTakeover, takeOverTimeout, checkTakeoverVehicleLimit, MAX_COMPANIES } from './companies';
@@ -197,6 +198,7 @@ export class Simulation {
       registerCompanyCommands();
       registerTimetableCommands();
       registerObjectCommands();
+      registerGsCommands();
       commandsRegistered = true;
     }
     this.state = new GameState(seed, opts);
@@ -528,6 +530,23 @@ export class Simulation {
     // places one hashes exactly as it did before S6.
     for (const o of s.objects.all()) {
       h.u32(o.id).u32(o.type).u32(o.tile >>> 0).u32(o.view).u32(o.owner);
+    }
+    // P3: game-script state. Skipped while nothing has been posted, so a
+    // scriptless run hashes exactly as it did before P3.
+    if (!s.gs.isEmpty) {
+      for (const g of s.gs.allGoals()) {
+        h.u32(g.id).u32(g.company | 0).u32(g.type).u32(g.dst >>> 0);
+        h.u32(g.completed ? 1 : 0).u32(hashString(g.text)).u32(hashString(g.progress));
+      }
+      for (const pg of s.gs.pagesFor(-1)) {
+        h.u32(pg.id).u32(pg.sortValue).u32(pg.date | 0).u32(pg.company | 0).u32(hashString(pg.title));
+      }
+      for (const t of s.gs.allTables()) {
+        h.u32(t.id).u32(hashString(t.title));
+        for (const e of s.gs.leagueRows(t.id)) {
+          h.u32(e.id).u32(e.rating | 0).u32(e.company | 0).u32(hashString(e.text));
+        }
+      }
     }
     for (const t of s.townManager.towns.values()) {
       h.u32(t.id);

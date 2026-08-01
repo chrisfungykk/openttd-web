@@ -99,6 +99,10 @@ export function buildMenubarModel(): Menu[] {
         { id: 'win.newgrf', label: 'NewGRF settings', icon: 'settings' },
         // P2 (spec 62): the sprite-override inspector.
         { id: 'win.spriteinspect', label: 'Sprite inspector', icon: 'settings' },
+        // P3 (spec 63): the game-script windows.
+        { id: 'win.goals', label: 'Goals', icon: 'costats' },
+        { id: 'win.storybook', label: 'Story book', icon: 'news' },
+        { id: 'win.league', label: 'League table', icon: 'costats' },
         { id: 'win.help', label: 'Help', icon: 'help' },
       ],
     },

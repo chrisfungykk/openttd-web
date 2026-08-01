@@ -4797,3 +4797,51 @@ support covers property resolution rather than sprite-group selection);
 container-v1 GRFs, whose real sprites are inline rather than in a data section;
 Action 5 type 0x0A's recolour maps, since our 2CC remap uses the ported
 `COLOUR_GRADIENT` table; and `DupSprite`'s one-way slope duplication.
+
+
+## P3 — Game-script host: goals, story book, league tables (v0.66.0-p3, 2026-08-01)
+
+GAP_CODE catalogues goals, story pages and league tables as "GS-only" — the
+commands exist upstream purely so a *game script* can call them, and we had no
+script host. P3 builds the host-side state and its windows, so a script (or, for
+now, the console and the QA driver) can post a goal, a story page or a league
+update and see it rendered live.
+
+The scripting *language* is not in scope; what P3 provides is the API surface
+those commands form, as deterministic, saveable sim state.
+
+**Goals** carry `company = INVALID_COMPANY` for a global goal and a company id
+for a private one — that single field is what makes the goal list per-company
+without a second collection. The destination is validated on create *and*
+revalidated on every `SetGoalDestination`, so a goal pointing at a demolished
+industry is refused rather than left dangling. Text, progress and completion are
+three separate commands because a script updates progress far more often than it
+rewrites the goal.
+
+**Questions** are a modal with up to 18 buttons chosen by a *bitmask*, and two
+rules fall out of that: a question with an empty mask is refused (it could never
+be dismissed), and an answer naming a button the mask never set is refused too —
+a script cannot be told about a button it did not show. The QA driver checks
+both ends of that.
+
+**Story pages** carry a `sortValue` that increases with every page created, so
+the display order is *creation* order and a page removed then recreated moves to
+the end. The `SPET_GOAL` element renders the goal's **current** text rather than
+a copy, which is the whole point of the indirection — the QA driver rewrites a
+goal and watches the story page follow it.
+
+**League tables** sort on `rating`, higher first, and that is the only ordering
+rule: the score string is display-only, so a script can show "£1.2M" while
+sorting on the raw number. Ties fall to id, so the order is deterministic.
+
+The host is hashed and saved (v11) only when non-empty, so a game with no script
+is byte-identical to one before P3.
+
+Gate: typecheck · lint · **1937 tests** · determinism · build · 8/8 screenshot
+scenes · 12/12 P3 QA checks (`tools/qa-p3.mjs`). Spec `docs/spec/63-gs-host.md`.
+
+**Deferred, documented:** the script language itself (upstream embeds Squirrel;
+a JS-sandbox host is its own phase); `EncodedString`, so a script cannot use the
+built-in string table's formatting; the story buttons' tile/vehicle select
+modes, which need a tool-FSM mode reporting back to the host; goal-question
+sounds; and the rest of the AI/GS control surface.
