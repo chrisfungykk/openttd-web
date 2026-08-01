@@ -17,6 +17,12 @@ import { PixWindow, type PixWindowManager } from './window';
 import { vbox, hbox, label, textBtn, panel } from './widget';
 import type { NWidgetPart } from './types';
 import { drawText } from './draw';
+// S2 (spec 56): the link-graph flow overlay.
+import {
+  linkOverlayLines, linkOverlayDots, linkOffset,
+  type OverlayLink, type OverlayStation,
+} from '../linkgraph_overlay';
+import { DOS_PALETTE } from '../../render/palette';
 import type { GameMap } from '../../sim';
 import {
   MinimapMode, MINIMAP_MODE_NAMES, minimapColorFiltered, minimapClickToTile,
@@ -43,6 +49,17 @@ export interface SmallmapHooks {
   /** Town name/position source for the overlay labels. */
   towns: () => Array<{ name: string; x: number; y: number }>;
   seed: () => number;
+  /** S2 (spec 56): recorded links + station supplies, for the LinkStats overlay. */
+  links?: () => { links: OverlayLink[]; stations: OverlayStation[] };
+}
+
+/** DOS palette index → a CSS colour (the overlay's link colours). */
+function paletteCss(index: number): string {
+  const i = index * 4;
+  const r = DOS_PALETTE[i] ?? 255;
+  const g = DOS_PALETTE[i + 1] ?? 255;
+  const b = DOS_PALETTE[i + 2] ?? 255;
+  return `rgb(${r},${g},${b})`;
 }
 
 export function openSmallmap(
@@ -184,6 +201,50 @@ export function openSmallmap(
           body.x + r.x + 0.5, body.y + r.y + 0.5,
           Math.max(1, r.w - 1), Math.max(1, r.h - 1),
         );
+        ctx.restore();
+      }
+      // S2 (spec 56): the link-graph overlay, LinkStats mode only. Drawn over
+      // the tile image, which is upstream's own layering.
+      if (mode === MinimapMode.LinkStats && hooks.links) {
+        const sx = body.w / map.sizeX;
+        const sy = body.h / map.sizeY;
+        const width = Math.max(1, Math.round(Math.min(sx, sy)));
+        const data = hooks.links();
+        ctx.save();
+        for (const line of linkOverlayLines(data.links)) {
+          const ax = body.x + line.ax * sx;
+          const ay = body.y + line.ay * sy;
+          const bx = body.x + line.bx * sx;
+          const by = body.y + line.by * sy;
+          // The grey base line, then the coloured one offset 90° so the two
+          // directions of a link cannot hide each other (linkgraph_gui.cpp:305).
+          ctx.lineWidth = width;
+          ctx.setLineDash([]);
+          ctx.strokeStyle = 'rgba(60,64,70,0.9)';
+          ctx.beginPath();
+          ctx.moveTo(ax, ay);
+          ctx.lineTo(bx, by);
+          ctx.stroke();
+          const off2 = linkOffset(ax, ay, bx, by, width);
+          ctx.strokeStyle = paletteCss(line.colour);
+          ctx.setLineDash(line.dashed ? [width * 4, width * 4] : []);
+          ctx.beginPath();
+          ctx.moveTo(ax + off2.dx, ay + off2.dy);
+          ctx.lineTo(bx + off2.dx, by + off2.dy);
+          ctx.stroke();
+        }
+        ctx.setLineDash([]);
+        for (const dot of linkOverlayDots(data.stations, width)) {
+          ctx.fillStyle = '#e8eef5';
+          ctx.strokeStyle = 'rgba(30,34,40,0.95)';
+          ctx.lineWidth = 1;
+          const x = body.x + dot.x * sx;
+          const y = body.y + dot.y * sy;
+          ctx.beginPath();
+          ctx.rect(x - dot.r / 2, y - dot.r / 2, dot.r, dot.r);
+          ctx.fill();
+          ctx.stroke();
+        }
         ctx.restore();
       }
       if (overlays.heights) {

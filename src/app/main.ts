@@ -110,6 +110,7 @@ import {
 import { applyLayerMode } from '../render/layer_mode';
 import { openTransparencyToolbar } from '../ui/pix/toolbar_transparency';
 import { openSmallmap } from '../ui/pix/window_smallmap';
+import type { OverlayLink, OverlayStation } from '../ui/linkgraph_overlay';
 // U2 (spec 48): hotkey registry + command palette.
 import { HotkeyRegistry } from './hotkeys';
 import { allCommandSpecs, buildCommands, type CommandActions } from './commands_table';
@@ -1004,6 +1005,48 @@ async function startGame(sim: Simulation, veil: HTMLElement, visualTier: VisualT
         name: t.name, x: map.tileX(t.xy), y: map.tileY(t.xy),
       })),
       seed: () => sim.state.seed,
+      // S2 (spec 56): the link-graph overlay's input — every recorded link
+      // across cargoes, plus each station's waiting supply for the dot size.
+      links: () => {
+        const s = sim.state;
+        const posOf = (id: number): { x: number; y: number } | null => {
+          const st = s.stationManager.stations.get(id);
+          return st ? { x: map.tileX(st.signTile), y: map.tileY(st.signTile) } : null;
+        };
+        // A pair carrying several cargoes is drawn dashed (linkgraph_gui.cpp:303).
+        const pairs = new Map<string, { link: OverlayLink; cargoes: number }>();
+        for (const cargo of Object.keys(CARGO_SPECS)) {
+          for (const e of s.linkGraph.edgesFor(cargo)) {
+            const a = posOf(e.from);
+            const b = posOf(e.to);
+            if (!a || !b) continue;
+            const key = `${e.from}:${e.to}`;
+            const seen = pairs.get(key);
+            if (seen) {
+              seen.link.capacity += e.capacity;
+              seen.link.usage += e.usage;
+              seen.cargoes++;
+              seen.link.shared = true;
+            } else {
+              pairs.set(key, {
+                link: {
+                  fromX: a.x, fromY: a.y, toX: b.x, toY: b.y,
+                  capacity: e.capacity, usage: e.usage, shared: false,
+                },
+                cargoes: 1,
+              });
+            }
+          }
+        }
+        const stations: OverlayStation[] = [];
+        for (const st of s.stationManager.stations.values()) {
+          let supply = 0;
+          for (const ge of st.goods.values()) supply += ge.waiting;
+          if (supply <= 0) continue;
+          stations.push({ x: map.tileX(st.signTile), y: map.tileY(st.signTile), supply });
+        }
+        return { links: [...pairs.values()].map((p) => p.link), stations };
+      },
     }));
   const submitCmd = (type: string, payload: Record<string, number | string>): void =>
     sim.commands.submit({ tick: sim.state.tick, type, payload });

@@ -5,7 +5,7 @@
  */
 import { describe, it, expect } from 'vitest';
 import {
-  DistributionType, makeJob, calcDemand, dijkstra, pushFlow, solveMcf, runJob,
+  DistributionType, makeJob, calcDemand, dijkstra, pushFlow, runJob,
   flowShares, mapFlows, distanceMaxPlusManhattan, defaultSettings, DAY_TICKS,
   type JobNode, type LinkGraphJob,
 } from '../../src/sim/cargodist';

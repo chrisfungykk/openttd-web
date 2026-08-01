@@ -172,11 +172,19 @@ export function legendFor(mode: MinimapMode): LegendEntry[] {
         mk('Water', WATER),
       ];
     case MinimapMode.Routes: // _legend_routes:120
-    case MinimapMode.LinkStats:
       return [
         mk('Stations', [240, 90, 90]),
         mk('Transport routes', [200, 200, 205]),
         mk('Water', WATER),
+      ];
+    // S2 (spec 56): LinkStats draws the cargo-flow overlay on top of the route
+    // tiles, so its legend describes the *lines* rather than the tiles.
+    case MinimapMode.LinkStats:
+      return [
+        mk('Stations', [240, 90, 90]),
+        mk('Light flow', [90, 160, 240]),
+        mk('Heavy flow', [240, 170, 60]),
+        mk('Overloaded', [220, 70, 70]),
       ];
     case MinimapMode.Vegetation: // _legend_vegetation:133
       return [

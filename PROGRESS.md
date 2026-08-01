@@ -4383,3 +4383,62 @@ from a vehicle's orders before it has run them, so a new route takes one deliver
 to appear; and per-component job scheduling, where we simply recalculate each
 cargo's whole graph per interval. Cycle elimination is replaced by a hard round
 bound — cheaper than porting it, and it cannot loop forever.
+
+### S2 — Link-graph overlay (tag v0.59.0-s2)
+
+Spec `docs/spec/56-linkgraph-overlay.md`. S1 made cargodist real; S2 makes it
+visible. `MinimapMode.LinkStats` has existed since pU but rendered exactly like
+`Routes` — the enum value was there, the flow lines were not (the GAP_SCREENS
+`WC_SMALLMAP` "✗" row).
+
+**The colour bucket is the whole visual grammar** (`linkgraph_gui.cpp:299-300`):
+
+```
+usage_or_plan = min(capacity * 2 + 1, Usage())
+index         = usage_or_plan * 12 / (capacity * 2 + 2)
+```
+
+Twelve buckets, and the `capacity * 2` denominator means a link only reaches the
+top bucket once its usage is at *twice* its capacity — the scale is deliberately
+generous so an overloaded link is unmistakable. The `+2` is what makes a
+zero-capacity link safe to divide by, and both that and the clamp for
+usage-far-above-capacity are pinned by the oracle. All four `LINK_COLOURS`
+palettes are ported as DOS palette indices, resolved through the palette table
+V1a already ported rather than hand-copied as RGB.
+
+**Line geometry** (`:302-315`): each link draws a grey base line plus a coloured
+line offset 90° to its dominant direction, so the two directions of a
+bidirectional link cannot hide one another — the oracle checks that A→B and B→A
+offset oppositely, which is the entire point of the rule. A link carrying
+several cargoes is dashed. **Station dots** (`:331`) grow with what the station
+produces, saturating at 200 units.
+
+**Where it draws.** The overlay paints into the smallmap window's existing
+offscreen canvas, over the tile colours — upstream's own layering. The geometry
+is produced in *tile* coordinates and mapped to canvas pixels by the same
+transform the tiles use, so the overlay follows the smallmap's zoom for free and
+the maths stay pure.
+
+**The legend now distinguishes the two modes.** `Routes` describes tiles;
+`LinkStats` describes the *lines* (stations / light flow / heavy flow /
+overloaded), because they are what the mode is actually showing.
+
+**QA** (headless, 5/5): a three-station network with one link used nine times
+and another once; the smallmap opens, its mode pulldown offers Links, and after
+switching, a pixel sample of the map body finds coloured flow pixels that are
+neither the terrain nor the grey base line. The screenshot shows the two links
+in visibly different colours with dots at their endpoints.
+
+**Gate**: typecheck · lint · **1545 tests** (+24: 24 overlay oracles covering the
+palettes, the bucket arithmetic and its edge cases, the offset rule, the dot
+radius and the geometry builder) · determinism 3/3 byte-identical (presentation
+only) · build green · 8/8 benchmark scenes · 5/5 S2 QA checks.
+
+**Deferred within S2** (documented in spec 56 §5): the **viewport** overlay —
+upstream shares `LinkGraphOverlay` between the smallmap and the main view, and
+drawing into the 3D view needs projected line geometry in the render layer,
+which is a larger change than the phase warrants (the smallmap is where the
+whole network is visible at once anyway); `planned` usage, which stays 0 until
+the link refresher lands (spec 55 §6); per-cargo filtering, where we draw the
+union across cargoes; and company colours on the station dots, since we have one
+company.
