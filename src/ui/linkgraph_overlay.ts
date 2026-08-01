@@ -104,6 +104,13 @@ export interface OverlayLink {
   toY: number;
   capacity: number;
   usage: number;
+  /**
+   * D4 (spec 68 §3): what cargodist *plans* to move over this link. `Usage()`
+   * is `max(usage, planned)`, so a route the solver has chosen shows as busy
+   * before any vehicle has run it. Zero (the default) degenerates to `usage`,
+   * which is what S2 had.
+   */
+  planned?: number;
   /** True when several cargoes share this station pair. */
   shared: boolean;
 }
@@ -130,11 +137,68 @@ export function linkOverlayLines(
       ay: l.fromY,
       bx: l.toX,
       by: l.toY,
-      colour: linkColour(l.capacity, linkUsage(l.usage), palette),
+      colour: linkColour(l.capacity, linkUsage(l.usage, l.planned ?? 0), palette),
       dashed: l.shared,
     });
   }
   return out;
+}
+
+/** A world position projected to screen; `visible` is false behind the camera. */
+export interface ProjectedPoint {
+  sx: number;
+  sy: number;
+  visible: boolean;
+}
+
+/**
+ * D4 (spec 68 §1-§2): the same links, projected onto the main viewport.
+ *
+ * `project` maps a *tile* position to screen pixels — the app supplies
+ * `projectToScreen` (spec 43) with the tile's terrain height, so a line follows
+ * the ground rather than floating at y=0. Keeping it a callback keeps this
+ * function pure and three.js-free.
+ *
+ * A link is drawn only when **both** endpoints are in front of the camera: an
+ * endpoint behind it projects to a mirrored point, which would draw a line
+ * across the screen in the wrong direction. An endpoint merely off the *side*
+ * still draws, because that line crossing the viewport edge is correct.
+ */
+export function viewportLinkLines(
+  links: readonly OverlayLink[],
+  project: (tileX: number, tileY: number) => ProjectedPoint,
+  palette = 0,
+): OverlayLine[] {
+  const out: OverlayLine[] = [];
+  for (const l of links) {
+    if (l.capacity <= 0 && l.usage <= 0) continue;
+    const a = project(l.fromX, l.fromY);
+    if (!a.visible) continue;
+    const b = project(l.toX, l.toY);
+    if (!b.visible) continue;
+    out.push({
+      ax: a.sx, ay: a.sy, bx: b.sx, by: b.sy,
+      colour: linkColour(l.capacity, linkUsage(l.usage, l.planned ?? 0), palette),
+      dashed: l.shared,
+    });
+  }
+  return out;
+}
+
+/**
+ * D4 (spec 68 §4): the cargo filter (`AddLinks`, linkgraph_gui.cpp:213-260).
+ *
+ * Upstream skips a cargo its `cargo_mask` does not select. Ours is a set of
+ * cargo ids, and an **empty set means "all"** — that keeps the pre-D4 default of
+ * drawing the union rather than drawing nothing.
+ *
+ * The filter applies at aggregation, not at draw: a pair carrying three cargoes
+ * of which one is selected is drawn with *that cargo's* numbers, and is no
+ * longer `shared` — the dash marks several cargoes on one line, so with a single
+ * cargo selected there is nothing to mark.
+ */
+export function cargoSelected(cargo: string, filter: ReadonlySet<string>): boolean {
+  return filter.size === 0 || filter.has(cargo);
 }
 
 /** Station dots, at a given line width. */

@@ -129,6 +129,8 @@ export const COMMAND_SPECS: readonly CommandSpec[] = [
   { id: 'view.stationNames', category: 'View', title: 'Station names displayed', defaults: [] },
   { id: 'view.waypointNames', category: 'View', title: 'Waypoints displayed', defaults: [] },
   { id: 'view.signs', category: 'View', title: 'Signs displayed', defaults: [] },
+  // D4 (spec 68): the link-graph flow overlay over the main view.
+  { id: 'view.linkgraph', category: 'View', title: 'Cargo flow overlay', defaults: [], keywords: 'linkgraph cargodist flow links' },
   { id: 'view.transparency', category: 'View', title: 'Transparency options', defaults: [WKC_CTRL | K('X')], upstream: 'transparency_toolbar' },
   { id: 'view.transparencyReset', category: 'View', title: 'Reset / restore transparency', defaults: [K('X')], upstream: 'toggle_transparency' },
 

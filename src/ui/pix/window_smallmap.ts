@@ -19,10 +19,11 @@ import type { NWidgetPart } from './types';
 import { drawText } from './draw';
 // S2 (spec 56): the link-graph flow overlay.
 import {
-  linkOverlayLines, linkOverlayDots, linkOffset,
+  linkOverlayLines, linkOverlayDots,
   type OverlayLink, type OverlayStation,
 } from '../linkgraph_overlay';
-import { DOS_PALETTE } from '../../render/palette';
+// D4 (spec 68 §5): the painter is shared with the viewport overlay.
+import { paintLinkLines, paintLinkDots } from '../linkgraph_paint';
 import type { GameMap } from '../../sim';
 import {
   MinimapMode, MINIMAP_MODE_NAMES, minimapColorFiltered, minimapClickToTile,
@@ -51,15 +52,6 @@ export interface SmallmapHooks {
   seed: () => number;
   /** S2 (spec 56): recorded links + station supplies, for the LinkStats overlay. */
   links?: () => { links: OverlayLink[]; stations: OverlayStation[] };
-}
-
-/** DOS palette index → a CSS colour (the overlay's link colours). */
-function paletteCss(index: number): string {
-  const i = index * 4;
-  const r = DOS_PALETTE[i] ?? 255;
-  const g = DOS_PALETTE[i + 1] ?? 255;
-  const b = DOS_PALETTE[i + 2] ?? 255;
-  return `rgb(${r},${g},${b})`;
 }
 
 export function openSmallmap(
@@ -211,40 +203,16 @@ export function openSmallmap(
         const width = Math.max(1, Math.round(Math.min(sx, sy)));
         const data = hooks.links();
         ctx.save();
-        for (const line of linkOverlayLines(data.links)) {
-          const ax = body.x + line.ax * sx;
-          const ay = body.y + line.ay * sy;
-          const bx = body.x + line.bx * sx;
-          const by = body.y + line.by * sy;
-          // The grey base line, then the coloured one offset 90° so the two
-          // directions of a link cannot hide each other (linkgraph_gui.cpp:305).
-          ctx.lineWidth = width;
-          ctx.setLineDash([]);
-          ctx.strokeStyle = 'rgba(60,64,70,0.9)';
-          ctx.beginPath();
-          ctx.moveTo(ax, ay);
-          ctx.lineTo(bx, by);
-          ctx.stroke();
-          const off2 = linkOffset(ax, ay, bx, by, width);
-          ctx.strokeStyle = paletteCss(line.colour);
-          ctx.setLineDash(line.dashed ? [width * 4, width * 4] : []);
-          ctx.beginPath();
-          ctx.moveTo(ax + off2.dx, ay + off2.dy);
-          ctx.lineTo(bx + off2.dx, by + off2.dy);
-          ctx.stroke();
-        }
-        ctx.setLineDash([]);
-        for (const dot of linkOverlayDots(data.stations, width)) {
-          ctx.fillStyle = '#e8eef5';
-          ctx.strokeStyle = 'rgba(30,34,40,0.95)';
-          ctx.lineWidth = 1;
-          const x = body.x + dot.x * sx;
-          const y = body.y + dot.y * sy;
-          ctx.beginPath();
-          ctx.rect(x - dot.r / 2, y - dot.r / 2, dot.r, dot.r);
-          ctx.fill();
-          ctx.stroke();
-        }
+        // D4: the painter is shared with the viewport overlay, so the lines are
+        // mapped into body pixels here and drawn there.
+        paintLinkLines(ctx, linkOverlayLines(data.links).map((line) => ({
+          ...line,
+          ax: body.x + line.ax * sx, ay: body.y + line.ay * sy,
+          bx: body.x + line.bx * sx, by: body.y + line.by * sy,
+        })), width);
+        paintLinkDots(ctx, linkOverlayDots(data.stations, width).map((dot) => ({
+          ...dot, x: body.x + dot.x * sx, y: body.y + dot.y * sy,
+        })));
         ctx.restore();
       }
       if (overlays.heights) {

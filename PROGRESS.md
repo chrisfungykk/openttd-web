@@ -5105,3 +5105,60 @@ in the news and error windows (`news_gui.cpp:529`, `error_gui.cpp:186`) — the
 composer is shared, so each is a call site rather than a feature, but neither
 surface has a portrait slot yet; and NewGRF face styles (`FaceSpec`,
 company_manager_face.h:113-116), since we carry the four original styles only.
+
+
+## D4 — Link-graph overlay on the main viewport (v0.71.0-d4, 2026-08-02)
+
+Three of S2's four deferrals, taken together because each is one sentence away
+from the others: the viewport overlay, `planned` usage, and the per-cargo filter.
+
+**The viewport overlay was already built.** S2 made `linkOverlayLines` emit in
+*tile* coordinates specifically so the drawing surface could vary — the smallmap
+maps tiles to canvas pixels with its own transform. The viewport needs the same
+list through a different transform, and V2 already has it: `projectToScreen`
+(spec 43), which turns a world position into CSS pixels for name plates. So the
+overlay is take the same links, project both endpoints, draw. No new geometry, no
+new colour rule, no three.js objects. That is what made this cheap now and
+expensive in S2 — both halves had to exist first.
+
+The projection adds two things the smallmap never has to think about. A link is
+drawn only when **both** endpoints are in front of the camera: one behind
+projects to a mirrored point and would draw a line across the screen in the wrong
+direction. And each endpoint sits at its tile's terrain height, so a line follows
+the ground rather than floating at y=0.
+
+**`planned` stopped being structurally zero.** `Usage()` is
+`max(usage, planned)`, which S2 ported faithfully and noted was degenerate
+because our edges recorded actual usage only. D2's refresher changed that: a
+predicted link has capacity and *zero* usage, and the flow the solver assigns to
+it is exactly what it is planned to carry. Feeding that in makes a route read as
+busy the moment cargodist chooses it — which is the same window D2 closed, seen
+from the UI side. On device the predicted triangle draws in the top colour
+bucket, because the whole waiting supply is planned over it.
+
+**The cargo filter** is `AddLinks`' `cargo_mask` (linkgraph_gui.cpp:213-260) as a
+set, with one deliberate difference: an **empty set means "all"**, so the pre-D4
+default of drawing the union survives rather than becoming "draw nothing". The
+filter applies at aggregation, not at draw, so a pair carrying three cargoes of
+which one is selected shows *that cargo's* numbers and is no longer dashed —
+the dash marks several cargoes on a line, and with one selected there is nothing
+to mark.
+
+The painter moved to `linkgraph_paint.ts` and both surfaces call it, which is
+what upstream's single `LinkGraphOverlay` shared between the smallmap and the
+main window amounts to. The pix manager gained an `underlay` hook so a
+full-screen world overlay draws beneath the windows rather than over them.
+
+Opt-in via View ▸ Cargo flow overlay, off by default, costing nothing when off.
+
+Gate: typecheck · lint · **2102 tests** · determinism · build · 8/8 screenshot
+scenes · 11/11 D4 QA checks (`tools/qa-d4.mjs`, which builds a spread
+three-station network, predicts and solves its flows, toggles the overlay from
+the View menu and reads the canvas back to confirm it paints and stops painting).
+Spec `docs/spec/68-viewport-linkgraph.md`.
+
+**Deferred, documented:** company colours on the station dots (S2's fourth
+deferral, unchanged — we have one company); upstream's separate link-graph legend
+window, since ours shares the smallmap's; and occlusion — a flow line crosses in
+front of a hill rather than behind it, which is upstream's behaviour rather than
+an approximation of it.

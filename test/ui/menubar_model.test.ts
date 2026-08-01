@@ -28,6 +28,7 @@ const HOOK_IDS = new Set([
   'view.map', 'view.rotateCCW', 'view.rotateCW', 'view.iso', 'view.labels',
   // V5 (spec 46 §7): the individual _display_opt label bits + the toolbar.
   'view.townNames', 'view.stationNames', 'view.waypointNames', 'view.signs',
+  'view.linkgraph', // D4 (spec 68): the viewport cargo-flow overlay
   'view.transparency', 'view.perf',
   'game.tutorial', // P4
   'game.save', 'game.menu',

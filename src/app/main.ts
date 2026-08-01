@@ -111,7 +111,13 @@ import {
 import { applyLayerMode } from '../render/layer_mode';
 import { openTransparencyToolbar } from '../ui/pix/toolbar_transparency';
 import { openSmallmap } from '../ui/pix/window_smallmap';
-import type { OverlayLink, OverlayStation } from '../ui/linkgraph_overlay';
+import {
+  cargoSelected, viewportLinkLines, linkOverlayDots,
+  type OverlayLink, type OverlayStation,
+} from '../ui/linkgraph_overlay';
+// D4 (spec 68): the flow overlay on the main viewport, sharing the smallmap's painter.
+import { paintLinkLines, paintLinkDots } from '../ui/linkgraph_paint';
+import { projectToScreen } from '../render/labels';
 // U2 (spec 48): hotkey registry + command palette.
 import { HotkeyRegistry } from './hotkeys';
 import { allCommandSpecs, buildCommands, type CommandActions } from './commands_table';
@@ -1042,6 +1048,101 @@ async function startGame(sim: Simulation, veil: HTMLElement, visualTier: VisualT
   // V5 (spec 46 §3): the transparency toolbar (Ctrl+X / View menu).
   const openTransparency = (): void =>
     openOnce('transparency', () => openTransparencyToolbar(pixMgr, transparency));
+  /**
+   * S2 (spec 56) / D4 (spec 68): the link-graph overlay's input — every
+   * recorded link across cargoes, plus each station's waiting supply for the
+   * dot size. Shared between the smallmap and the viewport overlay, which is
+   * what upstream's single `LinkGraphOverlay` amounts to.
+   *
+   * D4 adds the cargo filter and `planned`: a link's plan is the flow cargodist
+   * assigned to it, so a route the solver has chosen reads as busy before any
+   * vehicle has run it (spec 68 §3).
+   */
+  const linkCargoFilter = new Set<string>();
+  /** D4: the viewport overlay is opt-in (View ▸ Cargo flow overlay). */
+  let linkOverlayVisible = false;
+  const buildLinkOverlay = (): { links: OverlayLink[]; stations: OverlayStation[] } => {
+    const s = sim.state;
+    const posOf = (id: number): { x: number; y: number } | null => {
+      const st = s.stationManager.stations.get(id);
+      return st ? { x: map.tileX(st.signTile), y: map.tileY(st.signTile) } : null;
+    };
+    /** The units cargodist plans to move `from → to`, from the ‰ share. */
+    const plannedFor = (cargo: string, from: number, to: number): number => {
+      const share = s.linkGraph.flows.get(cargo)?.get(from)?.get(to);
+      if (share === undefined) return 0;
+      const waiting = s.stationManager.stations.get(from)?.goods.get(cargo)?.waiting ?? 0;
+      return Math.trunc((waiting * share) / 1000);
+    };
+    // A pair carrying several cargoes is drawn dashed (linkgraph_gui.cpp:303) —
+    // but only when the filter actually leaves several on it.
+    const pairs = new Map<string, { link: OverlayLink; cargoes: number }>();
+    for (const cargo of Object.keys(CARGO_SPECS)) {
+      if (!cargoSelected(cargo, linkCargoFilter)) continue;
+      for (const e of s.linkGraph.edgesFor(cargo)) {
+        const a = posOf(e.from);
+        const b = posOf(e.to);
+        if (!a || !b) continue;
+        const key = `${e.from}:${e.to}`;
+        const planned = plannedFor(cargo, e.from, e.to);
+        const seen = pairs.get(key);
+        if (seen) {
+          seen.link.capacity += e.capacity;
+          seen.link.usage += e.usage;
+          seen.link.planned = (seen.link.planned ?? 0) + planned;
+          seen.cargoes++;
+          seen.link.shared = true;
+        } else {
+          pairs.set(key, {
+            link: {
+              fromX: a.x, fromY: a.y, toX: b.x, toY: b.y,
+              capacity: e.capacity, usage: e.usage, planned, shared: false,
+            },
+            cargoes: 1,
+          });
+        }
+      }
+    }
+    const stations: OverlayStation[] = [];
+    for (const st of s.stationManager.stations.values()) {
+      let supply = 0;
+      for (const [cargo, ge] of st.goods) {
+        if (cargoSelected(cargo, linkCargoFilter)) supply += ge.waiting;
+      }
+      if (supply <= 0) continue;
+      stations.push({ x: map.tileX(st.signTile), y: map.tileY(st.signTile), supply });
+    }
+    return { links: [...pairs.values()].map((p) => p.link), stations };
+  };
+
+  /**
+   * D4 (spec 68 §1-§2): the flow overlay over the main view. Drawn under the
+   * windows, from the same links the smallmap uses, projected with V2's
+   * `projectToScreen` at each station's terrain height so a line follows the
+   * ground rather than floating at y=0.
+   */
+  pixMgr.underlay = (ctx): void => {
+    if (!linkOverlayVisible) return;
+    const data = buildLinkOverlay();
+    if (data.links.length === 0 && data.stations.length === 0) return;
+    const w = pix.canvas.clientWidth;
+    const h = pix.canvas.clientHeight;
+    const project = (tileX: number, tileY: number): {
+      sx: number; sy: number; visible: boolean;
+    } => {
+      const t = map.tileXY(Math.round(tileX), Math.round(tileY));
+      const y = map.tileSlope(t).minH * HEIGHT_STEP;
+      return projectToScreen(cam.camera, tileX + 0.5, y, tileY + 0.5, w, h);
+    };
+    ctx.save();
+    paintLinkLines(ctx, viewportLinkLines(data.links, project), 2);
+    paintLinkDots(ctx, linkOverlayDots(data.stations, 2).flatMap((dot) => {
+      const p = project(dot.x, dot.y);
+      return p.visible ? [{ ...dot, x: p.sx, y: p.sy }] : [];
+    }));
+    ctx.restore();
+  };
+
   // U1 (spec 47 §6): the smallmap, ported off the retired HTML window stack.
   const openSmallmapWindow = (): void =>
     openOnce('smallmap', () => openSmallmap(pixMgr, map, {
@@ -1056,46 +1157,7 @@ async function startGame(sim: Simulation, veil: HTMLElement, visualTier: VisualT
       seed: () => sim.state.seed,
       // S2 (spec 56): the link-graph overlay's input — every recorded link
       // across cargoes, plus each station's waiting supply for the dot size.
-      links: () => {
-        const s = sim.state;
-        const posOf = (id: number): { x: number; y: number } | null => {
-          const st = s.stationManager.stations.get(id);
-          return st ? { x: map.tileX(st.signTile), y: map.tileY(st.signTile) } : null;
-        };
-        // A pair carrying several cargoes is drawn dashed (linkgraph_gui.cpp:303).
-        const pairs = new Map<string, { link: OverlayLink; cargoes: number }>();
-        for (const cargo of Object.keys(CARGO_SPECS)) {
-          for (const e of s.linkGraph.edgesFor(cargo)) {
-            const a = posOf(e.from);
-            const b = posOf(e.to);
-            if (!a || !b) continue;
-            const key = `${e.from}:${e.to}`;
-            const seen = pairs.get(key);
-            if (seen) {
-              seen.link.capacity += e.capacity;
-              seen.link.usage += e.usage;
-              seen.cargoes++;
-              seen.link.shared = true;
-            } else {
-              pairs.set(key, {
-                link: {
-                  fromX: a.x, fromY: a.y, toX: b.x, toY: b.y,
-                  capacity: e.capacity, usage: e.usage, shared: false,
-                },
-                cargoes: 1,
-              });
-            }
-          }
-        }
-        const stations: OverlayStation[] = [];
-        for (const st of s.stationManager.stations.values()) {
-          let supply = 0;
-          for (const ge of st.goods.values()) supply += ge.waiting;
-          if (supply <= 0) continue;
-          stations.push({ x: map.tileX(st.signTile), y: map.tileY(st.signTile), supply });
-        }
-        return { links: [...pairs.values()].map((p) => p.link), stations };
-      },
+      links: buildLinkOverlay,
     }));
   const submitCmd = (type: string, payload: Record<string, number | string>): void =>
     sim.commands.submit({ tick: sim.state.tick, type, payload });
@@ -1581,6 +1643,7 @@ async function startGame(sim: Simulation, veil: HTMLElement, visualTier: VisualT
     'view.stationNames': () => transparency.toggleDisplay(DisplayOption.ShowStationNames),
     'view.signs': () => transparency.toggleDisplay(DisplayOption.ShowSigns),
     'view.waypointNames': () => transparency.toggleDisplay(DisplayOption.ShowWaypointNames),
+    'view.linkgraph': () => { linkOverlayVisible = !linkOverlayVisible; }, // D4 (spec 68)
     'view.transparency': openTransparency, // V5 (spec 46 §3)
     'view.perf': () => perfHud.toggle(),
     'game.save': () => void saveNow(),

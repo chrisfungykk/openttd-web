@@ -633,9 +633,17 @@ export class PixWindowManager {
     for (const w of this.windows) if (!w.closed) w.refresh?.();
   }
 
+  /**
+   * D4 (spec 68 §5): drawn after the clear but before any window — full-screen
+   * world overlays (the link-graph flow lines) belong under the UI, not over
+   * it, the same layering upstream's viewport overlay has.
+   */
+  underlay: ((ctx: CanvasRenderingContext2D) => void) | null = null;
+
   /** Redraw all open windows, then the popup, then the tooltip. Once per frame. */
   draw(): void {
     this.pix.clear();
+    this.underlay?.(this.pix.ctx);
     for (const w of this.windows) {
       if (!w.closed) w.draw(this.pix.ctx);
     }

@@ -124,6 +124,9 @@ export function buildMenubarModel(): Menu[] {
         { id: 'view.waypointNames', label: 'Waypoints displayed', icon: 'map' },
         { id: 'view.signs', label: 'Signs displayed', icon: 'map' },
         sep(),
+        // D4 (spec 68): the link-graph flow overlay over the main view, the
+        // same lines the smallmap's LinkStats mode draws.
+        { id: 'view.linkgraph', label: 'Cargo flow overlay', icon: 'map' },
         { id: 'view.transparency', label: 'Transparency options', hotkey: 'Ctrl+X', icon: 'view' },
         { id: 'view.perf', label: 'Perf HUD', hotkey: 'P', icon: 'perf' },
       ],
