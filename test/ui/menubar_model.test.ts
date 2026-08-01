@@ -22,6 +22,7 @@ const HOOK_IDS = new Set([
   'win.towns', 'win.stations',
   'win.industries', 'win.cargochain', 'win.extraviewport', 'win.settings',
   'win.newgrf', // P1
+  'win.spriteinspect', // P2
   'win.help',
   'view.map', 'view.rotateCCW', 'view.rotateCW', 'view.iso', 'view.labels',
   // V5 (spec 46 §7): the individual _display_opt label bits + the toolbar.

@@ -97,6 +97,8 @@ export function buildMenubarModel(): Menu[] {
         { id: 'win.settings', label: 'Settings', icon: 'settings' },
         // P1 (spec 61): the NewGRF manager.
         { id: 'win.newgrf', label: 'NewGRF settings', icon: 'settings' },
+        // P2 (spec 62): the sprite-override inspector.
+        { id: 'win.spriteinspect', label: 'Sprite inspector', icon: 'settings' },
         { id: 'win.help', label: 'Help', icon: 'help' },
       ],
     },

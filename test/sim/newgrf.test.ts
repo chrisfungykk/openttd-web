@@ -25,6 +25,10 @@ function buildV2Grf(): Uint8Array {
     0, 0, // zero word
     0x47, 0x52, 0x46, 0x82, 0x0d, 0x0a, 0x1a, 0x0a, // signature
     0, 0, 0, 0, // sprite section offset
+    0, // P2: compression byte (newgrf.cpp:1317-1323)
+    // P2: the sentinel "first sprite" upstream skips outright (:1329-1335) —
+    // size 4, type 0xff, then its four data bytes.
+    4, 0, 0, 0, 0xff, 0, 0, 0, 0,
     size & 0xff, (size >> 8) & 0xff, 0, 0, 0xff, ...action08, // record
     0, 0, 0, 0, // terminator
   ]);

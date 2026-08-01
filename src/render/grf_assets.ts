@@ -173,6 +173,13 @@ export class GrfAssets {
    * following the V4 climate overlay when one replaces this id.
    */
   private entryFor(global: number): { entry: DataEntry; buf: Uint8Array } | null {
+    // P2: a NewGRF override wins over both the climate overlay and the base
+    // set — it is the most recently loaded claim on this id.
+    const grf = this.grfOverrides.get(global);
+    if (grf) {
+      const entry = grf.assets.entryByIndex(grf.index);
+      if (entry) return { entry, buf: grf.assets.buf };
+    }
     const ov = this.overlay;
     if (ov) {
       const oid = this.overlayIds.get(global);
@@ -224,6 +231,48 @@ export class GrfAssets {
     }
     this.overlay = overlay;
     this.cache.clear(); // previously decoded sprites may now be stale
+  }
+
+  /* ------------------------------------------------- P2: NewGRF overrides */
+
+  /**
+   * P2 (spec 62 §5): sprites a loaded NewGRF replaces, by global id.
+   *
+   * A NewGRF's Action 5 blocks claim built-in sprite ids; `scanSpriteBlocks`
+   * works out which, and this serves those ids out of the GRF's own data
+   * instead of the base set. Everything else falls through unchanged.
+   */
+  private grfOverrides = new Map<number, { assets: GrfAssets; index: number }>();
+
+  /**
+   * Register a GRF's overrides. `index` is the sprite's position among that
+   * GRF's *real* sprites, which is how the walk numbers them; the entry is
+   * resolved against the GRF's own data section in the same order.
+   */
+  setGrfOverrides(
+    entries: readonly { global: number; assets: GrfAssets; index: number }[],
+  ): void {
+    this.grfOverrides.clear();
+    for (const e of entries) this.grfOverrides.set(e.global, { assets: e.assets, index: e.index });
+    this.cache.clear();
+  }
+
+  /** How many ids a NewGRF currently replaces (diagnostic + the inspector). */
+  get overrideCount(): number { return this.grfOverrides.size; }
+
+  /** Is this global id served by a NewGRF rather than the base set? */
+  hasGrfOverride(global: number): boolean { return this.grfOverrides.has(global); }
+
+  /** The data-section ids of this GRF's real sprites, in file order. */
+  realSpriteIds(): number[] {
+    return [...this.idIndex.keys()].sort((a, b) => a - b);
+  }
+
+  /** The entry for a real sprite by its file-order index. */
+  entryByIndex(index: number): DataEntry | null {
+    const ids = this.realSpriteIds();
+    const id = ids[index];
+    return id === undefined ? null : this.idIndex.get(id) ?? null;
   }
 }
 

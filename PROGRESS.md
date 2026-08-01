@@ -4741,3 +4741,59 @@ we do not have); the online content service; MD5 identity, so two versions of
 the same grfid are indistinguishable here; Action 0 decoding beyond feature 0x00
 (P14b), so parameters gating house or industry properties are read and stored
 but change nothing yet; and Action 0x0B's error severity and message text.
+
+
+## P2 — NewGRF sprites: Action 1/5 blocks and the override table (v0.65.0-p2, 2026-08-01)
+
+P14/V1 gave us a *base-set* sprite reader and a retro renderer that draws those
+sprites as billboards. A NewGRF's own art goes through a different door:
+**Action 5** replaces a numbered block of built-in graphics, **Action 1**
+defines vehicle sprite sets. Neither was read, so a loaded NewGRF's sprites
+never reached the screen.
+
+Real sprites in a GRF are **positional**: `LoadNextSprite` hands each one the
+next id from a running counter, and the action in front of them decides what
+that counter is. Action 5 points it at a built-in base (`replace = base +
+offset`) so each following sprite overwrites a built-in graphic; Action 1
+allocates from the GRF's own space. That difference is the whole phase.
+
+The `_action5_types` table needed the `SPR_*_BASE` chain resolved — each base is
+`previous + previous_COUNT` from `SPR_OPENTTD_BASE = 4896` — so signals land at
+5088, canals at 5328, shore at 5936, one-way road at 6105. An unimplemented type
+is **skipped by its sprite count**, not an error, and `SanitizeSpriteOffset`
+clamps both ends so a GRF can never write past the block it claimed however
+wrong its own numbers are. A `FIXED` block that is too short (a shore block
+under 16) is dropped whole rather than partially applied.
+
+The walk that builds the override table has to track the id counter exactly the
+way upstream does, which means an action we do **not** handle still consumes its
+declared sprites. Skip that and every id afterwards is wrong. It is the same
+alignment property Action 14's unknown-node skipping has, and it fails the same
+way when missed — so there is a test with an unimplemented block sandwiched
+between real ones, pinning that the signal sprites still start at 5088.
+
+**A real bug fell out of building the QA fixture.** Our container-v2 record
+reader (P14a) skipped neither the compression byte nor the sentinel first sprite
+that upstream skips (`newgrf.cpp:1317-1335`), so the v2 path had never produced
+a single record. Nothing caught it because every existing fixture is a v1
+container, and OpenGFX is read by a *different* loader (`render/grf_assets.ts`)
+that got the framing right. Fixed, with the v2 fixture corrected and three
+regression tests that read real v2 records end to end.
+
+`GrfAssets` gained an override map consulted before the climate overlay and the
+base set, and the sprite inspector lists every block with its id range, its
+loaded count and its truncated tail, plus a probe that says where a given id
+will actually resolve from. The QA driver builds a synthetic v2 GRF whose
+Action 5 replaces two signal sprites, loads it through the manager, and checks
+that `getSprite(5088)` comes back with the *GRF's* pixels rather than
+OpenGFX's — the acceptance criterion, end to end.
+
+Gate: typecheck · lint · **1873 tests** · determinism · build · 8/8 screenshot
+scenes · 8/8 P2 QA checks (`tools/qa-p2.mjs`). Spec `docs/spec/62-newgrf-sprites.md`.
+
+**Deferred, documented:** Action 1 sprite sets in-world (drawing a NewGRF
+*vehicle* needs the Action 2/3 resolver to select a set, and our Action 2
+support covers property resolution rather than sprite-group selection);
+container-v1 GRFs, whose real sprites are inline rather than in a data section;
+Action 5 type 0x0A's recolour maps, since our 2CC remap uses the ported
+`COLOUR_GRADIENT` table; and `DupSprite`'s one-way slope duplication.

@@ -80,6 +80,8 @@ export const COMMAND_SPECS: readonly CommandSpec[] = [
   { id: 'win.timetable', category: 'Windows', title: 'Timetable', defaults: [], upstream: 'timetable', keywords: 'schedule wait travel autofill lateness' },
   // P1 (spec 61): the NewGRF manager.
   { id: 'win.newgrf', category: 'Windows', title: 'NewGRF settings', defaults: [], upstream: 'newgrf', keywords: 'grf mod addon parameters' },
+  // P2 (spec 62): which sprite ids a NewGRF actually replaces.
+  { id: 'win.spriteinspect', category: 'Windows', title: 'Sprite inspector', defaults: [], upstream: 'sprite_aligner', keywords: 'grf sprite debug override' },
   // S4 (spec 58): company lifecycle windows.
   { id: 'win.companycolour', category: 'Windows', title: 'Company colour', defaults: [], upstream: 'company_livery', keywords: 'livery colour scheme paint' },
   { id: 'win.companyface', category: 'Windows', title: 'Company manager face', defaults: [], upstream: 'company_face', keywords: 'president portrait avatar' },

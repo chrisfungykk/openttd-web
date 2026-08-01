@@ -116,6 +116,18 @@ export function readRecords(buf: Uint8Array): { version: number; records: GrfRec
   if (version === 2) {
     r.skip(10); // zero word + signature
     r.u32(); // sprite section offset
+    // P2 fix: a v2 container carries a compression byte after the offset, and
+    // then a 4-byte sentinel "first sprite" that upstream skips outright
+    // (newgrf.cpp:1317-1335). Missing either desynchronises every record — which
+    // is why the v2 path had never produced any (the existing P14a tests all use
+    // v1 containers, so nothing caught it until P2 needed real v2 records).
+    r.u8(); // compression; non-zero means a format we cannot read
+    if (r.remaining >= 5) {
+      const firstSize = r.u32();
+      const firstType = r.u8();
+      if (firstSize === 4 && firstType === 0xff) r.skip(4);
+      else r.pos -= 5; // not the sentinel — put it back and read it as a record
+    }
     for (;;) {
       if (r.remaining < 5) break;
       const size = r.u32();

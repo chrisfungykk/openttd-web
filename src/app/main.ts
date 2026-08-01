@@ -21,7 +21,7 @@ import { ShipRenderer } from '../render/watercraft';
 import { AircraftRenderer } from '../render/aircraft';
 import { ParticleRenderer } from '../render/particles';
 import { RetroRenderer, type RetroVehicle } from '../render/retro';
-import { loadGrfAssets } from '../render/grf_assets';
+import { loadGrfAssets, GrfAssets } from '../render/grf_assets';
 import { landscapeSpriteSet } from '../render/data/landscape_sprites';
 import { DayNightCycle } from '../render/sky';
 import { WaterRenderer } from '../render/water';
@@ -125,9 +125,13 @@ import { openSettingsTree } from '../ui/pix/window_settings_tree';
 import { openBuyCompany } from '../ui/pix/window_buycompany';
 import { openTimetable } from '../ui/pix/window_timetable';
 import { openNewGrfManager } from '../ui/pix/window_newgrf';
+import { openSpriteInspector } from '../ui/pix/window_spriteinspect';
+import { scanAll, blockRows, inspectorSummary, resolveSprite } from '../ui/sprite_inspector';
+import { mergeOverrides } from '../sim/newgrf_act5';
+import { readRecords } from '../sim/newgrf';
 import { grfRows, paramRows, grfButtons, grfSummary } from '../ui/newgrf_manager';
 import {
-  GrfConfigList, declaredParams, writeParam, rosterFromList,
+  GrfConfigList, declaredParams, writeParam, rosterFromList, grfDisplayName,
 } from '../sim/newgrf_manager';
 import { NO_SPEED_LIMIT, type TtLeg } from '../ui/timetable_window';
 import { openCompanyColour } from '../ui/pix/window_companycolour';
@@ -357,6 +361,8 @@ async function startGame(sim: Simulation, veil: HTMLElement, visualTier: VisualT
       retro.applyTransparency(transparency); // V5: apply the restored masks (spec 46)
       (window as unknown as Record<string, unknown>)['retro'] = retro;
       (window as unknown as Record<string, unknown>)['grfAssets'] = assets; // QA/debug: sprite-id probing
+      baseAssets = assets;
+      applyGrfSprites(); // P2: any GRF added before the assets landed
       (window as unknown as Record<string, unknown>)['effects'] = effectsLayer; // QA/debug: V3 effect spawning
     })
     .catch((e) => console.warn('OpenGFX assets unavailable — retro mode disabled', e));
@@ -1066,6 +1072,58 @@ async function startGame(sim: Simulation, veil: HTMLElement, visualTier: VisualT
       setTool, submit: submitCmd, isEditor: () => sim.state.editorMode,
     }));
 
+  // ---- P2 (spec 62): NewGRF sprite overrides + the inspector ----
+  // Every added GRF is scanned for Action 1/5 blocks; the Action 5 ones claim
+  // built-in sprite ids, and those claims are folded in list order (later wins)
+  // and handed to the renderer's asset source.
+  /** A GRF we cannot frame contributes no sprite blocks, rather than throwing. */
+  const safeRecords = (data: Uint8Array): { data: Uint8Array; isRealSprite: boolean }[] => {
+    try {
+      return readRecords(data).records;
+    } catch {
+      return [];
+    }
+  };
+  let baseAssets: import('../render/grf_assets').GrfAssets | null = null;
+  let grfScans: { name: string; scan: import('../ui/sprite_inspector').SpriteScan }[] = [];
+  let grfOverrideMap = new Map<number, { grf: number; index: number; block: string }>();
+  const grfSpriteAssets: import('../render/grf_assets').GrfAssets[] = [];
+
+  const applyGrfSprites = (): void => {
+    grfScans = scanAll(grfList.items.map((c) => ({
+      name: grfDisplayName(c),
+      records: safeRecords(c.data),
+    })));
+    grfOverrideMap = mergeOverrides(grfScans.map((s, grf) => ({ grf, scan: s.scan })));
+    if (!baseAssets) return;
+    // Each GRF needs its own asset reader so its real sprites can be decoded;
+    // a file we cannot parse as a container simply contributes nothing.
+    grfSpriteAssets.length = 0;
+    for (const c of grfList.items) {
+      try {
+        grfSpriteAssets.push(new GrfAssets(c.data));
+      } catch {
+        grfSpriteAssets.push(null as unknown as import('../render/grf_assets').GrfAssets);
+      }
+    }
+    const entries: { global: number; assets: import('../render/grf_assets').GrfAssets; index: number }[] = [];
+    for (const [global, o] of grfOverrideMap) {
+      const a = grfSpriteAssets[o.grf];
+      if (a) entries.push({ global, assets: a, index: o.index });
+    }
+    baseAssets.setGrfOverrides(entries);
+    retro?.rebuild?.();
+  };
+
+  const openSpriteInspectorWindow = (): void =>
+    openOnce('spriteinspect', () => openSpriteInspector(pixMgr, {
+      blocks: () => blockRows(grfScans),
+      summary: () => inspectorSummary(grfScans, grfOverrideMap.size),
+      resolve: (global) => resolveSprite(
+        global, grfOverrideMap, grfScans.map((s) => s.name),
+        !!baseAssets?.getSprite(global)),
+    }));
+
   // ---- P1 (spec 61): the NewGRF manager ----
   // The list is the source of truth; the roster is re-folded from it in order,
   // so a reorder or a parameter change takes effect on Apply.
@@ -1080,6 +1138,7 @@ async function startGame(sim: Simulation, veil: HTMLElement, visualTier: VisualT
   // window reads rather than a copy of it.
   (window as unknown as Record<string, unknown>)['__grfList'] = grfList;
   (window as unknown as Record<string, unknown>)['__grfApply'] = applyGrfList;
+  (window as unknown as Record<string, unknown>)['__grfSprites'] = applyGrfSprites;
   const addGrfFile = (): void => {
     const input = document.createElement('input');
     input.type = 'file';
@@ -1090,6 +1149,7 @@ async function startGame(sim: Simulation, veil: HTMLElement, visualTier: VisualT
       void file.arrayBuffer().then((buf) => {
         grfList.add(new Uint8Array(buf), file.name);
         applyGrfList();
+        applyGrfSprites();
         pixMgr.windows.forEach((w) => { if (!w.closed) w.refresh?.(); });
       });
     });
@@ -1104,8 +1164,8 @@ async function startGame(sim: Simulation, veil: HTMLElement, visualTier: VisualT
       buttons: () => grfButtons(grfList, grfSelected),
       summary: () => grfSummary(grfList),
       add: addGrfFile,
-      move: (index, delta) => { grfList.move(index, delta); applyGrfList(); },
-      remove: (index) => { grfList.remove(index); applyGrfList(); },
+      move: (index, delta) => { grfList.move(index, delta); applyGrfList(); applyGrfSprites(); },
+      remove: (index) => { grfList.remove(index); applyGrfList(); applyGrfSprites(); },
       setParam: (paramIndex, value) => {
         const cfg = grfSelected !== null ? grfList.items[grfSelected] : undefined;
         if (!cfg) return;
@@ -1113,7 +1173,7 @@ async function startGame(sim: Simulation, veil: HTMLElement, visualTier: VisualT
         if (!p) return;
         writeParam(cfg, p, value);
       },
-      apply: applyGrfList,
+      apply: () => { applyGrfList(); applyGrfSprites(); },
       select: (index) => { grfSelected = index; },
     }));
 
@@ -1427,6 +1487,7 @@ async function startGame(sim: Simulation, veil: HTMLElement, visualTier: VisualT
     // opening one turns it on — the flag is opt-in and this is the opt-in.
     'win.timetable': openTimetableWindow,
     'win.newgrf': openNewGrfWindow,
+    'win.spriteinspect': openSpriteInspectorWindow,
     'win.companycolour': openCompanyColourWindow,
     'win.companyface': openCompanyFaceWindow,
     'win.buycompany': openBuyCompanyWindow,
