@@ -134,9 +134,15 @@ async function main() {
   await clickWidget('Rail Station Selection', 32); // coverage ON
   const freePoint = JSON.parse(await ev(`(() => {
     const wins = window.pix.mgr.windows.filter(w => !w.closed);
-    // Search inside the real viewport, below the menubar and above the status bar.
+    // Search inside the real viewport, below the menubar and above the status
+    // bar, and stay clear of the onboarding hint card (U7) in the bottom-right.
+    const hint = document.querySelector('.ottd-hint');
+    const hintRect = hint && hint.style.display !== 'none' ? hint.getBoundingClientRect() : null;
+    const inHint = (x, y) => !!hintRect && x >= hintRect.left - 8 && x <= hintRect.right + 8
+      && y >= hintRect.top - 8 && y <= hintRect.bottom + 8;
     for (let x = window.innerWidth - 60; x > 400; x -= 40) {
       for (let y = window.innerHeight - 80; y > 120; y -= 40) {
+        if (inHint(x, y)) continue;
         if (!wins.some(w => x >= w.x && x < w.x + w.w && y >= w.y && y < w.y + w.h)) {
           return JSON.stringify({ x, y });
         }

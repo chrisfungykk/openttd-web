@@ -20,6 +20,7 @@ import {
   type MenubarState,
 } from './menubar_model';
 import { iconSvg, chevronSvg } from './menubar_icons';
+import { layoutMode, menubarCollapsed, type LayoutMode } from './gestures';
 
 export type MenubarHooks = Record<string, () => void>;
 
@@ -63,6 +64,10 @@ export class Menubar {
     document.addEventListener('click', this.onDocClick);
     document.addEventListener('keydown', this.onKeyDown, true);
     this.controls.onChange(() => this.syncControls());
+    // U8 (spec 54 §4): the bar carries its layout mode as a class, so the
+    // breakpoint behaviour is CSS rather than a second DOM tree.
+    this.applyLayout();
+    window.addEventListener('resize', () => this.applyLayout());
   }
 
   private build(): void {
@@ -72,6 +77,19 @@ export class Menubar {
     brand.setAttribute('aria-hidden', 'true');
     brand.innerHTML = '<span class="dot"></span>';
     this.root.appendChild(brand);
+
+    // U8 (spec 54 §4): the narrow-width hamburger. It is always in the DOM and
+    // CSS decides whether it shows, so there is only ever one menu tree —
+    // collapsing must not rebuild (and so lose) the open/focus state.
+    const burger = document.createElement('button');
+    burger.className = 'ottd-mb-burger';
+    burger.setAttribute('aria-label', 'Menu');
+    burger.textContent = '☰';
+    burger.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.root.classList.toggle('mb-sheet-open');
+    });
+    this.root.appendChild(burger);
 
     for (const menu of this.model) {
       const head = document.createElement('div');
@@ -149,6 +167,23 @@ export class Menubar {
     ctl.append(this.pauseBtn, this.speedBtn);
     this.root.appendChild(ctl);
     this.syncControls();
+  }
+
+  /** U8: reflect the viewport's layout mode onto the bar (spec 54 §4). */
+  private applyLayout(): void {
+    const mode: LayoutMode = layoutMode(window.innerWidth);
+    this.root.classList.toggle('mb-tablet', mode === 'tablet');
+    this.root.classList.toggle('mb-narrow', mode === 'narrow');
+    this.root.classList.toggle('mb-collapsed', menubarCollapsed(window.innerWidth));
+    // Collapsing closes any open menu: the sheet is a different presentation.
+    if (menubarCollapsed(window.innerWidth) && this.state.openMenu !== null) {
+      this.setOpen(null);
+    }
+  }
+
+  /** QA probe: the layout mode the bar is currently rendering. */
+  get mode(): LayoutMode {
+    return layoutMode(window.innerWidth);
   }
 
   private setOpen(menuId: string | null): void {

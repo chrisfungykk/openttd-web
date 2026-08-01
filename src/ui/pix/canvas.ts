@@ -1,9 +1,14 @@
 /**
  * Pixel widget engine — canvas overlay + pointer routing.
  * A single <canvas> above the three.js view (z-index 15) and below the HTML
- * overlay windows (z-index 22). Pointer-events are toggled per-move: the canvas
- * only captures the pointer over regions a window claims (via setHitTest), so
- * clicks elsewhere fall through to the 3D viewport. Browser-tier (CDP smoke).
+ * overlay windows (z-index 22). The canvas never hit-tests: capture-phase
+ * Pointer Event listeners on the *window* ask `setHitTest` whether a window
+ * claims the point, and consume the event only then — so clicks elsewhere fall
+ * through to the 3D viewport. Browser-tier (CDP smoke).
+ *
+ * U8 (spec 54 §1): Pointer Events, so touch and pen drive the window stack
+ * through the same path as the mouse; `touch-action: none` stops the browser
+ * claiming a drag as a scroll gesture.
  */
 
 export interface PixPointer {
@@ -39,7 +44,10 @@ export class PixCanvas {
       left: '0',
       top: '0',
       zIndex: '15',
+      // U8: permanently transparent to hit-testing — the window-level capture
+      // listeners below decide what the pix UI claims.
       pointerEvents: 'none',
+      touchAction: 'none', // the browser must not steal drags as scrolls
     } as CSSStyleDeclaration);
     parent.appendChild(this.canvas);
     this.ctx = this.canvas.getContext('2d')!;
@@ -47,34 +55,43 @@ export class PixCanvas {
     window.addEventListener('resize', () => this.resize());
 
     // Capture the pointer only over claimed (window) regions — or anywhere at
-    // all while a drag is running (U1).
-    window.addEventListener(
-      'mousemove',
-      (e) => {
-        this.canvas.style.pointerEvents =
-          this.captured || this.hitTest(e.clientX, e.clientY) ? 'auto' : 'none';
-      },
-      true,
-    );
-
-    const forward = (type: PixPointer['type']) => (e: MouseEvent) => {
+    // all while a drag is running (U1). U8 (spec 54 §1): pointer events, so a
+    // touch drives the windows exactly as a mouse does.
+    // U8 (spec 54 §1): pointer routing moved off the canvas element onto the
+    // window, in the capture phase.
+    //
+    // The old scheme toggled the canvas's own `pointer-events` on every
+    // pointermove and let the canvas receive the event. That works for a mouse,
+    // which always moves before it clicks — but a *tap* produces no move, so
+    // the toggle had never run for that position and the canvas was still
+    // `none` when the tap landed. Toggling it from a capture-phase `pointerdown`
+    // does not help either: the browser picks the event target before any
+    // listener runs, so the flag only takes effect from the *next* event.
+    //
+    // Listening on the window instead removes the ordering problem entirely:
+    // we hit-test the point ourselves and consume the event when a window
+    // claims it. The canvas stays `pointer-events: none` for good.
+    const claims = (x: number, y: number): boolean => this.captured || this.hitTest(x, y);
+    const forward = (type: PixPointer['type']) => (e: PointerEvent): void => {
+      if (!claims(e.clientX, e.clientY)) return;
       for (const h of this.handlers) {
         h({ type, x: e.clientX, y: e.clientY, button: e.button, ctrl: e.ctrlKey, shift: e.shiftKey });
       }
-      if (type !== 'move') {
+      // Down/up are always consumed. A *move* is consumed only while a drag is
+      // in progress (`captured`): that is what stops the camera panning under a
+      // window being dragged, without swallowing the hover moves the viewport
+      // needs — the tile picker feeds the build ghost and U3's coverage
+      // preview off exactly those.
+      if (type !== 'move' || this.captured) {
         e.preventDefault();
         e.stopPropagation();
       }
     };
-    this.canvas.addEventListener('mousedown', forward('down'));
-    this.canvas.addEventListener('mouseup', forward('up'));
-    this.canvas.addEventListener('mousemove', forward('move'));
+    window.addEventListener('pointerdown', forward('down'), true);
+    window.addEventListener('pointermove', forward('move'), true);
+    window.addEventListener('pointerup', forward('up'), true);
+    window.addEventListener('pointercancel', forward('up'), true);
     this.canvas.addEventListener('contextmenu', (e) => e.preventDefault());
-    // A mouseup outside the canvas still has to end the drag.
-    window.addEventListener('mouseup', (e) => {
-      if (!this.captured) return;
-      forward('up')(e);
-    });
 
     // UI-I3: wheel over a claimed (window) region scrolls that window's list.
     this.canvas.addEventListener(

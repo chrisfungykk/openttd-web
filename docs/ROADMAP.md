@@ -2,7 +2,7 @@
 
 Design: `docs/superpowers/specs/2026-07-30-sota-uiux-design.md`. Sim parity is deep (946 tests, 84 commands, save v7) but presentation lags: capped retro sprite mode, no window resize/close/dropdowns, dead livery hook, keyboard tools bypass the FSM. This run: full OpenTTD function coverage + SOTA UI/UX, dual visual tiers (retro OpenGFX default + modern 3D), benchmarked against openttd.org/screenshots.
 
-**Status (2026-08-01): docs shipped; RUN V complete (V1a-V1d + V2 + V3 + V4 + V5); RUN U in progress — U1-U7 shipped (1464 tests). Next: U8 (touch + responsive).**
+**Status (2026-08-01): docs shipped; RUN V complete (V1a-V1d + V2 + V3 + V4 + V5); RUN U complete (U1-U8) — 1485 tests. Next: RUN S (sim completion), starting with S1 cargodist.**
 
 Four RUNs, ~24 phases, sizes S/M/L (≈ session fractions). **Every phase gate:** `npm run typecheck && npm run lint && npm test && npm run determinism && npm run build` + (RUN V) `gstack /browse` headless screenshot QA against a benchmark scene, then PROGRESS.md entry, commit + push + tag `v0.42+`, STOP for review.
 
@@ -52,8 +52,8 @@ Extra detached viewport window (`WC_EXTRA_VIEWPORT`, `WID_EV_*`), industry-cargo
 ### U7 — News presentation + onboarding (M) ✅ shipped v0.56.0-u7
 Auto-popup styles (Thin/Small/Normal/Vehicle/Company per `news_type.h`), status-bar ticker, per-type message settings; onboarding hints + empty states. Our files: `src/ui/news.ts` (rework), new `src/ui/onboarding.ts`. Acceptance: each news style renders distinctly; first-run empty states show hints, dismissable and persisted. **Shipped** — the five `NewsStyle` layouts with upstream's *call-site* mapping reconstructed from our recorded type (news_func.h:18-53 fixes the style per helper, not per type), the `_news_type_data` age table, and the exact Off/ticker/newspaper dispatch. Ticker rides the existing status bar on a pure monotonic timeline. Onboarding is a six-rule empty-state ladder whose priority ordering is the pinned property; the scripted tutorial stays P4. Spec `docs/spec/53-news-onboarding.md`.
 
-### U8 — Touch + responsive (M)
-Pointer events on the pix canvas + camera (pinch-zoom, drag-build), menubar overflow, tablet layout. Our files: `src/render/camera.ts` (pointer events), `src/ui/menubar.ts` (overflow), `theme.ts` (responsive breakpoints). Acceptance: pinch-zoom and drag-build work on a touch-emulated `/browse` session; menubar collapses cleanly under narrow width.
+### U8 — Touch + responsive (M) ✅ shipped v0.57.0-u8
+Pointer events on the pix canvas + camera (pinch-zoom, drag-build), menubar overflow, tablet layout. Our files: `src/render/camera.ts` (pointer events), `src/ui/menubar.ts` (overflow), `theme.ts` (responsive breakpoints). Acceptance: pinch-zoom and drag-build work on a touch-emulated `/browse` session; menubar collapses cleanly under narrow width. **Shipped** — Pointer Events replace the mouse path everywhere (keeping both double-handles every touch), with a pure gesture state machine for one-finger pan and two-finger pinch. The scale is measured against the pinch *start*, and lifting one finger of two re-bases the drag. Three bugs the touch QA found: a tap could not reach a window (the canvas toggled `pointer-events` on move, and a tap has no move — routing moved to window-level capture), a drag over a window also panned the camera (claimed moves were not consumed), and the browser claimed one-finger drags as page scrolls without `touch-action: none`. Spec `docs/spec/54-touch-responsive.md`.
 
 ## RUN S — Sim completion
 

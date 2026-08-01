@@ -10,6 +10,7 @@
  */
 
 import * as THREE from 'three/webgpu';
+import { GestureTracker } from '../ui/gestures';
 
 const ISO_AZIMUTH = Math.PI / 4;
 const ISO_POLAR = Math.atan(Math.SQRT2); // ~54.7° from vertical — classic iso
@@ -58,6 +59,10 @@ export class OrbitIsoCamera {
   private ndc = new THREE.Vector2();
   private keys = new Set<string>();
   private dragging: 'rotate' | 'pan' | null = null;
+  /** U8 (spec 54 §2): the pointer-contact state machine behind pan + pinch. */
+  private gestures = new GestureTracker();
+  /** Camera distance when the current pinch began (the scale's baseline). */
+  private pinchStartDistance = 60;
   /** When false, plain left-drag does not pan (a build tool owns left-drag). */
   panEnabled = true;
   /**
@@ -136,10 +141,22 @@ export class OrbitIsoCamera {
   private attach(): void {
     const el = this.dom;
     el.addEventListener('contextmenu', (e) => e.preventDefault());
-    el.addEventListener('mousedown', (e) => {
-      // Middle / right / Ctrl+left → orbit; plain left → pan.
+    // U8 (spec 54 §1): one Pointer Events path for mouse, touch and pen. It
+    // *replaces* the old mouse listeners rather than running beside them —
+    // browsers synthesise mouse events from touches, so keeping both would
+    // handle every touch twice.
+    el.addEventListener('pointerdown', (e) => {
+      // Middle / right / Ctrl+left → orbit; plain left (or any touch) → pan.
       const rotate = e.button === 1 || e.button === 2 || (e.button === 0 && e.ctrlKey);
       if (e.button === 1) e.preventDefault(); // kill Windows middle-click autoscroll
+      const phase = this.gestures.down({ id: e.pointerId, x: e.clientX, y: e.clientY },
+        performance.now());
+      if (phase === 'pinch') {
+        // Two contacts: the pinch owns the camera until one lifts.
+        this.dragging = null;
+        this.pinchStartDistance = this.distance;
+        return;
+      }
       if (rotate) {
         this.dragging = 'rotate';
         this.isoLocked = false; // any manual orbit leaves iso lock
@@ -149,11 +166,39 @@ export class OrbitIsoCamera {
       this.lastX = e.clientX;
       this.lastY = e.clientY;
     });
-    window.addEventListener('mouseup', () => (this.dragging = null));
-    window.addEventListener('mousemove', (e) => {
+    const endPointer = (e: PointerEvent): void => {
+      const r = this.gestures.up(e.pointerId, performance.now());
+      if (r.phase === 'drag') {
+        // A pinch just became a one-finger drag; re-arm panning from the
+        // surviving contact (the tracker has already re-based its origin).
+        this.dragging = this.panEnabled ? 'pan' : null;
+      } else if (r.phase === 'idle') {
+        this.dragging = null;
+      }
+    };
+    window.addEventListener('pointerup', endPointer);
+    window.addEventListener('pointercancel', endPointer);
+    window.addEventListener('pointermove', (e) => {
+      if (this.gestures.count === 0) return;
+      const g = this.gestures.move({ id: e.pointerId, x: e.clientX, y: e.clientY });
+
+      if (g.phase === 'pinch') {
+        // Fingers apart (scale > 1) zooms *in*, so the distance divides.
+        if (g.scale !== 1) {
+          this.distance = Math.min(
+            Math.max(this.pinchStartDistance / g.scale, this.minDistance),
+            this.maxDistance,
+          );
+        }
+        // The midpoint drifting moves the view as it zooms.
+        if (this.panEnabled) this.panScreen(-g.dx, -g.dy);
+        this.update();
+        return;
+      }
+
       if (!this.dragging) return;
-      const dx = e.clientX - this.lastX;
-      const dy = e.clientY - this.lastY;
+      const dx = g.dx;
+      const dy = g.dy;
       this.lastX = e.clientX;
       this.lastY = e.clientY;
 

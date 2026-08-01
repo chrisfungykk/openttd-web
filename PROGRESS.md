@@ -4241,3 +4241,77 @@ five styles differ in layout rather than in newsprint; `AdviceType`
 de-duplication needs a per-vehicle advice channel our news manager does not have
 yet; news sounds exist in `_news_type_data` and our audio layer (P17) but were
 never wired to the news path; and the scripted tutorial is P4.
+
+### U8 — Touch + responsive (tag v0.57.0-u8)
+
+Spec `docs/spec/54-touch-responsive.md`. The Roadmap v4 U8 card, and the last
+phase of RUN U: pointer events on the camera and the pix canvas, pinch-zoom,
+menubar overflow and a tablet layout.
+
+**No upstream source.** OpenTTD is a desktop program — no touch path, no pinch,
+no responsive layout — so spec 54 is a design document rather than a port. What
+the phase inherits is the set of *actions* the gestures must reach: the same
+pan / zoom / orbit the mouse already drives, the same tool FSM, the same window
+stack.
+
+**Pointer Events replace the mouse path** rather than running beside it.
+Browsers synthesise mouse events from touches, so keeping both would handle every
+touch twice. `camera.ts`, `pix/canvas.ts` and `main.ts`'s pick/tool handlers all
+moved over.
+
+**The gesture model** (`gestures.ts`, pure) is a state machine over active
+contacts: one is a drag, two a pinch, and a third does not disturb the gesture in
+progress. Two rules make it behave, and both are pinned by the oracle:
+
+1. **The pinch scale is relative to the pinch *start*, not the previous move.**
+   A per-move ratio accumulates rounding drift across a long gesture.
+2. **Lifting one finger of two re-bases the drag** on the survivor. Without it
+   its next move reports a delta from a position it never held, and the view
+   jumps by the gap between the two fingers.
+
+**Three bugs, each found by the touch QA.**
+
+1. **A tap could not reach a window.** The pix canvas toggled its own
+   `pointer-events` on every `pointermove` and let the canvas receive the event.
+   That works for a mouse, which always moves before it clicks — a *tap* has no
+   move, so the flag had never been set for that position. Toggling it from a
+   capture-phase `pointerdown` does not help either: the browser picks the event
+   target before any listener runs. The routing now lives on `window` in the
+   capture phase, hit-testing the point itself, and the canvas stays
+   `pointer-events: none` permanently.
+2. **A drag over a window also panned the camera.** The pix layer consumed
+   `down`/`up` but let `move` through — harmless with a mouse, because the
+   per-move toggle swallowed it first, and plainly wrong once that toggle was
+   gone. Moves are now consumed *while a drag is captured*, which stops the
+   camera without swallowing the hover moves the tile picker needs (the first
+   attempt consumed every move and broke U3's coverage preview — caught by
+   re-running that phase's QA).
+3. **The browser claimed one-finger drags as page scrolls.** Without
+   `touch-action: none` on the play area, the second `pointermove` of a drag
+   never arrived. This was the actual reason touch drags appeared to do nothing.
+
+**Responsive.** Three breakpoints — wide (≥1100), tablet (≥700), narrow — as a
+pure classifier the menubar reflects onto itself as a class, so CSS decides the
+presentation and there is only ever one menu tree (collapsing must not rebuild
+and lose the open/focus state). Tablet hides the menu labels; narrow collapses
+the heads behind a hamburger sheet. A coarse pointer gets larger touch targets.
+
+**QA** (headless, 14/14, with real CDP touch emulation): a one-finger drag pans;
+a pinch closed takes the distance 141 → 410 and opened brings it back to 82;
+lifting one finger of two moves the view 0.0 units on a 5px drag; a touch drag on
+a window's title bar moves the window 20,150 → 100,190 **and the camera does not
+pan**; and the three breakpoints show full bar / labels hidden / hamburger. All
+seven earlier phase drivers were re-run green afterwards (142 checks total).
+
+**Gate**: typecheck · lint · **1485 tests** (+21: 21 gesture / breakpoint
+oracles) · determinism 3/3 byte-identical (input-layer only) · build green ·
+8/8 benchmark scenes · 14/14 U8 QA checks · U1-U7 drivers all still green.
+
+**Deferred within U8** (documented in spec 54 §5): a long-press equivalent for
+right-click-to-cancel (touch users cancel via the `tool.cancel` command);
+two-finger rotate, which has no upstream analogue either; hover tooltips, which
+need a hover state touch does not have; and the on-screen keyboard question,
+which stays open until the pix engine grows a text widget (specs 49 §8, 50 §6,
+51 §5).
+
+**RUN U is complete** — U1 through U8 shipped, 1184 → 1485 tests.

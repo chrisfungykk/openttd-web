@@ -406,7 +406,9 @@ async function startGame(sim: Simulation, veil: HTMLElement, visualTier: VisualT
   // every mousemove event (the CPU raycast was the mousemove hot path).
   let pendingPick: { x: number; y: number } | null = null;
   const lastMouse = { x: 0, y: 0 };
-  renderer.domElement.addEventListener('mousemove', (e) => {
+  // U8 (spec 54 §1): pointer events, so a touch drives picking + the tool FSM
+  // exactly as the mouse does.
+  renderer.domElement.addEventListener('pointermove', (e) => {
     pendingPick = { x: e.clientX, y: e.clientY };
     lastMouse.x = e.clientX;
     lastMouse.y = e.clientY;
@@ -1266,12 +1268,14 @@ async function startGame(sim: Simulation, veil: HTMLElement, visualTier: VisualT
   // The menubar only ever activates the ids in its own model, but it fails loud
   // on a missing hook, so hand it the whole map.
   const menubarHooks: MenubarHooks = actions;
-  new Menubar(container!, menubarHooks, {
+  const menubar = new Menubar(container!, menubarHooks, {
     togglePause: () => toolbar.togglePause(),
     cycleSpeed: () => toolbar.cycleSpeed(),
     get: () => ({ paused: toolbar.controls.paused, speed: toolbar.controls.speed }),
     onChange: (cb) => toolbar.onControlsChange(cb),
   });
+  // U8 QA probe: the layout mode the menubar is rendering.
+  (window as unknown as Record<string, unknown>)['__menubarMode'] = (): string => menubar.mode;
 
   // ---- U2 (spec 48): hotkey registry, rebinding window, command palette ----
   const hotkeys = new HotkeyRegistry();
@@ -2149,7 +2153,7 @@ async function startGame(sim: Simulation, veil: HTMLElement, visualTier: VisualT
     toolController.onPointerUp({ x: x1, y: y1 });
   };
 
-  renderer.domElement.addEventListener('mousedown', (e) => {
+  renderer.domElement.addEventListener('pointerdown', (e) => {
     if (e.button === 0 && !e.ctrlKey && picked && toolController.activeKind) {
       toolController.onPointerDown(picked);
       return;
@@ -2169,7 +2173,7 @@ async function startGame(sim: Simulation, veil: HTMLElement, visualTier: VisualT
       else if (obj?.kind === 'industry') gwin['__openIndustryView']!(obj.id);
     }
   });
-  window.addEventListener('mouseup', (e) => {
+  window.addEventListener('pointerup', (e) => {
     if (e.button === 0 && picked && toolController.activeKind) {
       toolController.onPointerUp(picked);
     }

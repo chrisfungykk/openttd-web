@@ -37,7 +37,11 @@ const CSS = `
 * { box-sizing: border-box; }
 
 /* ---- ambient page ---- */
-#app { background: var(--bg-0); }
+/* U8: the whole play area opts out of the browser's own touch gestures, or a
+ * one-finger drag is claimed as a page scroll before our pointer handlers see
+ * the second move. */
+#app { background: var(--bg-0); touch-action: none; }
+#app canvas { touch-action: none; }
 
 /* subtle isometric grid backdrop shared by landing + game chrome */
 .ottd-grid-bg {
@@ -368,6 +372,38 @@ const CSS = `
   display: inline-block; min-width: 16px; text-align: center; margin-right: 4px;
   border: 1px solid var(--line-2); border-radius: 3px; padding: 0 3px;
   background: var(--bg-2); color: var(--ink-dim);
+}
+
+/* ================= RESPONSIVE (U8, spec 54 §4) ================= */
+/* The bar carries its mode as a class (set from JS at the same breakpoints the
+ * pure layoutMode classifier uses), so there is one menu tree and CSS decides
+ * how it presents. */
+.ottd-mb-burger {
+  display: none; background: transparent; border: 1px solid var(--line-2);
+  color: var(--ink); border-radius: 8px; cursor: pointer;
+  font-size: 16px; line-height: 1; padding: 6px 10px; margin-left: 4px;
+}
+/* Tablet: icons only — the labels go, the menus stay. */
+.ottd-menubar.mb-tablet .mb-head-lbl { display: none; }
+.ottd-menubar.mb-tablet .ottd-mb-menu { padding: 6px 8px; }
+/* Narrow: the menu heads move into a sheet behind the hamburger. */
+.ottd-menubar.mb-collapsed .ottd-mb-burger { display: block; }
+.ottd-menubar.mb-collapsed .ottd-mb-menu { display: none; }
+.ottd-menubar.mb-collapsed.mb-sheet-open .ottd-mb-menu {
+  display: flex; width: 100%;
+}
+.ottd-menubar.mb-collapsed.mb-sheet-open {
+  flex-wrap: wrap; align-items: stretch;
+}
+.ottd-menubar.mb-collapsed .ottd-mb-ctl { margin-left: auto; }
+/* The status bar drops its least-important segment first. */
+@media (max-width: 1099px) { .ottd-status .fps { display: none; } }
+@media (max-width: 699px) { .ottd-status .co { display: none; } }
+/* Touch targets: a finger needs more than a 16px button. */
+@media (pointer: coarse) {
+  .ottd-btn { padding: 12px 16px; }
+  .ottd-mb-btn { min-height: 38px; }
+  .ottd-hint { right: 8px; left: 8px; width: auto; }
 }
 
 /* ================= NEWS TICKER + ONBOARDING (U7) ================= */
