@@ -123,7 +123,7 @@ Upstream player commands grouped by `*_cmd.cpp` subsystem. "our command" = `regi
 | CmdSetCompanyMaxLoan | — | ✗ |
 | CmdChangeBankBalance | — | ✗ (editor/GS) |
 | CmdPause | (app-level toggle) | N/A |
-| CmdBuyCompany | — | ✗ (no buyout sim) |
+| CmdBuyCompany | economy.cpp:2013-2060 | ✓ S4 (sim/commands/company.ts, opt-in) |
 | CmdCompanyCtrl | — | ✗ (no company lifecycle) |
 | CmdSetCompanyManagerFace | — | ✗ |
 | CmdSetCompanyColour | — | ✗ |
@@ -189,7 +189,7 @@ Retained from v1; ported-% adjusted where command evidence differs. **Bold** = c
 | Vehicles: shared/mgmt | vehicle_cmd, order_cmd, timetable_cmd, group_cmd, articulated | orders_edit.ts, timetable.ts, commands/orders.ts | 50 | **rename/refit/service-int/mass-actions ✗, clone-order/order-refit ✗, groups ✗, order_backup ✗** | Order editing (UI-I4) + timetables (V1/V1b). |
 | Autoreplace | autoreplace_cmd | — | none | **whole subsystem ✗** (3 cmds) | Deferred; needs reliability + group rules. |
 | Engines / reliability | engine | data/*_engines.ts | 75 | reliability curve in sim, preview offers (4 engine cmds ✗) | Rosters ported; NewGRF overrides (P14h). |
-| Economy / prices | economy, prices | prices.ts, state.ts, industry.ts | 75 | **CmdBuyCompany ✗**, bankruptcy, shares | Exact prices/inflation/income. |
+| Economy / prices | economy, prices | prices.ts, state.ts, industry.ts, companies.ts | 90 | shares only | Exact prices/inflation/income; S4 added the valuations + bankruptcy clock + CmdBuyCompany. |
 | Subsidies | subsidy | industry/economy | 50 | award/expiry lifecycle detail, CmdCreateSubsidy (GS) | List window exists. |
 | Cargo distribution | linkgraph/ (8), cargomonitor | station.ts (FIFO) | 50 | **cargodist/linkgraph absent** | FIFO by rating; no demand-flow. |
 | Towns | town_cmd, townname | town.ts, town_tiers.ts | 75 | **CmdRenameTown/Expand/Delete/PlaceHouse ✗**, growth bridges (T7) | Cities/layouts/multi-tile (T5-6); spec 10. |
@@ -198,7 +198,7 @@ Retained from v1; ported-% adjusted where command evidence differs. **Bold** = c
 | Disasters | disaster_vehicle | disasters.ts | 75 | some sub-type choreography | Scheduler + subsidence (P17c); spec 21. |
 | Signs / land | signs_cmd, misc_cmd | signs.ts, commands/signs.ts | 75 | **CmdMoveSign ✗** | Signs + owned-land (B6). |
 | Cheats / console | cheat, console_cmds | cheats.ts, console.ts | 75 | some console cmds, cheat-window cheats | Money cheat + console (P17b); spec 20. |
-| Company | company_cmd | state.ts | 50 | **7 company cmds ✗** (ctrl/face/colour/rename/give-money/allowlist), bankruptcy, HQ relocate | Loan model; no lifecycle. |
+| Company | company_cmd | state.ts, companies.ts | 85 | allowlist/network ctrl actions, shares, HQ relocate | S4: registry, bankruptcy clock, takeover rotation, buyout, face/colour/rename/give-money. |
 | Groups | group_cmd | — | none | **whole subsystem ✗** (8 cmds) | Fleet grouping absent. |
 | Timetable (player edit) | timetable_cmd | timetable.ts (sim) | 50 | **5 edit cmds ✗** (change/start/autofill/on-time) | Runs in sim; no player editing. |
 
@@ -236,7 +236,7 @@ All other v1 subsystem assessments held under function-level scrutiny. The v1 *s
 **Sim-core parity high** (most subsystems 50–full). Corrected whole-subsystem absences (canals removed):
 - `linkgraph/` — **cargodist absent** (biggest sim-feel gap).
 - **autoreplace** (3 cmds), **vehicle groups** (8 cmds) — absent.
-- **company bankruptcy/buyout/shares** (CmdBuyCompany + 7 company cmds) — absent.
+- **company shares** (CmdBuyShareInCompany / CmdSellShareInCompany) — absent. Bankruptcy, buyout and the face/colour/rename/give-money commands shipped in S4 (v0.61.0-s4).
 - **generic objects** (2 cmds) — absent (HQ present).
 - **vehicle-management commands** — rename/refit/service-int/mass-actions/reverse/turn/convert-rail/convert-road (~10 cmds) — the densest *individually-shippable* code cluster.
 - `.sav` import **slice 2** — deferred.
@@ -254,7 +254,7 @@ All other v1 subsystem assessments held under function-level scrutiny. The v1 *s
 | 3 | Aircraft-tick FTA integration | aircraft_cmd/airport_movement | M | M | tables ported; wire into movement. |
 | — | ~~Vehicle groups [pX]~~ | group_cmd (8) | — | — | **done v0.41.0** — spec 37; save v7. |
 | — | ~~Autoreplace [pY]~~ | autoreplace_cmd (3) | — | — | **done v0.41.1** — spec 38; the P11d map is now an ALL_GROUP rule. |
-| 6 | Company bankruptcy / buyout | CmdBuyCompany + company_cmd | M | M | unlocks WC_BUY_COMPANY + AI takeover. |
+| ~~6~~ | ~~Company bankruptcy / buyout~~ | CmdBuyCompany + company_cmd | M | M | **shipped S4 (v0.61.0-s4)** — registry, clock, offer rotation, buyout, face/livery/rename/give-money; WC_BUY_COMPANY unblocked. |
 | 7 | Player timetable editing | timetable_cmd (5) | M | S | sim exists; add edit commands + WC_VEHICLE_TIMETABLE. |
 | 8 | .sav import slice 2 | saveload/ | M | M | vehicles/orders/companies for full import. |
 | 9 | Generic objects | object_cmd (2) | L | S | lighthouse/transmitter; unblocks WC_BUILD_OBJECT. |
@@ -273,7 +273,7 @@ RUN S in `docs/ROADMAP.md` (Roadmap v4) is this backlog's execution track — ea
 |---|---|---|
 | 1 | Cargodist / linkgraph | **S1** (solver) + **S2** (UI: viewport overlay + smallmap LINKSTATS, cross-ref'd from GAP_SCREENS `WC_SMALLMAP`) |
 | 3 | Aircraft-tick FTA integration | **S3** |
-| 6 | Company bankruptcy / buyout | **S4** (also unblocks GAP_SCREENS' implied `WC_BUY_COMPANY`, company face/livery windows) |
+| ~~6~~ | ~~Company bankruptcy / buyout~~ | **S4 shipped v0.61.0-s4** |
 | 7 | Player timetable editing | **S5** (5 commands) — the window half is GAP_SCREENS backlog row 7, wired together in S5 |
 | 8 | `.sav` import slice 2 | **S6** |
 | 9 | Generic objects | **S6** (also unblocks the `WC_BUILD_OBJECT` picker, folded into RUN U's **U3** build-picker phase) |

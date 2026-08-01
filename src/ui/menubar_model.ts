@@ -72,6 +72,10 @@ export function buildMenubarModel(): Menu[] {
         { id: 'win.subsidies', label: 'Subsidies', icon: 'subsidies' },
         { id: 'win.company', label: 'Company', icon: 'company' },
         { id: 'win.costats', label: 'Co Stats', icon: 'costats' },
+        // S4 (spec 58): company lifecycle.
+        { id: 'win.companycolour', label: 'Co Colour', icon: 'company' },
+        { id: 'win.companyface', label: 'Co Face', icon: 'company' },
+        { id: 'win.buycompany', label: 'Buy Company', icon: 'company' },
       { id: 'win.infrastructure', label: 'Infrastructure', icon: 'infrastructure' },
         sep(),
         { id: 'win.fleet', label: 'Fleet', icon: 'fleet' },

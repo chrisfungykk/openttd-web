@@ -14,6 +14,8 @@ import {
 const HOOK_IDS = new Set([
   'build.land', 'build.rail', 'build.road', 'build.water', 'build.air', 'build.editor',
   'win.news', 'win.newssettings', 'win.finances', 'win.graphs', 'win.subsidies', 'win.company', 'win.costats',
+  // S4 (spec 58): company lifecycle windows.
+  'win.companycolour', 'win.companyface', 'win.buycompany',
   'win.infrastructure', 'win.fleet', 'win.buildvehicle', 'win.vehicleview',
   'win.depots', 'win.groups', 'win.autoreplace',
   'win.towns', 'win.stations',

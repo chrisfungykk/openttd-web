@@ -24,6 +24,7 @@ import { Ship, Aircraft, bumpWaterAirIds, type WaterAirManagerState } from './wa
 import { ROAD_ENGINES } from './data/road_engines';
 import { SHIP_ENGINES, AIRCRAFT_ENGINES } from './data/water_air_engines';
 import { DEFAULT_GROUP, type GroupManagerState } from './groups';
+import { Company } from './companies';
 import type { AutoreplaceSettings, EngineRenew } from './autoreplace';
 
 // Version 4 (P13c) persists road vehicles / ships / aircraft, which were hashed
@@ -47,7 +48,10 @@ import type { AutoreplaceSettings, EngineRenew } from './autoreplace';
 // v8 (V4 climate): the derived arctic snow line. Tropic zones and the snow
 // overlay bit ride along inside the existing `type`/m3 map arrays, so only the
 // scalar is new; pre-v8 saves fall back to DEF_SNOWLINE_HEIGHT.
-export const SAVE_VERSION = 8;
+// v9 (S4): the company registry (money/loan/face/livery/bankruptcy state per
+// company), written only when `companiesEnabled`. Pre-v9 saves load with the
+// registry empty and the flag off, i.e. the single implicit company.
+export const SAVE_VERSION = 9;
 /** Oldest save version this build can load. */
 const MIN_SAVE_VERSION = 4;
 
@@ -153,6 +157,20 @@ interface SaveData {
   groups?: GroupManagerState | undefined;
   /** pY: the renew list + company autoreplace settings; omitted while inert. */
   autoreplace?: { rules: EngineRenew[]; settings: AutoreplaceSettings } | undefined;
+  /**
+   * v9 (S4): the company registry, written only when `companiesEnabled` — a
+   * single-company save keeps the v8 shape exactly.
+   */
+  companies?: {
+    list: {
+      id: number; money: number; loan: number; maxLoan: number; isAi: boolean;
+      name: string; face: { style: number; bits: number }; colour: number;
+      livery: import('./companies').Livery[];
+      monthsOfBankruptcy: number; bankruptAsked: number;
+      bankruptValue: number; bankruptTimeout: number;
+      ledger: { cur: EconomyEntry; old: EconomyEntry[]; numValid: number; valueHistory: number[]; perfHistory: number[] };
+    }[];
+  } | undefined;
 }
 
 export function saveGame(sim: Simulation): Uint8Array {
@@ -390,6 +408,23 @@ export function saveGame(sim: Simulation): Uint8Array {
     // pY: only written once a rule exists or a setting was changed from default.
     autoreplace: (s.trainManager.renewList.size > 0 || s.trainManager.autoreplaceSettings.engineRenew)
       ? { rules: s.trainManager.renewList.toJSON(), settings: { ...s.trainManager.autoreplaceSettings } }
+      : undefined,
+    // S4: only written when the registry is on, so a single-company save is
+    // byte-identical to a v8 one.
+    companies: s.companiesEnabled
+      ? {
+        list: s.companies.all().map((c) => ({
+          id: c.id, money: c.money, loan: c.loan, maxLoan: c.maxLoan, isAi: c.isAi,
+          name: c.name, face: { ...c.face }, colour: c.colour,
+          livery: c.livery.map((l) => ({ ...l })),
+          monthsOfBankruptcy: c.monthsOfBankruptcy, bankruptAsked: c.bankruptAsked,
+          bankruptValue: c.bankruptValue, bankruptTimeout: c.bankruptTimeout,
+          ledger: {
+            cur: c.ledger.cur, old: c.ledger.old, numValid: c.ledger.numValid,
+            valueHistory: c.ledger.valueHistory, perfHistory: c.ledger.perfHistory,
+          },
+        })),
+      }
       : undefined,
   };
 
@@ -699,6 +734,28 @@ export function loadGame(bytes: Uint8Array): Simulation {
   if (data.land) s.land.restore(data.land);
   s.hqTile = data.hqTile ?? null;
   if (data.editorMode) s.editorMode = true;
+
+  // S4: the company registry (v9). Absent in older saves → the flag stays off
+  // and the sim runs as a single implicit company, exactly as before.
+  if (data.companies) {
+    s.companiesEnabled = true;
+    for (const cd of data.companies.list) {
+      const c = new Company(cd.id);
+      c.money = cd.money; c.loan = cd.loan; c.maxLoan = cd.maxLoan; c.isAi = cd.isAi;
+      c.name = cd.name; c.face = { ...cd.face }; c.colour = cd.colour;
+      c.livery = cd.livery.map((l) => ({ ...l }));
+      c.monthsOfBankruptcy = cd.monthsOfBankruptcy;
+      c.bankruptAsked = cd.bankruptAsked;
+      c.bankruptValue = cd.bankruptValue;
+      c.bankruptTimeout = cd.bankruptTimeout;
+      c.ledger.cur = cd.ledger.cur;
+      c.ledger.old = cd.ledger.old;
+      c.ledger.numValid = cd.ledger.numValid;
+      c.ledger.valueHistory = cd.ledger.valueHistory;
+      c.ledger.perfHistory = cd.ledger.perfHistory;
+      s.companies.companies.set(c.id, c);
+    }
+  }
 
   // Industries
   for (const idd of data.industries) {

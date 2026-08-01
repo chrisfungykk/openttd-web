@@ -76,6 +76,10 @@ export const COMMAND_SPECS: readonly CommandSpec[] = [
   { id: 'win.cargochain', category: 'Windows', title: 'Industry chains', defaults: [], keywords: 'cargo chain diagram production' },
   // U7 (spec 53): per-type news display settings.
   { id: 'win.newssettings', category: 'Windows', title: 'Message options', defaults: [], keywords: 'news ticker newspaper notifications' },
+  // S4 (spec 58): company lifecycle windows.
+  { id: 'win.companycolour', category: 'Windows', title: 'Company colour', defaults: [], upstream: 'company_livery', keywords: 'livery colour scheme paint' },
+  { id: 'win.companyface', category: 'Windows', title: 'Company manager face', defaults: [], upstream: 'company_face', keywords: 'president portrait avatar' },
+  { id: 'win.buycompany', category: 'Windows', title: 'Buy company', defaults: [], upstream: 'buy_company', keywords: 'takeover bankrupt merge acquire' },
   { id: 'win.help', category: 'Windows', title: 'Help / about', defaults: [] },
   { id: 'win.hotkeys', category: 'Windows', title: 'Hotkeys', defaults: [], keywords: 'keybinding rebind keyboard' },
   { id: 'win.closeAll', category: 'Windows', title: 'Close all windows', defaults: [WKC_DELETE], upstream: 'delete_windows' },

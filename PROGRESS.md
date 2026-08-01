@@ -4497,3 +4497,64 @@ map coordinates and the plane interpolates between them — wiring those into th
 renderer is a presentation change, not a sim one); helicopter-specific states,
 since our aircraft model has no helicopter flag; and `AirportHasBlock`'s
 multi-block look-ahead across a whole terminal group.
+
+
+## S4 — Company lifecycle: bankruptcy, buyout, face, livery (v0.61.0-s4, 2026-08-01)
+
+GAP_CODE row 6, and the largest structural change in RUN S: the sim has run
+**single-company since P1**. `SimState` owned one `money`/`loan`/`ledger` and
+every command implicitly acted as that company. S4 adds the registry the rest of
+the lifecycle needs (`src/sim/companies.ts`), then the pieces that depend on it.
+
+**The two valuations are three numbers, and confusing them is the classic bug.**
+Asset value counts station facilities and `v->value * 3 >> 1` per vehicle;
+`CalculateCompanyValue` adds money and subtracts the loan; the hostile-takeover
+price adds the loan *back* (the investors want it returned), counts a negative
+balance as further loan, and adds two years of profit priced off the last four
+quarters. Bankruptcy freezes `companyValue(c, includingLoan=false)` — that path
+does not hand the buyer the loan — while a hostile bid is priced live and does.
+
+**The bankruptcy clock's threshold is not `money < 0`.** A company is solvent
+while `money - loan >= -maxLoan`: net debt within one further loan's worth. Past
+that, the counter runs 4 → warn, 7 → offer for sale, 10 → dissolve (i.e. 3, 6
+and 9 months of arrears, since the counter increments first).
+
+**The offer rotation is where the subtlety lives.** `bankruptAsked` is a mask,
+not a count: the bankrupt company sets *its own* bit first ("don't ask the
+owner"), and setting *every* bit is the "asked everyone, give up" sentinel. The
+offer goes to the best performer measured on `old_economy[1]` — the last
+*completed* quarter — and a company already in bankruptcy proceedings is never
+asked to rescue another. `bankruptTimeout -= MAX_COMPANIES` per step is how
+upstream converts "this company is ticked once every MAX_COMPANIES ticks" into a
+wall-clock quarter, so our `OnTick_Companies` keeps the same round-robin.
+
+`CmdBuyCompany` silently downgrades a hostile bid against a company that already
+offered itself to you — otherwise you would pay the higher live price for
+something already on the table at a frozen one.
+
+UI: `WC_BUY_COMPANY` (the GAP_SCREENS "✗" row), the livery window with its five
+tab groups and per-scheme colour dropdowns, and the manager-face editor. Two
+things the QA screenshots caught. The swatches first drew grey because I had
+hand-written a `Colours` → palette-index table; `render/palette.ts` already had
+the ported `COLOUR_GRADIENT`, so the swatch index is now *derived* from it
+(shade 5) and the two cannot drift. And the face controls were labelled by UI
+slot, which is wrong — slot 9 is Collar on style 1 and Earring on style 2 — so
+each `FaceVar` now carries its own `STR_FACE_*` name.
+
+`GetActiveFaceVars` matters more than it looks: a face with no moustache does
+not carry a moustache *style*, so those bits are free and must not be validated
+(or given a control). Validating them rejects perfectly good faces.
+
+Everything is opt-in behind `companiesEnabled`, which stays off until a company
+window opens; the registry is hashed and saved (v9) only when on, so the
+determinism corpus is byte-identical.
+
+Gate: typecheck · lint · **1647 tests** · determinism · build · 8/8 screenshot
+scenes · 14/14 S4 QA checks (`tools/qa-s4.mjs`). Spec `docs/spec/58-company-lifecycle.md`.
+
+**Deferred, documented:** face *rendering* (the tables are transcribed and
+validated, but drawing needs the OpenGFX face sprites composited in layer order
+— a RUN P concern); per-object ownership, so a buyout transfers the balance
+sheet and dissolves the target rather than re-owning stations and vehicles;
+AI behaviour, since nothing creates AI companies automatically; and
+`CmdCompanyCtrl`'s network/allowlist actions, which have no meaning here.

@@ -37,6 +37,10 @@ import { registerDragCommands } from './commands/drag';
 import { registerDemolishCommands } from './commands/demolish';
 import { registerSignCommands } from './commands/signs';
 import { registerEditorCommands } from './commands/editor';
+import { registerCompanyCommands, dissolveCompany } from './commands/company';
+import { NewsType } from './news';
+import { DAY_TICKS } from './tick';
+import { checkBankrupt, stepTakeover, takeOverTimeout, checkTakeoverVehicleLimit, MAX_COMPANIES } from './companies';
 import { applyGrfToState } from './newgrf_apply';
 import { TgpGenerator, DEFAULT_TGP, TgpSettings } from './tgp';
 import { applyHeightmap, type HeightmapOptions } from './heightmap';
@@ -158,6 +162,7 @@ export class Simulation {
       registerVehicleManageCommands();
       registerGroupCommands();
       registerAutoreplaceCommands();
+      registerCompanyCommands();
       commandsRegistered = true;
     }
     this.state = new GameState(seed, opts);
@@ -283,6 +288,8 @@ export class Simulation {
       // 0/3/6/9 (P12c; CompaniesGenStatistics, economy.cpp:677). Year-end rolls
       // per-vehicle profit to profit_last_year (vehicle.cpp:3025).
       if (s.economy.month % 3 === 0) s.ledger.newQuarter(s.companyValue(), s.performanceRating().total);
+      // S4: the monthly bankruptcy clock (CompanyCheckBankrupt, economy.cpp:641-646).
+      if (s.companiesEnabled) this.companiesMonthly();
       if (cal.newYear) s.trainManager.rollProfitYear();
       // Town authority counters (P10b) decay monthly.
       s.townManager.authorityMonthly();
@@ -304,7 +311,56 @@ export class Simulation {
       }
     }
 
+    // S4: the takeover-offer rotation (`OnTick_Companies`, company_cmd.cpp:768).
+    if (s.companiesEnabled) this.companiesTick();
+
     s.tick++;
+  }
+
+  /**
+   * `CompaniesGenStatistics`' bankruptcy pass (economy.cpp:641-646), once per
+   * company per month. Company 0's balance mirrors the implicit single-company
+   * money/loan, so a solvent player never enters the clock.
+   */
+  private companiesMonthly(): void {
+    const s = this.state;
+    const c0 = s.companies.get(0);
+    if (c0) { c0.money = s.money; c0.loan = s.loan; }
+    for (const c of s.companies.all()) {
+      const ev = checkBankrupt(c, (x) => s.companyValueFor(x, false));
+      if (ev.kind === 'warned') {
+        s.news.add(NewsType.CompanyInfo, s.tick, c.id, 'company_in_trouble');
+      } else if (ev.kind === 'forSale') {
+        s.news.add(NewsType.CompanyInfo, s.tick, c.id, 'company_for_sale');
+      } else if (ev.kind === 'dissolve') {
+        s.news.add(NewsType.CompanyInfo, s.tick, c.id, 'company_bankrupt');
+        dissolveCompany(s, c);
+      }
+    }
+  }
+
+  /**
+   * `OnTick_Companies` (company_cmd.cpp:768-781): one company per tick,
+   * round-robin, and only those with an open bankruptcy offer do any work.
+   * The round-robin is what makes `bankruptTimeout -= MAX_COMPANIES` line up
+   * with a wall-clock quarter.
+   */
+  private companiesTick(): void {
+    const s = this.state;
+    const c = s.companies.get(s.tick % MAX_COMPANIES);
+    if (!c || c.bankruptAsked === 0) return;
+    const limits = { trains: 5000, road: 5000, ships: 5000, aircraft: 200 };
+    const mine = s.companyAssets(c.id).vehicleCounts;
+    const candidates = s.companies.all()
+      .filter((o) => o.id !== c.id)
+      .map((o) => ({
+        id: o.id,
+        // `old_economy[1].performance_history` — the last *completed* quarter.
+        performance: o.ledger.perfHistory[1] ?? 0,
+        withinVehicleLimit: checkTakeoverVehicleLimit(s.companyAssets(o.id).vehicleCounts, mine, limits),
+        goingBankrupt: o.bankruptAsked !== 0,
+      }));
+    stepTakeover(c, candidates, takeOverTimeout(DAY_TICKS));
   }
 
   /** Advance by n ticks. */
@@ -322,6 +378,16 @@ export class Simulation {
     h.u32(s.rng.interactiveRandom.state[0]).u32(s.rng.interactiveRandom.state[1]);
     h.u32(s.money >>> 0);
     h.u32(s.loan >>> 0);
+    // S4: the company registry is hashed only when it exists, so single-company
+    // runs (and every pinned fixture) are byte-identical.
+    if (s.companiesEnabled) {
+      for (const c of s.companies.all()) {
+        h.u32(c.id).u32(c.money >>> 0).u32(c.loan >>> 0);
+        h.u32(c.colour | 0).u32(c.face.style | 0).u32(c.face.bits >>> 0);
+        h.u32(c.monthsOfBankruptcy | 0).u32(c.bankruptAsked >>> 0);
+        h.u32(c.bankruptValue >>> 0).u32(c.bankruptTimeout | 0);
+      }
+    }
     for (const rv of s.roadVehicles.vehicles.values()) {
       h.u32(rv.id);
       h.u32(rv.state);

@@ -167,7 +167,7 @@ Upstream `WID_BRAS_*`: PLATFORM_DIR_X/Y, PLATFORM_NUM_1..7, PLATFORM_LEN_1..7, P
 - **WC_COMPANY_INFRASTRUCTURE** — company_gui.cpp: `WID_CI_LIST/SCROLLBAR` (rail/road/station/airport counts + monthly upkeep). missing.
 - **WC_SELECT_COMPANY_LIVERY / WC_COMPANY_COLOUR** — `WID_SCL_CLASS_GENERAL/RAIL/ROAD/SHIP/AIRCRAFT, GROUPS_*, PRI/SEC_COL_DROPDOWN, MATRIX`. missing.
 - **WC_COMPANY_MANAGER_FACE** — face designer (`WID_C_FACE`+face bits). missing.
-- **WC_BUY_COMPANY** — `WID_BC_FACE/QUESTION/NO/YES`. missing (no bankruptcy/buyout sim).
+- **WC_BUY_COMPANY** — `WID_BC_FACE/QUESTION/NO/YES`. **shipped S4** (`src/ui/pix/window_buycompany.ts`); the portrait is a placeholder until the face sprites land (spec 58 §9).
 - **WC_CUSTOM_CURRENCY** — settings_gui.cpp CustomCurrencyWindow (rate/separator/prefix/suffix/year fields). missing.
 
 ---

@@ -29,6 +29,10 @@ import { SubsidyManager } from './subsidy';
 import { NewsManager, NewsType } from './news';
 import { CompanyLedger } from './ledger';
 import {
+  CompanyManager, MAX_COMPANIES, assetValue, companyValueOf, hostileTakeoverValue,
+  type Company, type CompanyAssets,
+} from './companies';
+import {
   performanceRating, companyAssetValue, companyValue,
   type ScoreStats, type RatingResult,
 } from './rating';
@@ -104,6 +108,14 @@ export class GameState {
    * feeds performanceRating + companyValue. Observational (not in sim.hash()).
    */
   readonly ledger = new CompanyLedger();
+
+  /**
+   * S4 (spec 58): the multi-company registry. Empty and inert until
+   * `enableCompanies()`, so the single-company sim and the determinism corpus
+   * are untouched.
+   */
+  readonly companies = new CompanyManager();
+  companiesEnabled = false;
 
   /** News event log (P17e) — observational, wired to crashes/subsidies/etc. */
   readonly news = new NewsManager();
@@ -187,6 +199,69 @@ export class GameState {
   }
 
   /** Turn subsidies on (offers appear monthly; awarded routes pay ×3). */
+  /**
+   * S4 (spec 58): turn on the multi-company registry. Opt-in — off, the sim
+   * keeps its single implicit company and the determinism corpus is untouched.
+   * `count` companies are seeded, and company 0 mirrors the implicit one's
+   * money/loan so the existing finance UI keeps reading the same numbers.
+   */
+  enableCompanies(count = 2): void {
+    this.companiesEnabled = true;
+    for (let i = 0; i < Math.min(count, MAX_COMPANIES); i++) {
+      const c = this.companies.create(i > 0);
+      if (!c) break;
+      if (i === 0) { c.money = this.money; c.loan = this.loan; c.maxLoan = this.maxLoan; }
+    }
+  }
+
+  /** The company acting on commands — company 0 until multi-company UI lands. */
+  get localCompany(): Company | null {
+    return this.companiesEnabled ? this.companies.get(0) : null;
+  }
+
+  /** `CalculateCompanyAssetValue`'s inputs for one company (spec 58 §2). */
+  companyAssets(id: number): CompanyAssets {
+    // Until per-object ownership lands, only company 0 owns the world; every
+    // other company starts empty and grows only through a buyout.
+    const mine = id === 0;
+    const vehicleValues: number[] = [];
+    if (mine) {
+      for (const t of this.trainManager.trains.values()) {
+        if (t.parts.length === 0) continue;
+        let v = 0;
+        for (const p of t.parts) v += engineBuyCost(p.spec, (base) => this.prices.computeBase(base));
+        vehicleValues.push(v);
+      }
+    }
+    return {
+      stationFacilities: mine ? this.stationManager.stations.size : 0,
+      vehicleValues,
+      vehicleCounts: {
+        trains: mine ? this.trainManager.trains.size : 0,
+        road: mine ? this.roadVehicles.vehicles.size : 0,
+        ships: mine ? this.waterAir.ships.size : 0,
+        aircraft: mine ? this.waterAir.aircraft.size : 0,
+      },
+    };
+  }
+
+  /** The station-value price base shared by both valuations (pricebase.h:11). */
+  stationValuePrice(): number {
+    return Math.max(1, Math.floor((100 * this.prices.inflationPrices) / (1 << 19)));
+  }
+
+  /** `CalculateCompanyValue(c, includingLoan)` for a registry company. */
+  companyValueFor(c: Company, includingLoan = true): number {
+    const assets = assetValue(this.companyAssets(c.id), this.stationValuePrice());
+    return companyValueOf(assets, c.money, c.loan, includingLoan);
+  }
+
+  /** `CalculateHostileTakeoverValue(c)` (economy.cpp:161-192). */
+  hostileTakeoverValueFor(c: Company): number {
+    const assets = assetValue(this.companyAssets(c.id), this.stationValuePrice());
+    return hostileTakeoverValue(assets, c.money, c.loan, c.ledger.old);
+  }
+
   enableSubsidies(): void {
     this.subsidyManager = new SubsidyManager(this.seed);
     // Route subsidy offers/awards/expiries to the news log (P17e).

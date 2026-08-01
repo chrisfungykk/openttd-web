@@ -122,6 +122,10 @@ import { openHotkeyWindow, type HotkeyRow } from '../ui/pix/window_hotkeys';
 import { openBuildVehicle } from '../ui/pix/window_buildvehicle';
 // U5 (spec 51): the settings tree.
 import { openSettingsTree } from '../ui/pix/window_settings_tree';
+import { openBuyCompany } from '../ui/pix/window_buycompany';
+import { openCompanyColour } from '../ui/pix/window_companycolour';
+import { openCompanyFace } from '../ui/pix/window_companyface';
+import { buyCompanyView, type Company as SimCompany } from '../ui/company_windows';
 // U6 (spec 52): the extra viewport + the industry cargo chain.
 import { openExtraViewport } from '../ui/pix/window_extraviewport';
 import { openCargoChain } from '../ui/pix/window_cargochain';
@@ -1054,6 +1058,52 @@ async function startGame(sim: Simulation, veil: HTMLElement, visualTier: VisualT
     openOnce('editor', () => openEditorToolbar(pixMgr, {
       setTool, submit: submitCmd, isEditor: () => sim.state.editorMode,
     }));
+
+  // ---- S4 (spec 58): company lifecycle windows ----
+  // The registry is opt-in; opening one of these windows is the opt-in, so the
+  // player who never touches them runs the single-company sim as before.
+  const ensureCompanies = (): void => {
+    if (!sim.state.companiesEnabled) sim.state.enableCompanies(3);
+  };
+  const localCompany = (): SimCompany => {
+    ensureCompanies();
+    return sim.state.companies.get(0)!;
+  };
+  const openCompanyColourWindow = (): void => {
+    ensureCompanies();
+    openOnce('companycolour', () => openCompanyColour(pixMgr, localCompany, {
+      setColour: (scheme, primary, colour) =>
+        submitCmd('set_company_colour', { scheme, primary: primary ? 1 : 0, colour }),
+    }));
+  };
+  const openCompanyFaceWindow = (): void => {
+    const c = localCompany();
+    openOnce('companyface', () => openCompanyFace(pixMgr, { ...c.face }, {
+      setFace: (style, bits) => submitCmd('set_company_face', { style, bits }),
+      // The face roll is presentation-side, so it uses the UI's own randomness
+      // rather than the sim RNG — a face never feeds the determinism hash.
+      random: () => (Math.random() * 0x100000000) >>> 0,
+    }));
+  };
+  /**
+   * The buy-company dialog. Opened for whichever rival has offered itself to
+   * company 0; failing that, the first AI rival, as a hostile bid.
+   */
+  const openBuyCompanyWindow = (): void => {
+    ensureCompanies();
+    const s = sim.state;
+    const rivals = s.companies.all().filter((c) => c.id !== 0);
+    const offered = rivals.find((c) => (c.bankruptAsked & 1) !== 0);
+    const target = offered ?? rivals.find((c) => c.isAi);
+    if (!target) return;
+    const hostile = offered === undefined;
+    const price = hostile ? s.hostileTakeoverValueFor(target) : target.bankruptValue;
+    openOnce('buycompany', () => openBuyCompany(
+      pixMgr,
+      buyCompanyView(target, price, hostile),
+      { buy: (id, h) => submitCmd('buy_company', { target: id, hostile: h ? 1 : 0 }) },
+    ));
+  };
   // Phase C: unified top menu bar (Build / Windows / View / Game). Replaces the
   // two pix strips (toolbar_build + toolbar_windows). Hook fns fire on click,
   // after the `__open*` globals below are assigned, so referencing them lazily
@@ -1268,6 +1318,11 @@ async function startGame(sim: Simulation, veil: HTMLElement, visualTier: VisualT
     'win.extraviewport': openExtraViewportWindow,
     'win.cargochain': openCargoChainWindow,
     'win.newssettings': openNewsSettingsWindow,
+    // S4 (spec 58): the company lifecycle windows. They need the registry, so
+    // opening one turns it on — the flag is opt-in and this is the opt-in.
+    'win.companycolour': openCompanyColourWindow,
+    'win.companyface': openCompanyFaceWindow,
+    'win.buycompany': openBuyCompanyWindow,
     'win.buildvehicle': openBuildTrain,
     'win.vehicleview': () => {
       // Follow whichever train exists; the fleet list is where a specific one
