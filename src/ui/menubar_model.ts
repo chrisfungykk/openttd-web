@@ -74,6 +74,9 @@ export function buildMenubarModel(): Menu[] {
       { id: 'win.infrastructure', label: 'Infrastructure', icon: 'infrastructure' },
         sep(),
         { id: 'win.fleet', label: 'Fleet', icon: 'fleet' },
+        // U4 (spec 50): the buy-vehicle window + the follow-cam vehicle view.
+        { id: 'win.buildvehicle', label: 'New vehicles', icon: 'fleet' },
+        { id: 'win.vehicleview', label: 'Vehicle view', icon: 'fleet' },
       { id: 'win.depots', label: 'Depots', icon: 'depots' },
         { id: 'win.groups', label: 'Groups', icon: 'groups' },
         { id: 'win.autoreplace', label: 'Autoreplace', icon: 'autoreplace' },

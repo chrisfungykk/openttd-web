@@ -68,6 +68,9 @@ export const COMMAND_SPECS: readonly CommandSpec[] = [
   { id: 'win.signs', category: 'Windows', title: 'Sign list', defaults: [], upstream: 'sign_list' },
   { id: 'win.landinfo', category: 'Windows', title: 'Land area information', defaults: [], upstream: 'land_info' },
   { id: 'win.hangar', category: 'Windows', title: 'Hangars', defaults: [] },
+  // U4 (spec 50): the buy-vehicle window and the vehicle view (follow-cam).
+  { id: 'win.buildvehicle', category: 'Windows', title: 'New rail vehicles', defaults: [], keywords: 'buy engine train purchase' },
+  { id: 'win.vehicleview', category: 'Windows', title: 'Vehicle view', defaults: [], keywords: 'follow camera track' },
   { id: 'win.help', category: 'Windows', title: 'Help / about', defaults: [] },
   { id: 'win.hotkeys', category: 'Windows', title: 'Hotkeys', defaults: [], keywords: 'keybinding rebind keyboard' },
   { id: 'win.closeAll', category: 'Windows', title: 'Close all windows', defaults: [WKC_DELETE], upstream: 'delete_windows' },

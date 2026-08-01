@@ -116,6 +116,12 @@ import { keycodeFromEvent, keycodeLabel, WKC_ESC, WKC_DELETE, WKC_NONE } from '.
 import { CommandPalette } from '../ui/command_palette';
 import type { PaletteEntry } from '../ui/palette_model';
 import { openHotkeyWindow, type HotkeyRow } from '../ui/pix/window_hotkeys';
+// U4 (spec 50): buy-vehicle window + vehicle view (follow-cam).
+import { openBuildVehicle } from '../ui/pix/window_buildvehicle';
+import { openVehicleView } from '../ui/pix/window_vehicleview';
+import { VehType, type EngineRow } from '../ui/engine_list';
+import { FollowCam, type VehicleViewState } from '../ui/vehicle_view';
+import { engineBuyCost } from '../sim/data/rail_engines';
 // U3 (spec 49): build pickers.
 import { openStationPicker } from '../ui/pix/picker_station';
 import { openSignalPicker } from '../ui/pix/picker_signal';
@@ -623,6 +629,148 @@ async function startGame(sim: Simulation, veil: HTMLElement, visualTier: VisualT
       money,
     }));
 
+  // ---- U4 (spec 50): buy-vehicle window + vehicle view ----
+  /**
+   * The first rail depot on the map. The buy window is roster-first (upstream's
+   * `WC_BUILD_VEHICLE` opened from the toolbar has no depot either — it buys
+   * into the depot the player last used); the depot window remains the way to
+   * target a specific one.
+   */
+  const firstRailDepot = (): number | null => {
+    const s = sim.state;
+    const held = [...s.trainManager.trains.values()]
+      .find((t) => t.state === TrainState.InDepot)?.depotTile;
+    if (held !== undefined) return held;
+    for (let t = 0; t < map.size; t++) {
+      if (map.getTileType(t) === TileType.Railway && (map.m5[t]! >> 6) === 3) return t;
+    }
+    return null;
+  };
+  const priceOf = (base: number): number => sim.state.prices.computeBase(base);
+  const priceRunning = (base: number): number =>
+    sim.state.prices.computeBase(base, 'running');
+  /** Rail roster → the flat `EngineRow` the buy window works over. */
+  const trainEngineRows = (): EngineRow[] =>
+    sim.state.trainManager.roster.map((sp, i) => {
+      const row: EngineRow = {
+        id: i,
+        name: sp.name,
+        cost: engineBuyCost(sp, priceOf),
+        speed: sp.maxSpeed,
+        power: sp.power,
+        weight: sp.weight,
+        runningCost: engineRunningCost(sp, priceRunning),
+        capacity: sp.capacity,
+        cargo: sp.cargo,
+        introDate: sp.introDate,
+        // Our roster has no per-engine max reliability; RELIABILITY_START is
+        // upstream's starting value for every engine (breakdown.ts:20).
+        reliability: 0x7ae0,
+        lifeYears: sp.lifeLength,
+        railType: ['Rail', 'Electrified', 'Monorail', 'Maglev'][sp.railType] ?? 'Rail',
+        isWagon: sp.vehType === RailVehType.Wagon,
+      };
+      return row;
+    });
+  const openBuildTrain = (): void =>
+    openOnce('buildvehicle:train', () => openBuildVehicle(pixMgr, {
+      type: VehType.Train,
+      title: 'New Rail Vehicles',
+      engines: trainEngineRows,
+      onBuild: (id) => {
+        // Buy into the first rail depot on the map — the depot window is where
+        // a specific depot is chosen; this is the roster-first entry point.
+        const depot = firstRailDepot();
+        if (depot === null) {
+          void openErrorWindow(pixMgr, 'Build a rail depot first');
+          return;
+        }
+        submitCmd('buy_vehicle', { depot, engine: id });
+      },
+      money,
+    }));
+
+  // Follow-cam: the vehicle-view window's stand-in for upstream's viewport
+  // widget (spec 50 §4). The render loop re-centres on the tracked vehicle.
+  const followCam = new FollowCam();
+  const vehiclePos = (type: VehType, id: number): { x: number; y: number } | null => {
+    const s = sim.state;
+    const tileOf = (t: number | undefined): { x: number; y: number } | null =>
+      t === undefined ? null : { x: map.tileX(t), y: map.tileY(t) };
+    if (type === VehType.Train) {
+      const t = s.trainManager.trains.get(id);
+      if (!t) return null;
+      // A moving train's head is its current path piece; in a depot it is the
+      // depot tile (the renderer reads the same two sources).
+      return tileOf(t.path[t.headPiece]?.tile ?? t.depotTile);
+    }
+    if (type === VehType.Road) {
+      const rv = s.roadVehicles.vehicles.get(id);
+      return rv ? tileOf(rv.path[rv.pathIdx]) : null;
+    }
+    if (type === VehType.Ship) {
+      const sh = s.waterAir.ships.get(id);
+      return sh ? tileOf(sh.path[sh.pathIdx] ?? sh.path[0]) : null;
+    }
+    const ac = s.waterAir.aircraft.get(id);
+    if (!ac) return null;
+    const st = s.stationManager.stations.get(ac.destStation ?? -1);
+    return tileOf(st?.platformTiles[0]);
+  };
+  const openVehicleViewWindow = (type: VehType, id: number): void => {
+    followCam.follow(type, id);
+    openOnce('vehicleview', () => openVehicleView(pixMgr, {
+      type,
+      state: (): VehicleViewState | null => {
+        const p = vehiclePos(followCam.type, followCam.id ?? -1);
+        if (!p) return null;
+        const s = sim.state;
+        const t = followCam.type === VehType.Train
+          ? s.trainManager.trains.get(followCam.id ?? -1) : undefined;
+        return {
+          id: followCam.id ?? -1,
+          type: followCam.type,
+          name: `${['Train', 'Road Vehicle', 'Ship', 'Aircraft'][followCam.type]} #${followCam.id}`,
+          x: p.x,
+          y: p.y,
+          speed: t?.speed.curSpeed ?? 0,
+          status: t
+            ? (t.state === TrainState.InDepot ? 'In depot'
+              : t.crashCtr > 0 ? 'Crashed'
+              : t.breakdownFlag ? 'Broken down' : 'Running')
+            : 'Running',
+          profitThisYear: t?.profitThisYear ?? 0,
+          reliability: t?.breakdown?.reliability ?? 0x7ae0,
+        };
+      },
+      onAction: (action) => {
+        const id2 = followCam.id ?? -1;
+        const kind = ['train', 'road', 'ship', 'air'][followCam.type] ?? 'train';
+        if (action === 'locate') {
+          const p = vehiclePos(followCam.type, id2);
+          if (p) cam.centerOn(p.x, p.y);
+        } else if (action === 'startStop') {
+          submitCmd('vehicle_start_stop', { kind, id: id2 });
+        } else if (action === 'depot') {
+          submitCmd('send_to_depot', { kind, id: id2 });
+        } else if (action === 'turn') {
+          submitCmd('rv_turn', { id: id2 });
+        } else if (action === 'reverse') {
+          submitCmd('train_reverse', { train: id2 });
+        } else if (action === 'clone') {
+          submitCmd('clone_vehicle', { kind, id: id2 });
+        } else if (action === 'orders') {
+          gwin['__openOrders']!(id2);
+        } else if (action === 'details') {
+          gwin['__openVehicleDetails']!(id2);
+        }
+      },
+      onFollow: (on) => { if (on) followCam.follow(type, id); else followCam.stop(); },
+      following: () => followCam.active,
+      money,
+    }));
+  };
+
   const openLand = (): void =>
     openOnce('land', () => openLandToolbar(pixMgr, {
       setTool, openSigns,
@@ -880,6 +1028,14 @@ async function startGame(sim: Simulation, veil: HTMLElement, visualTier: VisualT
     'game.speed': () => toolbar.cycleSpeed(),
     'win.signs': openSigns,
     'win.hangar': openHangar,
+    'win.buildvehicle': openBuildTrain,
+    'win.vehicleview': () => {
+      // Follow whichever train exists; the fleet list is where a specific one
+      // is chosen (upstream opens this window from a vehicle row too).
+      const t0 = [...sim.state.trainManager.trains.values()][0];
+      if (!t0) { void openErrorWindow(pixMgr, 'No vehicle to view'); return; }
+      openVehicleViewWindow(VehType.Train, t0.id);
+    },
     'win.landinfo': () => gwin['__openLandInfo']!(),
     'win.hotkeys': openHotkeys,
     'win.closeAll': () => pixMgr.closeAll(),
@@ -2090,6 +2246,15 @@ async function startGame(sim: Simulation, veil: HTMLElement, visualTier: VisualT
       }
     }
 
+    // U4 (spec 50 §4): the vehicle-view window's follow-cam. Upstream's widget
+    // is a real viewport; ours re-centres the main camera on the tracked
+    // vehicle each frame, which conveys the same thing through the camera we
+    // already have.
+    if (followCam.active) {
+      const p = vehiclePos(followCam.type, followCam.id ?? -1);
+      if (p) cam.centerOn(p.x, p.y);
+      else followCam.stop(); // the vehicle is gone
+    }
     cam.tick(dt / 1000);
     retro?.setCameraAzimuth(cam.azimuth); // V1a: keep billboards facing the current view
     // V1c: in retro tier the vehicle renderers double as collectors — they own

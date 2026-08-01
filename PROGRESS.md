@@ -3981,3 +3981,74 @@ plus prospecting) is a setting we do not model. The town-name editbox needs a
 text-entry widget the pix engine still lacks (U5's settings tree is where one
 first pays for itself), and `WC_BUILD_OBJECT` / `WC_BUILD_HOUSE` wait on the
 generic-object tiles RUN S6 adds.
+
+### U4 — Vehicle windows (tag v0.53.0-u4)
+
+Spec `docs/spec/50-vehicle-windows.md`. The Roadmap v4 U4 card: the buy-vehicle
+window's missing spec panel / sort / filter / hide rows, and the vehicle-view
+window (`WC_VEHICLE_VIEW`, backlog row 12).
+
+**Buy-vehicle (`WID_BV_*`).** All eleven upstream sorters
+(`build_vehicle_gui.cpp:112-440`) with the per-type criteria table
+(`:491-540` — ships and aircraft drop power, tractive effort and
+power-vs-running-cost, because they have no power). Two upstream properties do
+real work and are what the oracle pins: **every** sorter tie-breaks on
+`EngineNumberSorter`, which is what makes the order total; and
+`_engine_sort_direction` flips the *comparison* rather than reversing the list,
+so descending is not the reverse of ascending — tied entries keep ascending ids
+either way.
+
+`EnginePowerVsRunningCostSorter` (`:278-310`) is the one with structure, and it
+is ported branch for branch: a zero running cost wins outright in either
+direction, two zero-cost engines compare on power, and two *powerless* engines
+fall back to the **reversed** running-cost sorter — upstream's way of preserving
+the old wagon ordering.
+
+The panel is `DrawVehiclePurchaseInfo` (`:623-940`), emitting exactly the rows
+upstream emits per type: no railtype row outside trains, no power or tractive
+effort for ships and aircraft, no running-cost row for a free-to-run engine.
+Cargo filter is `CF_ANY` / `CF_NONE` / a cargo id; the hidden-engine set is a
+presentation-only preference in `localStorage` (we have no NewGRF variants, so
+"hidden" means the player hid it) and never reaches the sim hash.
+
+**Vehicle view (`WID_VV_*`).** Upstream's widget is a real viewport; we have no
+render-to-texture, so the viewport slot is a **follow-cam** — the render loop
+re-centres the main camera on the tracked vehicle each frame and stops when the
+vehicle disappears. The action row is upstream's, including the selection-widget
+logic: road vehicles swap refit for turn-around (`WID_VV_SELECT_REFIT_TURN`),
+and only trains get reverse (`WID_VV_FORCE_PROCEED_SEL`). Every button routes to
+a command the P-run vehicle-management phase already added.
+
+**Two fidelity gaps the phase caught.**
+
+1. **Percentages were computed the obvious way, not upstream's.** Reliability
+   renders through `ToPercent16` (`core/math_func.hpp:296-300`), which is
+   `i * 101 >> 16` — *not* `i * 100 / 65535`. They disagree by a point over much
+   of the range: `RELIABILITY_START` is the 48% its own upstream comment states
+   under the real formula, and 47% under the naive one.
+2. **Rail lists sort in two blocks, not one.** The first screenshot showed
+   wagons intermixed with engines. `GenerateBuildTrainList` (`:1437-1446`) runs
+   `TrainEnginesThenWagonsSorter` and *then* two `EngList_SortPartial` calls, one
+   per block — and forces `_engine_sort_direction = false` for the split pass
+   (`:1438`), so wagons stay last even in a descending list.
+
+**QA** (headless, 17/17 checks): the window opens with its list and spec panel
+laid out; the sort pulldown offers all eleven train criteria and re-labels on
+selection; the ascending toggle flips; the cargo filter lists ANY + NONE + the
+roster's 27 cargoes and narrows the list; hiding an engine writes `[29]` to the
+hidden store and the show-hidden toggle lowers; Build reports "no depot" when
+there is none; and after the demo line runs, the vehicle view opens on Train #1
+with the camera centred on the train's own tile, releasing it when the follow
+toggle is turned off. Zero JS errors, 8/8 benchmark scenes clean.
+
+**Gate**: typecheck · lint · **1365 tests** (+42: 42 engine-list / vehicle-view
+model oracles) · determinism 3/3 byte-identical (UI-only) · build green · 8/8
+benchmark scenes · 17/17 U4 QA checks.
+
+**Deferred within U4** (documented in spec 50 §6): `WC_ENGINE_PREVIEW` needs the
+exclusive-offer state machine in `engine.cpp` that our engine model does not
+have; real tractive-effort coefficients need per-railtype acceleration types and
+per-engine NewGRF overrides, so ours uses the default 0.3 coefficient throughout;
+badges are a NewGRF feature (P1/P2); refit-in-order needs the order payload to
+carry a cargo; and vehicle *rename* waits on the same text-entry widget spec 49
+§8 flagged for the town-name box — the button is drawn but inert.
