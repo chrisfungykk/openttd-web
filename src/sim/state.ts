@@ -446,8 +446,12 @@ export class GameState {
         const dst = sm.stations.get(destStation);
         const spec = CARGO_SPECS[cargoType];
         if (!src || !dst || !spec) return 0;
-        // Record the link for cargodist
-        this.linkGraph.recordLink(cargoType, sourceStation, destStation, amount);
+        // Record the link for cargodist. D2 (spec 66 §2): the run's own
+        // duration is the measured travel time, which is what upstream's
+        // capacity-weighted average is built from — a real measurement beats
+        // the refresher's half-max-speed estimate.
+        this.linkGraph.recordLink(cargoType, sourceStation, destStation, amount,
+          Math.max(0, tick - loadTick));
         // Feed any accepting industry in the destination catchment (processing
         // industries convert the input into output goods).
         this.industryManager.deliverCargo(destStation, cargoType, amount);

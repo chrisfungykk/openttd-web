@@ -8,6 +8,7 @@
 import { CommandQueue } from './command';
 import { StateHasher } from './hash';
 import { GameState, GameStateOptions } from './state';
+import type { RefreshConsist, RefreshOrder } from './link_refresh';
 import { TileType } from './map';
 import { clearTileLoop } from './tileloop';
 import {
@@ -164,6 +165,51 @@ function gameDateDays(e: { year: number; month: number; day: number }): number {
   return (e.year - 1920) * 365 + e.month * 30 + e.day;
 }
 
+/**
+ * D2 (spec 66 §6): project the train fleet into the link refresher's inputs.
+ *
+ * A consist's capacities are summed per cargo over its parts — our trains never
+ * refit mid-order, so the vector is constant over the walk, which is exactly the
+ * case upstream's comment at refresh.cpp:159-162 calls out as not needing a
+ * copy. `maxSpeed` is the cached consist speed; a zero means the consist cannot
+ * move, and the refresher creates no links for it (:195).
+ */
+export function trainRefreshInputs(s: GameState): {
+  orders: RefreshOrder[]; consist: RefreshConsist; currentOrder: number;
+}[] {
+  const out: { orders: RefreshOrder[]; consist: RefreshConsist; currentOrder: number }[] = [];
+  for (const train of s.trainManager.trains.values()) {
+    if (train.orders.length === 0) continue;
+    const capacities = new Map<string, number>();
+    for (const part of train.parts) {
+      const cargo = part.spec.cargo;
+      if (!cargo || part.spec.capacity <= 0) continue;
+      capacities.set(cargo, (capacities.get(cargo) ?? 0) + part.spec.capacity);
+    }
+    if (capacities.size === 0) continue;
+    const orders: RefreshOrder[] = train.orders.map((o) => {
+      if (o.type === 'goto_station') {
+        const r: RefreshOrder = { kind: 'station', station: o.tile };
+        if (o.noLoad) r.noLoad = true;
+        if (o.noUnload) r.noUnload = true;
+        return r;
+      }
+      if (o.type === 'conditional') {
+        return o.skipTo === undefined
+          ? { kind: 'conditional' }
+          : { kind: 'conditional', skipTo: o.skipTo };
+      }
+      return { kind: 'depot' };
+    });
+    out.push({
+      orders,
+      consist: { capacities, maxSpeed: train.cache.maxSpeed, hasCargo: train.cargo.length > 0 },
+      currentOrder: train.currentOrder,
+    });
+  }
+  return out;
+}
+
 export interface SimulationOptions extends GameStateOptions {
   /** NewGRFs to apply at boot, in load order (P14h wiring — GRF-selection config). */
   grfs?: Uint8Array[];
@@ -301,6 +347,10 @@ export class Simulation {
       s.prices.recompute();
       s.industryManager.monthlyUpdate();
       s.townManager.currentYear = s.economy.year;
+      // D2 (spec 66): predict this fleet's links from its orders before the
+      // recalc reads the edge map, so a route set up since the last recalc
+      // routes cargo immediately rather than after its first delivery.
+      s.linkGraph.refreshFleet(trainRefreshInputs(s));
       // Cargodist recalc: monthly deterministic join (upstream async interval)
       s.linkGraph.recalc();
       // Engine reliability ages by game month (P4c/P4e).

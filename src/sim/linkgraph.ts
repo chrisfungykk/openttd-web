@@ -20,6 +20,11 @@ import {
   type JobNode, type LinkGraphSettings,
 } from './cargodist';
 import { CARGO_SPECS } from './data/cargo';
+import {
+  refreshLinks, type PredictedLink, type RefreshConsist, type RefreshOrder,
+} from './link_refresh';
+
+export type { PredictedLink, RefreshConsist, RefreshOrder } from './link_refresh';
 
 export interface LinkEdge {
   from: number;
@@ -27,6 +32,58 @@ export interface LinkEdge {
   capacity: number;
   /** Usage recorded since last recalc. */
   usage: number;
+  /**
+   * D2 (spec 66 §2): capacity-weighted sum of travel times, in ticks.
+   * `travelTime()` is `travelTimeSum / capacity` — the average per *unit of
+   * capacity*, not per update, which is why every update path scales by
+   * capacity. 0 means nothing has ever measured this edge.
+   */
+  travelTimeSum: number;
+  /** Has an unrestricted update ever touched this edge (linkgraph.h:44-45)? */
+  unrestricted: boolean;
+  /** Has a restricted one? A link both kinds touched carries both flags. */
+  restricted: boolean;
+}
+
+/** D2: an edge's average travel time in ticks (`TravelTime()`, linkgraph.h:60). */
+export function edgeTravelTime(e: LinkEdge): number {
+  return e.capacity > 0 ? Math.trunc(e.travelTimeSum / e.capacity) : 0;
+}
+
+/**
+ * `LinkGraph::BaseEdge::Update` (linkgraph.cpp:217-244) — D2, spec 66 §2.
+ *
+ * The two zero-guards are not symmetric and both matter. A `travelTimeSum` of 0
+ * means nothing has ever measured this edge, so the new time applies to the
+ * *whole* resulting capacity; a `time` of 0 means this update carries no
+ * measurement, so the existing average is extended over the added capacity.
+ */
+export function updateEdge(
+  e: LinkEdge, capacity: number, usage: number, time: number,
+  mode: { increase: boolean; restricted: boolean },
+): void {
+  if (mode.increase) {
+    if (e.travelTimeSum === 0) {
+      e.travelTimeSum = (e.capacity + capacity) * time;
+    } else if (time === 0) {
+      e.travelTimeSum += Math.trunc(e.travelTimeSum / e.capacity) * capacity;
+    } else {
+      e.travelTimeSum += time * capacity;
+    }
+    e.capacity += capacity;
+    e.usage += usage;
+  } else {
+    if (e.travelTimeSum === 0) {
+      e.capacity = Math.max(e.capacity, capacity);
+      e.travelTimeSum = time * e.capacity;
+    } else if (capacity > e.capacity) {
+      e.travelTimeSum = Math.trunc(e.travelTimeSum / e.capacity) * capacity;
+      e.capacity = capacity;
+    }
+    e.usage = Math.max(e.usage, usage);
+  }
+  if (mode.restricted) e.restricted = true;
+  else e.unrestricted = true;
 }
 
 /**
@@ -49,21 +106,76 @@ export class LinkGraph {
   /** Map extent, for the demand calculator's `base_distance`. */
   mapMaxX = 255;
   mapMaxY = 255;
+  /**
+   * D2 (spec 66): predict links from vehicle orders as well as recording them
+   * from deliveries. Off by default — a predicted edge changes the flow
+   * solution, so every existing game and determinism fixture stays as it was.
+   */
+  refreshEnabled = false;
 
   constructor(private stations: StationManager, private map: GameMap) {}
 
-  /** Record a delivery (vehicle moved cargo from A to B with capacity). */
-  recordLink(cargo: string, from: number, to: number, capacity: number): void {
+  /**
+   * Record a delivery: a vehicle moved cargo from A to B. This is the
+   * `Increase` path (spec 66 §2) — real capacity, real usage, and a measured
+   * travel time when the caller has one.
+   */
+  recordLink(cargo: string, from: number, to: number, capacity: number, time = 0): void {
+    // The measurement is part of D2's opt-in: a non-zero travel time changes
+    // which path the MCF picks for time-routed cargo, so a game that has not
+    // enabled the refresher keeps the pre-D2 `distance × DAY_TICKS` fallback
+    // and its flow solution byte for byte.
+    const measured = this.refreshEnabled ? time : 0;
+    this.applyEdge(cargo, from, to, capacity, capacity, measured, { increase: true, restricted: false });
+  }
+
+  /**
+   * D2 (spec 66): a link the refresher *predicted* from a vehicle's orders,
+   * before anything has moved over it. Usage is 0 — that is the whole
+   * distinction from `recordLink` — and the update is `Refresh`, so repeated
+   * predictions of the same route are idempotent rather than cumulative.
+   */
+  refreshLink(link: PredictedLink): void {
+    this.applyEdge(link.cargo, link.from, link.to, link.capacity, 0, link.time, link.mode);
+  }
+
+  private applyEdge(
+    cargo: string, from: number, to: number, capacity: number, usage: number,
+    time: number, mode: { increase: boolean; restricted: boolean },
+  ): void {
+    if (capacity <= 0) return;
     let g = this.graphs.get(cargo);
     if (!g) this.graphs.set(cargo, (g = new Map()));
     const key = `${from}:${to}`;
-    const edge = g.get(key);
-    if (edge) {
-      edge.capacity = Math.max(edge.capacity, capacity);
-      edge.usage += capacity;
-    } else {
-      g.set(key, { from, to, capacity, usage: capacity });
+    let edge = g.get(key);
+    if (!edge) {
+      // AddEdge (linkgraph.cpp:160-179): travel_time_sum = time * capacity.
+      edge = {
+        from, to, capacity, usage, travelTimeSum: time * capacity,
+        unrestricted: !mode.restricted, restricted: mode.restricted,
+      };
+      g.set(key, edge);
+      return;
     }
+    updateEdge(edge, capacity, usage, time, mode);
+  }
+
+  /**
+   * D2: run the link refresher over one vehicle's orders, folding every
+   * predicted link into the graph. Pure in the vehicle's state — no RNG, no
+   * clock — so the recalc stays a function of recorded state (spec 55 §5).
+   */
+  refreshVehicle(
+    orders: readonly RefreshOrder[], consist: RefreshConsist, startOrder = 0,
+  ): void {
+    refreshLinks(orders, consist, {
+      distance: (a, b) => {
+        const sa = this.stations.stations.get(a);
+        const sb = this.stations.stations.get(b);
+        return sa && sb ? this.stations.distance(sa, sb) : null;
+      },
+      emit: (link) => this.refreshLink(link),
+    }, startOrder);
   }
 
   edgesFor(cargo: string): LinkEdge[] {
@@ -73,6 +185,28 @@ export class LinkGraph {
   /** The distribution type in force for a cargo. */
   typeFor(cargo: string): DistributionType {
     return this.perCargoMode.get(cargo) ?? this.mode;
+  }
+
+  /**
+   * D2 (spec 66 §6): predict links for every train with orders, before the
+   * recalc reads the edge map.
+   *
+   * Upstream runs the refresher when a vehicle *leaves* a station; running it
+   * once per recalc as well is idempotent (every predicted update is `Refresh`,
+   * which is max-based) and makes a save loaded mid-route converge without
+   * waiting for a departure.
+   *
+   * Off unless `refreshEnabled`, so an existing game's edge map — and therefore
+   * every determinism fixture — is unchanged.
+   */
+  refreshFleet(fleet: Iterable<{
+    orders: readonly RefreshOrder[]; consist: RefreshConsist; currentOrder?: number;
+  }>): void {
+    if (!this.refreshEnabled) return;
+    for (const v of fleet) {
+      if (v.orders.length === 0) continue;
+      this.refreshVehicle(v.orders, v.consist, v.currentOrder ?? 0);
+    }
   }
 
   /**
@@ -128,6 +262,10 @@ export class LinkGraph {
         const to = index.get(e.to);
         if (from === undefined || to === undefined) continue;
         job.edges[from]![to]!.capacity = e.capacity;
+        // D2 (spec 66 §6): the measured average feeds the MCF's time metric.
+        // An edge nothing has measured keeps travelTime 0, and spec 55 §4's
+        // Dijkstra falls back to `distance × DAY_TICKS` for it.
+        job.edges[from]![to]!.travelTime = edgeTravelTime(e);
       }
 
       runJob(job);

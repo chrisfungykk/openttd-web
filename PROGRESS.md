@@ -4975,3 +4975,69 @@ is a true zero rather than a modelled one; random triggers, so a randomized
 group's bits never change after resolution; and features other than the four
 vehicle ones — stations, houses and industries carry tile *layouts* rather than
 plain sprite sets, which is a different resolver.
+
+
+## D2 — Link refresher: predicted links + per-edge travel time (v0.69.0-d2, 2026-08-02)
+
+Two of S1's four deferrals, and they turn out to be one deferral seen from two
+ends. Spec 55 §6 recorded that we build link-graph edges from *deliveries* only,
+so a brand-new route does not exist for cargodist until a vehicle has completed a
+run over it — and that our edge travel time falls back to `distance × DAY_TICKS`
+because nothing measures the real thing.
+
+The window a player sees: set up a route, watch the monthly recalc compute demand
+over a graph that does not contain it, and wait. Upstream never has that window,
+because `LinkRefresher` walks the order list and creates the edges up front.
+
+**Predicting is not recording.** A predicted edge carries capacity and *zero
+usage* — usage is what actually moved, and nothing has moved yet. The update mode
+differs too: a delivery is `Increase` (add to what is there), a prediction is
+`Refresh` (raise to at least this), which is what makes running the refresher on
+every recalc idempotent rather than cumulative. That idempotence is load-bearing:
+we run it once per recalc *in addition to* upstream's departure trigger, so a
+save loaded mid-route converges without waiting for a departure.
+
+**Travel time is a capacity-weighted average**, not a per-update one:
+`travel_time_sum / capacity` (linkgraph.h:60). Every update path therefore scales
+by capacity, and the two zero-guards are asymmetric in a way that matters — a
+sum of 0 means nothing has ever measured this edge, so a new time applies to the
+*whole* resulting capacity; a *time* of 0 means this update carries no
+measurement, so the existing average is extended over the added capacity. Miss
+either and raising an edge's capacity silently drops its average, which would
+quietly re-route every time-routed cargo.
+
+The estimate itself is the time to cross the gap at *half* the consist's max
+speed (refresh.cpp:209). A consist whose max speed is 0 creates no links at all —
+the division is the reason, but the behaviour is right anyway.
+
+Two things carry the order walk. The **hop set** `(from, to)` is the termination
+proof, and upstream says outright that it is a heuristic: the order language is
+Turing-complete, so there is no exact answer (refresh.h:51-56). And **`cur` only
+advances on stations**, so a depot between two stations is stepped over and the
+edge A→B is still created — cargo does travel from A to B, the depot visit
+notwithstanding. Conditional orders fork a branch down their skip-to target while
+the main walk continues past, because either could be taken; we do that with an
+explicit queue where upstream copies the refresher recursively.
+
+`CanLeaveWithCargo` is what makes an "unload all + no load" stop break the chain:
+a consist that arrives, empties and cannot reload carries nothing onward.
+
+Opt-in via `refreshEnabled`, off by default, and the *measured* travel time is
+gated on the same flag — a non-zero time changes which path the MCF picks for
+time-routed cargo, so an existing game keeps its flow solution byte for byte.
+
+Gate: typecheck · lint · **2063 tests** · determinism · build · 8/8 screenshot
+scenes · 12/12 D2 QA checks (`tools/qa-d2.mjs`, which builds three stations in
+the running game, predicts a route from an order list alone, and watches
+cargodist route cargo over it before any vehicle has moved).
+Spec `docs/spec/66-link-refresher.md`.
+
+**Deferred, documented:** refit orders (`HandleRefit`/`ResetRefit`,
+refresh.cpp:67-129), since our order model has no refit flag — the whole
+`RefitDesc` bookkeeping exists upstream to track exactly that, and autorefit's
+per-cargo fork follows from it; the full-load capacity estimate (:216-228),
+because one of its three arms is `RandomRange`-driven and the recalc must stay
+RNG-free; link-graph merging (station_cmd.cpp:4278-4296), which has no meaning
+when there is one graph per cargo rather than one per connected component; and
+the update *dates*, which upstream uses to expire stale links — ours are rebuilt
+from live orders each recalc rather than aged, so the two timestamps are booleans.
