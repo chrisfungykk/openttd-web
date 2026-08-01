@@ -22,6 +22,7 @@ import { AircraftRenderer } from '../render/aircraft';
 import { ParticleRenderer } from '../render/particles';
 import { RetroRenderer, type RetroVehicle } from '../render/retro';
 import { loadGrfAssets, GrfAssets } from '../render/grf_assets';
+import { GrfVehicleSprites } from '../render/grf_vehicles';
 import { landscapeSpriteSet } from '../render/data/landscape_sprites';
 import { DayNightCycle } from '../render/sky';
 import { WaterRenderer } from '../render/water';
@@ -1196,6 +1197,16 @@ async function startGame(sim: Simulation, veil: HTMLElement, visualTier: VisualT
       if (a) entries.push({ global, assets: a, index: o.index });
     }
     baseAssets.setGrfOverrides(entries);
+    // D1 (spec 65): the same records also carry Action 1/2/3, which is what
+    // makes a GRF's *vehicles* draw. Set before the rebuild so the atlas packs
+    // their sprites in the same pass.
+    if (retro) {
+      retro.grfVehicles ??= new GrfVehicleSprites();
+      retro.grfVehicles.setGrfs(grfList.items.map((c, i) => ({
+        records: safeRecords(c.data),
+        assets: grfSpriteAssets[i] ?? null,
+      })));
+    }
     retro?.rebuild?.();
   };
 

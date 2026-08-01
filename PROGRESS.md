@@ -4896,3 +4896,82 @@ and record the step). Spec `docs/spec/64-tutorial.md`.
 worker with a message API — its own phase); upstream's own tutorial wording,
 since ours is written for this build's controls; branching steps, which would
 need a graph and a goal list showing only the reachable branch.
+
+
+# RUN D — the recorded deferrals
+
+Every phase through P4 ended by writing down what it left out. RUN D works that
+list: each phase takes one deferral that a *user* can see the absence of, rather
+than one that only shows up in a spec's footnotes.
+
+
+## D1 — NewGRF vehicle sprites: Action 1 sets in-world (v0.68.0-d1, 2026-08-02)
+
+P2's deferral, first in the queue: "drawing a NewGRF *vehicle* needs the Action
+2/3 resolver to select a set, and our Action 2 support covers property
+resolution rather than sprite-group selection". Load a vehicle GRF today and its
+engines get the GRF's *stats* and OpenGFX's *art* — the one gap a player notices
+immediately, because the whole point of a vehicle set is how it looks.
+
+Three things had to line up.
+
+**A sprite set is a range, not an id.** `AddSpriteSets` (internal.h:98-106) lays
+set `i` at `first_sprite + i*numents`, where `first_sprite` is the GRF's
+sprite-id counter at the moment the Action 1 is read. We already tracked exactly
+that counter — spec 62 §4 walks it so the Action 5 override table stays aligned —
+so the same walk now also records sets. Sets are keyed *per feature*: set 0 of
+trains is unrelated to set 0 of ships, and a later Action 1 for the same
+(feature, id) replaces the earlier one, which is how GRFs redefine set 0 once per
+engine.
+
+**The same u16 field means two different things.** A real group's
+`loaded[]`/`loading[]` entries are Action 1 **set ids**
+(`CreateGroupFromGroupID`, act2.cpp:317); a deterministic group's range payloads
+are Action 2 **group ids** (`GetGroupFromGroupID`, :296). Our parser stored both
+as raw numbers, which turned out to be exactly right — the interpretation belongs
+to the resolver, and getting it backwards would have silently drawn whatever
+sprite happened to live at the group's index.
+
+**Which set, and which sprite in it.** `ResolveReal` (engine.cpp:1012-1035)
+picks the set by cargo fill fraction, `(count × totalsets) / max(1, cap)`
+clamped — so a GRF supplying three loaded sets gets empty/half/full art with no
+extra machinery. Then `GetCustomEngineSprite` (:1117) indexes it
+`base + (direction % num_sprites)` — **modulo**, so a 4-entry symmetric set
+covers all 8 directions, which a mask would not.
+
+The property that makes this safe to ship is the fallback. `Train::GetImage`
+(train_cmd.cpp:500) attempts the custom sprite and falls all the way back to the
+default when the result is empty, so every failure mode — unknown set, empty
+group, a variable we do not bind, a decode that fails, a sprite the atlas did not
+pack — draws the base-set vehicle rather than nothing. Variables we have no state
+for report **unavailable** rather than 0, which routes the group to its error
+branch instead of the branch for "zero"; that distinction is the difference
+between a GRF taking its fallback art and taking confidently wrong art.
+
+Wagon overrides (Action 3 idcount bit 7) resolve directly instead of through
+upstream's consist-assembly cache: every drawn part carries its consist's lead
+engine id, and an override whose id list contains it wins over the wagon's own
+map. Same result, nothing to invalidate.
+
+On the render side the atlas key space grew a `grf:<grf>:<index>` form, because
+a NewGRF vehicle sprite has no global id to key on — an Action 1 set overrides
+nothing. Those sprites are packed as a closed set on rebuild for the same reason
+the base-set vehicle sprites are (spec 41 §V1c): a vehicle moves every frame, and
+the per-frame pass can only look up rects already in the atlas. The set is
+bounded by the GRF's own set table, not by the fleet.
+
+Gate: typecheck · lint · **2007 tests** · determinism · build · 8/8 screenshot
+scenes · 13/13 D1 QA checks (`tools/qa-d1.mjs`, which builds a container-v2 GRF
+with a full Action 1/2/3 vehicle chain, loads it through the manager the window
+uses, and checks the eight direction sprites decode from the GRF's own data
+section, land in the atlas, and disappear again when the GRF is removed).
+Spec `docs/spec/65-newgrf-vehicle-sprites.md`.
+
+**Deferred, documented:** sprite stacking (register 0x100 bit 31 and the 8-slot
+`VehicleSpriteSeq`); recolour palettes from register 0x100's low word; the cargo
+translation table, so Action 3 cargo types match raw ids; the vehicle callback
+surface, `CBID_VEHICLE_COLOUR_MAPPING` included; articulated parts, so var 0x4D
+is a true zero rather than a modelled one; random triggers, so a randomized
+group's bits never change after resolution; and features other than the four
+vehicle ones — stations, houses and industries carry tile *layouts* rather than
+plain sprite sets, which is a different resolver.

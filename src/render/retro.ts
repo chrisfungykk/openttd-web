@@ -36,6 +36,7 @@ import { industryPieces } from './retro_industry';
 import { waterSprite } from './retro_water';
 import { clearGroundSprite, treeGroundSprite, houseDraw, groundSpriteIds } from './retro_ground';
 import { vehicleSpriteIds, trainSprite, roadVehSprite, shipSprite, aircraftSprite } from './retro_vehicles';
+import { FEATURE_FOR_KIND, grfSpriteKey, type GrfVehicleSprites } from './grf_vehicles';
 import { effectSpriteIds } from './effects';
 import { TransparencyOption, type TransparencyState } from './transparency';
 import { applyLayerMode } from './layer_mode';
@@ -103,6 +104,11 @@ export interface RetroVehicle {
   z: number;
   /** Trains/RVs only: at least half loaded (applies the full-load sprite adder). */
   full?: boolean;
+  /**
+   * D1 (spec 65 §7): the consist's lead engine id, so a NewGRF wagon-override
+   * map (Action 3 idcount bit 7) can apply to a wagon by what hauls it.
+   */
+  leadEngineId?: number;
 }
 
 export class RetroRenderer {
@@ -113,7 +119,12 @@ export class RetroRenderer {
   /** V1c dynamic vehicle layer: one mesh per atlas page, rewritten each frame. */
   private vehicleMeshes: THREE.InstancedMesh[] = [];
   private atlasRects: Map<string, AtlasRect> | null = null;
-  private decodedSizes: Map<number, { w: number; h: number }> | null = null;
+  /**
+   * D1: keyed by *atlas key*, not sprite id — a NewGRF vehicle sprite has no
+   * global id (an Action 1 set overrides nothing), so it is keyed by
+   * `grf:<grf>:<index>` instead (spec 65 §8).
+   */
+  private decodedSizes: Map<string, { w: number; h: number }> | null = null;
   private vehObj = new THREE.Object3D();
   /** V5: static meshes owned by a transparency option (spec 46 §5). */
   private optionGroups: Array<{ mesh: THREE.InstancedMesh; opt: TransparencyOption }> = [];
@@ -129,6 +140,14 @@ export class RetroRenderer {
   /** V4 climate context — set by the app from sim state before the first build. */
   landscape: string = 'temperate';
   snowLine = 0;
+
+  /**
+   * D1 (spec 65): NewGRF vehicle sprites. When a loaded GRF supplies art for a
+   * vehicle it is drawn instead of the base-set sprite; when it does not, the
+   * base-set sprite is drawn unchanged — the same fallback `Train::GetImage`
+   * performs (train_cmd.cpp:494-512).
+   */
+  grfVehicles: GrfVehicleSprites | null = null;
 
   constructor(private map: GameMap, private assets: GrfAssets, private industries?: IndustryManager) {
     this.group.visible = false;
@@ -328,22 +347,36 @@ export class RetroRenderer {
     // change *between* rebuilds (grass regrowth, new house types) must find
     // their sprite already in the atlas.
     const uniqueIds = [...new Set([...raw.map((r) => r.spriteId), ...vehicleSpriteIds(), ...groundSpriteIds(), ...effectSpriteIds()])];
-    const decoded = new Map<number, { rgba: Uint8Array; w: number; h: number }>();
+    const decoded = new Map<string, { rgba: Uint8Array; w: number; h: number }>();
     for (const id of uniqueIds) {
       const spr = this.assets.getSprite(id);
       if (!spr) continue;
-      decoded.set(id, { rgba: spriteToRgba(spr, this.assets.isIndexed(id)), w: spr.width, h: spr.height });
+      decoded.set(String(id), { rgba: spriteToRgba(spr, this.assets.isIndexed(id)), w: spr.width, h: spr.height });
+    }
+    // D1 (spec 65 §8): a loaded GRF's vehicle sprites are packed as a closed set
+    // too, for exactly the reason the base-set vehicle sprites are — they move
+    // every frame, so the dynamic pass can only look up rects already in the
+    // atlas. The set is bounded by the GRF's sprite-set table, not by the fleet.
+    for (const hit of this.grfVehicles?.allSprites() ?? []) {
+      const a = this.grfVehicles!.assetsFor(hit.grf);
+      if (!a) continue;
+      const spr = a.getSpriteByIndex(hit.spriteIndex);
+      if (!spr) continue;
+      decoded.set(grfSpriteKey(hit.grf, hit.spriteIndex), {
+        rgba: spriteToRgba(spr, a.isIndexedByIndex(hit.spriteIndex)),
+        w: spr.width, h: spr.height,
+      });
     }
     if (decoded.size === 0) return;
 
-    const packInput = [...decoded.entries()].map(([id, d]) => ({ key: String(id), w: d.w, h: d.h }));
+    const packInput = [...decoded.entries()].map(([key, d]) => ({ key, w: d.w, h: d.h }));
     const { rects, pages } = packAtlas(packInput, PAGE_SIZE);
 
     const pageTextures: THREE.DataTexture[] = [];
     for (let p = 0; p < pages; p++) {
       const buf = new Uint8Array(PAGE_SIZE * PAGE_SIZE * 4);
-      for (const [id, d] of decoded) {
-        const r = rects.get(String(id))!;
+      for (const [key, d] of decoded) {
+        const r = rects.get(key)!;
         if (r.page !== p) continue;
         blitRgba(buf, PAGE_SIZE, r, d.rgba);
       }
@@ -364,7 +397,7 @@ export class RetroRenderer {
     // work. Ground pieces share the option-less bucket — they always draw solid.
     const byPage = new Map<string, RawInstance[]>();
     for (const inst of raw) {
-      if (!decoded.has(inst.spriteId)) continue;
+      if (!decoded.has(String(inst.spriteId))) continue;
       const page = rects.get(String(inst.spriteId))!.page;
       const key = `${page}:${inst.kind}:${inst.opt ?? 'none'}`;
       const arr = byPage.get(key);
@@ -450,7 +483,7 @@ export class RetroRenderer {
           mesh.setMatrixAt(i, obj.matrix);
           return; // ground pieces are static — not tracked for re-orientation
         }
-        const d = decoded.get(inst.spriteId)!;
+        const d = decoded.get(String(inst.spriteId))!;
         const sw = d.w / PX_PER_TILE;
         const sh = d.h / PX_PER_TILE;
         const cy = inst.y + sh / 2;
@@ -470,7 +503,7 @@ export class RetroRenderer {
     // matrices + UV rects — no repack, no reallocation until the fleet outgrows
     // the current capacity.
     this.atlasRects = rects;
-    this.decodedSizes = new Map([...decoded].map(([id, d]) => [id, { w: d.w, h: d.h }]));
+    this.decodedSizes = new Map([...decoded].map(([key, d]) => [key, { w: d.w, h: d.h }]));
     for (let p = 0; p < pages; p++) {
       const geo = new THREE.PlaneGeometry(1, 1);
       const rectAttr = new THREE.InstancedBufferAttribute(new Float32Array(VEHICLE_CAPACITY * 4), 4);
@@ -492,12 +525,60 @@ export class RetroRenderer {
   }
 
   /**
+   * D1: is this atlas key packed? The per-frame lookup answers the same
+   * question internally; exposing it lets the QA driver assert that a GRF's
+   * vehicle sprites really made it into the atlas, not merely that they
+   * resolved.
+   */
+  hasAtlasKey(key: string): boolean {
+    return this.atlasRects?.has(key) ?? false;
+  }
+
+  /**
+   * D1 (spec 65 §5): the atlas key for one vehicle. A loaded GRF is asked
+   * first, and only a *hit whose sprite is packed* wins — an unresolvable or
+   * undecodable GRF sprite falls back to the base-set art, which is precisely
+   * `Train::GetImage`'s `result->IsValid()` check (train_cmd.cpp:500).
+   */
+  private vehicleKey(v: RetroVehicle): string {
+    const gv = this.grfVehicles;
+    if (gv) {
+      const feature = FEATURE_FOR_KIND[v.kind];
+      if (feature !== undefined) {
+        const hit = gv.resolve({
+          feature,
+          engineId: v.engineId,
+          direction: v.direction,
+          ...(v.leadEngineId === undefined ? {} : { leadEngineId: v.leadEngineId }),
+          // `full` is the base-set half-load flag; the GRF set index wants a
+          // fraction, and half-loaded is the closest we can state from it.
+          cargoCount: v.full === true ? 1 : 0,
+          cargoCap: 2,
+          loading: false,
+        });
+        if (hit) {
+          const key = grfSpriteKey(hit.grf, hit.spriteIndex);
+          if (this.atlasRects?.has(key)) return key;
+        }
+      }
+    }
+    const spriteId = v.kind === 'train'
+      ? trainSprite(v.engineId, v.direction, v.full === true)
+      : v.kind === 'road'
+        ? roadVehSprite(v.engineId, v.direction, v.full === true)
+        : v.kind === 'ship'
+          ? shipSprite(v.engineId, v.direction)
+          : aircraftSprite(v.engineId, v.direction);
+    return String(spriteId);
+  }
+
+  /**
    * V1c: place one vehicle billboard. Called by `updateVehicles` for each moving
    * vehicle; picks the mesh for the sprite's atlas page and appends an instance.
    */
-  private pushVehicle(spriteId: number, x: number, y: number, z: number): void {
-    const r = this.atlasRects?.get(String(spriteId));
-    const d = this.decodedSizes?.get(spriteId);
+  private pushVehicle(key: string, x: number, y: number, z: number): void {
+    const r = this.atlasRects?.get(key);
+    const d = this.decodedSizes?.get(key);
     if (!r || !d) return; // sprite absent from the base set — leave the 3D art
     const mesh = this.vehicleMeshes[r.page];
     if (!mesh || mesh.count >= VEHICLE_CAPACITY) return;
@@ -525,14 +606,7 @@ export class RetroRenderer {
     if (!this.built || this.vehicleMeshes.length === 0) return;
     for (const mesh of this.vehicleMeshes) mesh.count = 0;
     for (const v of vehicles) {
-      const spriteId = v.kind === 'train'
-        ? trainSprite(v.engineId, v.direction, v.full === true)
-        : v.kind === 'road'
-          ? roadVehSprite(v.engineId, v.direction, v.full === true)
-          : v.kind === 'ship'
-            ? shipSprite(v.engineId, v.direction)
-            : aircraftSprite(v.engineId, v.direction);
-      this.pushVehicle(spriteId, v.x, v.y, v.z);
+      this.pushVehicle(this.vehicleKey(v), v.x, v.y, v.z);
     }
     for (const mesh of this.vehicleMeshes) {
       mesh.instanceMatrix.needsUpdate = true;
@@ -549,7 +623,7 @@ export class RetroRenderer {
    */
   pushEffect(spriteId: number, x: number, y: number, z: number): void {
     if (!this.built) return;
-    this.pushVehicle(spriteId, x, y, z);
+    this.pushVehicle(String(spriteId), x, y, z);
     const r = this.atlasRects?.get(String(spriteId));
     if (!r) return;
     const mesh = this.vehicleMeshes[r.page];

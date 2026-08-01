@@ -114,6 +114,9 @@ export class TrainRenderer {
             engineId: part.spec.id,
             direction: TRACKDIR_TO_DIRECTION[piece.td] ?? 0,
             x, y: h, z,
+            // D1 (spec 65 §7): a NewGRF wagon-override map keys on what hauls
+            // the wagon, so every part carries the consist's lead engine id.
+            leadEngineId: train.parts[0]?.spec.id ?? part.spec.id,
           });
         }
       }

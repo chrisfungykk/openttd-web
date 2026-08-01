@@ -150,20 +150,7 @@ export class GrfAssets {
     // 3981 and `SPR_FLAT_WATER_TILE` 4061 each land on their expected art only
     // at id+1). Use the Action-0x0A map when present, else apply the offset.
     const found = this.entryFor(global);
-    let spr: DecodedSprite | null = null;
-    if (found) {
-      const { entry, buf } = found;
-      try {
-        const colourFmt = entry.info & 0x07;
-        const comp = buf.subarray(entry.cs, entry.ce);
-        const header = {
-          width: entry.width, height: entry.height, type: entry.info, colourFmt,
-          containerVersion: 2,
-          decompSize: entry.decompSize,
-        };
-        spr = decodeSprite(header, comp);
-      } catch { spr = null; }
-    }
+    const spr = found ? this.decodeEntry(found.entry, found.buf) : null;
     this.cache.set(global, spr);
     return spr;
   }
@@ -273,6 +260,39 @@ export class GrfAssets {
     const ids = this.realSpriteIds();
     const id = ids[index];
     return id === undefined ? null : this.idIndex.get(id) ?? null;
+  }
+
+  /**
+   * D1 (spec 65 §8): decode one of this GRF's *own* real sprites by file-order
+   * index, rather than by the global id it replaces. Action 1 sprite sets are
+   * addressed this way — they override nothing, so they have no global id.
+   */
+  getSpriteByIndex(index: number): DecodedSprite | null {
+    const key = -1 - index; // negative keys can never collide with a global id
+    if (this.cache.has(key)) return this.cache.get(key)!;
+    const entry = this.entryByIndex(index);
+    let spr: DecodedSprite | null = null;
+    if (entry) spr = this.decodeEntry(entry, this.buf);
+    this.cache.set(key, spr);
+    return spr;
+  }
+
+  /** Is this own-index sprite an 8bpp palette sprite (DOS-palette resolution)? */
+  isIndexedByIndex(index: number): boolean {
+    const entry = this.entryByIndex(index);
+    return !!entry && (entry.info & 0x07) === 0x04;
+  }
+
+  /** Decode one data entry out of the buffer holding it. */
+  private decodeEntry(entry: DataEntry, buf: Uint8Array): DecodedSprite | null {
+    try {
+      return decodeSprite({
+        width: entry.width, height: entry.height, type: entry.info,
+        colourFmt: entry.info & 0x07, containerVersion: 2, decompSize: entry.decompSize,
+      }, buf.subarray(entry.cs, entry.ce));
+    } catch {
+      return null;
+    }
   }
 }
 
