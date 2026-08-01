@@ -13,7 +13,10 @@ import {
   scanStationSpecs, stationTileLayout,
   type StationSpec, type StationScanRecord,
 } from '../sim/newgrf_stations';
-import { SPRITE_MODIFIER_CUSTOM_SPRITE } from '../sim/newgrf_layout';
+import {
+  SPRITE_MODIFIER_CUSTOM_SPRITE, prepareLayout, processRegisters, drawableEntries,
+  type SpriteLayout,
+} from '../sim/newgrf_layout';
 import { grfSpriteKey } from './grf_vehicles';
 import type { InfraPiece } from './retro_infra';
 import type { GrfAssets } from './grf_assets';
@@ -34,6 +37,12 @@ export interface StationTilePos {
   platform: number;
   tile: number;
   axis: number;
+  /** D12 (spec 76): station gfx byte — bit 0 is the axis. */
+  gfx?: number;
+  /** D12: cargo waiting, for the sprite-group ramp. */
+  waiting?: ReadonlyMap<string, number>;
+  /** D12: days since the original base year (variable 0xFA). */
+  buildDate?: number;
 }
 
 /** One sprite reference → an atlas key, or null when it cannot be drawn. */
@@ -83,10 +92,20 @@ export class GrfStationSprites {
         spec, pos.platforms, pos.length, pos.platform, pos.tile, pos.axis);
       if (!layout) continue;
 
+      // D12 (spec 76 §5): an *advanced* layout (D11) carries registers, and
+      // running them is what makes `TLF_DODRAW` and the sprite offsets do
+      // something. A prop-09 layout has none, so this is a no-op for it.
+      const resolved = layout.registers
+        ? applyRegisters({
+          ground: layout.ground, seq: layout.seq, registers: layout.registers,
+          consistentMaxOffset: 0, invalid: false,
+        }, pos)
+        : { ground: layout.ground, seq: layout.seq };
+
       const out: KeyedPiece[] = [];
-      const ground = spriteKey(layout.ground.sprite, g);
+      const ground = spriteKey(resolved.ground.sprite, g);
       if (ground) out.push({ key: ground, kind: 'ground' });
-      for (const entry of layout.seq) {
+      for (const entry of resolved.seq) {
         const key = spriteKey(entry.image.sprite, g);
         if (key) out.push({ key, kind: 'billboard' });
       }
@@ -125,6 +144,38 @@ export class GrfStationSprites {
   assetsFor(grf: number): GrfAssets | null {
     return this.assets[grf] ?? null;
   }
+}
+
+/**
+ * D12: run a layout's register pass (`GetCustomStationRelocation`,
+ * newgrf_station.cpp:622-640).
+ *
+ * `prepareLayout` prepends the ground and records which var10 values need
+ * resolving; `processRegisters` runs once per value. Upstream is explicit that
+ * this must happen *whatever* the resolve returned (:627-631: "ProcessRegisters
+ * must be called no matter the type of the sprite resolve result"), because the
+ * register operations matter even when the sprite offset is never used.
+ *
+ * **The registers themselves are zero**, because a station Action 2/3 chain is
+ * what writes them and that is spec 76 §6's remaining deferral. So a
+ * `TLF_DODRAW` entry is currently dropped — a zero register means "do not draw",
+ * which is upstream's behaviour for a chain that stored nothing. What this pass
+ * buys today is the layout *walk* being correct; the values arrive with the
+ * chain.
+ */
+function applyRegisters(
+  layout: SpriteLayout, _pos: StationTilePos,
+): { ground: SpriteLayout['ground']; seq: SpriteLayout['seq'] } {
+  const registers: number[] = new Array<number>(0x110).fill(0);
+  const prepared = prepareLayout(layout);
+  for (let var10 = 0; var10 < 8; var10++) {
+    if ((prepared.var10Values & (1 << var10)) === 0) continue;
+    processRegisters(prepared, registers, var10, 0);
+  }
+  const entries = drawableEntries(prepared);
+  // `prepareLayout` put the ground first (spec 71 §5).
+  const ground = entries[0]?.image ?? layout.ground;
+  return { ground, seq: entries.slice(1) };
 }
 
 /** Built-in pieces, re-keyed so both paths speak the same language. */

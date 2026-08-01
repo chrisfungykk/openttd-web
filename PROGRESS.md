@@ -5534,3 +5534,56 @@ Spec `docs/spec/75-advanced-station-layouts.md`.
 **Deferred, documented:** register evaluation, per above; prop 0x1B (minimum
 bridge height) and prop 0x19 (road routing), both of which upstream reads and
 does not implement either.
+
+
+## D12 — Station variables and Action 2/3 resolution (v0.79.0-d12, 2026-08-02)
+
+D8 and D11 ended on the same deferral: *"a station's layout can be **selected**
+by a VarAction2 chain on station variables — that needs station variables, its
+own port."* This is that port.
+
+**`GetPlatformInfo` is the variable stations live on**, and it is one bit-stuffed
+dword with three properties a reimplementation gets wrong by default. The
+**X-axis swap comes first**, so the packed `length` and `platforms` are along the
+station's own axis rather than the map's — skip it and every X-axis station
+reports its dimensions transposed. **Both distances are reported**: bits 0-3
+count from one end and 4-7 from the other, which is exactly how a GRF draws
+different art on a platform's first and last tile without knowing its length —
+it tests one nibble for zero. And every field **saturates at 15**, so the far
+nibble stays 0 at the far end however long the platform is.
+
+**The purchase list returns real numbers, not "unavailable".** With no station
+upstream answers `0x02110000` for every platform variable — one platform, one
+tile, gfx 2 — because a GRF's buy-menu preview reads exactly that. Reporting
+unavailable there would send the preview down its error branch, which is the
+kind of thing that renders as a question mark and looks like a decode bug.
+
+**The cargo threshold splits the two sprite lists into two ramps**: below it the
+station animates through `loaded` (empty→busy), above it through `loading`
+(busy→overflowing). That is a *different meaning* from the vehicle case (spec 65
+§3), where `loading` means "at a stop" — here both are cargo ramps and the
+threshold is the GRF's own dial. The amount is clamped to `0xFFF` before the
+division, which is what guarantees the numerator cannot exceed `4096 - threshold`
+and so needs no second clamp.
+
+**The first mapped cargo with anything waiting wins** — in the GRF's mapping
+order, not the largest amount and not the station's order. A GRF that maps coal
+before passengers shows its coal art whenever any coal is present.
+
+D11's register pass now runs (`GetCustomStationRelocation`, :622-640), and
+upstream is explicit that it must run *whatever* the resolve returned — the
+register operations matter even when the sprite offset is unused. The register
+*values* still come from a chain we do not have, so they read zero; what this
+buys today is the layout walk being correct, and the values arrive with the
+chain.
+
+Gate: typecheck · lint · **2324 tests** · determinism · build · 8/8 screenshot
+scenes · D8's QA driver still 14/14. Spec `docs/spec/76-station-resolution.md`.
+
+**Deferred, documented:** the nearby-tile variables 0x66-0x6B, which need
+`GetNearbyTile`'s parameter decoding and a per-tile spec index we do not keep;
+rail continuation (0x45), which needs the eight-neighbour track scan and which no
+default GRF branches on; animation (0x4A and the triggers), needing a per-tile
+frame counter; random triggers, so a randomized group resolves on bits that never
+change; and `DivByStationSize` / `cargo_threshold`, which come from Action 0
+properties we do not yet read.
