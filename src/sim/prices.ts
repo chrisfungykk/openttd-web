@@ -29,6 +29,9 @@ export const PRICE_BASE = {
   buildRoad: 95, // :13
   clearRoadPiece: 40, // :52 PR_CLEAR_ROAD
   buildDepotRoad: 500, // :17
+  // U3 (spec 49 §6-§7): the fund-industry / found-town bases.
+  buildIndustry: 1000000, // :59 PR_BUILD_INDUSTRY
+  buildTown: 1000000, // :70 PR_BUILD_TOWN
 } as const;
 
 export type PriceKey = keyof typeof PRICE_BASE;

@@ -3882,3 +3882,102 @@ per-type vehicle lists (`SHIFT+F1..F4`) map to our single filtered list until U4
 splits them; `hotkeys.cfg` *import* (the string form round-trips, but nothing
 reads a user's real OpenTTD config yet); and chord/sequence bindings, which
 upstream does not have either.
+
+### U3 — Build pickers (tag v0.52.0-u3)
+
+Spec `docs/spec/49-build-pickers.md`. The Roadmap v4 U3 card: the picker windows
+the inline toolbar buttons had been standing in for since U2c —
+`WC_BUILD_STATION`, `WC_BUILD_SIGNAL`, `WC_BUILD_BRIDGE`, `WC_BUILD_DEPOT`,
+`WC_BUILD_TREES`, `WC_BUILD_INDUSTRY`, `WC_FOUND_TOWN`.
+
+**The pattern.** Each picker is a *pure* model in `src/ui/pickers/` (state +
+the derivations upstream performs at click time) and a thin pix window in
+`src/ui/pix/picker_*.ts`. Nothing new reaches the sim through a fresh path: the
+pickers project their state onto the **tool opts the FSM already consumes**, so
+`station` / `signal` / `rail_depot` / `bridge` / `tree` keep their existing
+commands and gain a real UI. The `⋯` button on each toolbar row opens the picker;
+the inline presets stay as the quick buttons they always were.
+
+**Station (`WID_BRAS_*`).** Upstream keeps the selection in client settings, not
+the window (`rail_gui.cpp:209-216`), so `stationToolOpts` is the whole bridge to
+the tool. Drag-n-drop sizing ports `:205-213` — the drag rect's width/height map
+onto platforms/length *swapped by axis* and clamped to 1..7 — as a second tool
+(`station_drag`) whose rect estimate runs the same `StationManager.build` dry-run.
+The coverage highlight reuses pU's `catchmentRect` (`station.cpp:366-381`)
+against a `plannedTiles` footprint, so the preview and the built-station overlay
+are the same function and cannot drift.
+
+**Signal (`WID_BS_*`).** The 6×2 type × variant grid with upstream's *reversed*
+variant order (`:1552` says so explicitly, and `buttonToSignal`/`signalToButton`
+are asserted mutually inverse), plus the drag-density stepper — `[1,20]`, one at
+a time, disabled at each end (`:1596-1607`, `:1627-1628`). Density is the
+`spacing` `build_signal_line` already took.
+
+**Bridge (`WID_BBS_*`).** The list filters `BRIDGE_SPECS` by year and the span's
+length window and prices each candidate through `calcBridgeLenCostFactor` — the
+same pipeline the build command uses, so the listed price is the charged price.
+Three sorters (index / price / speed) with an ascending toggle, ties broken on
+index so the order is total. A live bridge drag re-sizes the list through a new
+`ToolHost.onPreview` hook.
+
+**Trees (`WID_BT_*`).** The per-climate type grid (`tree_land.h:13-14`, toyland's
+9 types laid out 3×3), the random-type button, and the forest modes — which
+needed a new command: `plant_forest` ports `PlaceTreeGroupAroundTile`
+(`tree_cmd.cpp:422-455`) including its quasi-normal offset (four bytes of one
+random word, summed, scaled by `radius/512`, shifted to `[-radius, radius)`).
+Upstream draws that from `InteractiveRandom` and asserts editor mode *because* of
+it; ours uses the same randomizer, which is part of our hashed state, so the draw
+source stays faithful and replay stays byte-identical.
+
+**Fund industry + found town.** Both were editor-only. `place_industry` now
+charges a player `(PR_BUILD_INDUSTRY × cost_multiplier) >> 8`
+(`industry_cmd.cpp:3203-3208`) and the fund list is climate-filtered
+(`appearCreation[landscape] > 0`). `place_town` gained the size / city / layout
+parameters with upstream's price table (`town_cmd.cpp:2232-2236`) and its refusal
+of a large town outside the editor (`:2207`). Both refuse when unaffordable.
+
+**Three bugs the phase surfaced.**
+
+1. **Every picker click deselected its own tool.** `setTool` toggles off when the
+   kind and opts are unchanged — correct for a toolbar button, wrong for a picker
+   that re-applies its selection on every click, including clicks that change
+   something which is not a tool opt (the coverage toggle). Split out `armTool`,
+   which selects without toggling.
+2. **Labels drew outside their windows.** `computeSmallestSize` gave a text leaf
+   its declared `minWidth` and nothing else, so a label authored with `minWidth:
+   0` got a zero-wide rect and its *centred* text painted over whatever sat to
+   the left — visible in the first picker screenshot as "Number of platforms"
+   spilling across the rail toolbar. Upstream sizes text widgets from the string
+   in `UpdateWidgetSize` (`GetStringBoundingBox`); `layout.ts` now does too.
+3. **Town founding seeded one house regardless of size.** Upstream *inflates*
+   `num_houses` by the initial size before the grow passes and subtracts it again
+   afterwards (`:2094-2105`). That is not bookkeeping: `UpdateTownRadius` reads
+   `num_houses`, so the inflated count is what gives the passes a radius to
+   spread into. Growing first and counting after leaves every pass fighting over
+   a radius-0 town.
+
+**QA** (headless, 24/24 checks): each picker opens off its toolbar; 2 platforms ×
+4 tiles reaches the tool as `{axis:0,platforms:2,length:4}` and the axis button
+flips it; drag-to-size swaps to `station_drag`; the coverage highlight paints
+while the tool is armed; the semaphore path signal resolves to type 4 / variant 1
+and the second grid row to the electric variant; the density stepper moves the
+drag spacing; a bridge row arms `bridge` with its type; NW arms `rail_depot` with
+dir 3; a tree type arms the tree tool; funding arms `fund_industry`; city +
+3×3-grid reach `place_town`; and founding is *refused* at £100k then succeeds at
+£50M for ~`PR_BUILD_TOWN × 15`. Zero JS errors, 8/8 benchmark scenes clean.
+
+**Gate**: typecheck · lint · **1323 tests** (+67: 42 picker models, 21 sim-side
+command oracles, 4 text-sizing layout) · determinism 3/3 byte-identical (the new
+sim paths are all opt-in payloads) · build green · 8/8 benchmark scenes · 24/24
+U3 QA checks.
+
+**Deferred within U3** (documented in spec 49 §8): upstream's `PickerWindow` base
+(`WID_PW_CLASS_LIST` / `TYPE_MATRIX` / badge filters) exists to select among
+*NewGRF-provided* station/object/house types — we have exactly one of each, so
+that matrix would list a single row; it lands with P2. `WID_BS_CONVERT` is drawn
+and tracked but inert until a convert command exists (RUN S6, with
+convert-rail/road). `raw_industry_construction` (and so `PR_BUILD_INDUSTRY_RAW`
+plus prospecting) is a setting we do not model. The town-name editbox needs a
+text-entry widget the pix engine still lacks (U5's settings tree is where one
+first pays for itself), and `WC_BUILD_OBJECT` / `WC_BUILD_HOUSE` wait on the
+generic-object tiles RUN S6 adds.

@@ -10,6 +10,10 @@ import { vbox, hbox, label, textBtn } from './widget';
 export interface LandToolbarHooks {
   setTool: (kind: string, opts?: Record<string, number>) => void;
   openSigns?: () => void;
+  /** U3 (spec 49 §5-§7): tree grid, fund industry, found town. */
+  openTreePicker?: () => void;
+  openFundIndustry?: () => void;
+  openFoundTown?: () => void;
 }
 
 const tb = (id: number, text: string, w = 60) =>
@@ -27,6 +31,8 @@ export function openLandToolbar(
       hbox([tb(5, 'Dynamite', 122)], { space: 2 }),
       hbox([tb(6, 'Buy land'), tb(7, 'Sign')], { space: 2 }),
       hbox([tb(8, 'Sign list', 122)], { space: 2 }),
+      hbox([tb(9, 'Trees ⋯'), tb(10, 'Fund industry', 122)], { space: 2 }),
+      hbox([tb(11, 'Found town', 122)], { space: 2 }),
     ],
     { space: 2, pad: [3, 3, 3, 3] },
   );
@@ -39,6 +45,13 @@ export function openLandToolbar(
   win.onClick(6, () => hooks.setTool('buy_land'));
   win.onClick(7, () => hooks.setTool('sign'));
   win.onClick(8, () => hooks.openSigns?.());
+  // U3 (spec 49): the picker windows.
+  win.onClick(9, () => hooks.openTreePicker?.());
+  win.onClick(10, () => hooks.openFundIndustry?.());
+  win.onClick(11, () => hooks.openFoundTown?.());
+  win.setTooltip(9, 'Tree type grid + forest modes');
+  win.setTooltip(10, 'Fund a new industry');
+  win.setTooltip(11, 'Found a new town');
   mgr.add(win);
   return win;
 }

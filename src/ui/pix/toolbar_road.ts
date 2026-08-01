@@ -8,6 +8,9 @@ import { vbox, hbox, label, textBtn } from './widget';
 
 export interface RoadToolbarHooks {
   setTool: (kind: string, opts?: Record<string, number>) => void;
+  /** U3 (spec 49 §3-§4): the picker windows the inline buttons stood in for. */
+  openDepotPicker?: () => void;
+  openBridgePicker?: () => void;
 }
 
 const tb = (id: number, text: string, w = 44) =>
@@ -26,7 +29,7 @@ export function openRoadToolbar(
       label('Road / tram', { minWidth: 190, minHeight: 14 }),
       row([tb(1, 'Road'), tb(2, 'Tram'), tb(3, 'Remove')]),
       label('Depot orientation', { minHeight: 14 }),
-      row([tb(10, 'NE', 40), tb(11, 'SE', 40), tb(12, 'SW', 40), tb(13, 'NW', 40)]),
+      row([tb(10, 'NE', 40), tb(11, 'SE', 40), tb(12, 'SW', 40), tb(13, 'NW', 40), tb(14, '⋯', 24)]),
       label('Bay stops', { minHeight: 14 }),
       row([tb(20, 'Bus'), tb(21, 'Truck'), tb(22, 'Dir ↻')]),
       label('Drive-through', { minHeight: 14 }),
@@ -34,7 +37,7 @@ export function openRoadToolbar(
       label('One-way', { minHeight: 14 }),
       row([tb(40, '1-way ↻', 90)]),
       label('Bridge / Tunnel', { minHeight: 14 }),
-      row([tb(50, 'Bridge', 60), tb(51, 'Tunnel', 60), tb(52, 'Type ↻', 60)]),
+      row([tb(50, 'Bridge', 60), tb(51, 'Tunnel', 60), tb(52, 'Type ↻', 60), tb(53, '⋯', 24)]),
     ],
     { space: 2, pad: [3, 3, 3, 3] },
   );
@@ -62,6 +65,11 @@ export function openRoadToolbar(
   win.onClick(52, () => {
     bridgeType = (bridgeType + 1) % 12; // BRIDGE_SPECS tiers
   });
+  // U3 (spec 49): the real picker windows.
+  win.onClick(14, () => hooks.openDepotPicker?.());
+  win.onClick(53, () => hooks.openBridgePicker?.());
+  win.setTooltip(14, 'Depot orientation picker');
+  win.setTooltip(53, 'Bridge type list');
   mgr.add(win);
   return win;
 }

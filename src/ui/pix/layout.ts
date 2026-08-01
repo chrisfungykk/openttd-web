@@ -4,6 +4,7 @@
  * and AssignSizePosition (:1632-1739 / :1815-1911). Spec docs/spec/30-widgets.md §2-3.
  */
 
+import { textWidth } from './draw';
 import {
   type NWidgetPart,
   type ResolvedWidget,
@@ -63,8 +64,16 @@ export function computeSmallestSize(part: NWidgetPart): { w: number; h: number }
     }
     return { w, h };
   }
-  return { w: part.minWidth ?? 0, h: part.minHeight ?? 0 };
+  // U3: a text leaf is at least as wide as its own string. Upstream does this
+  // in `UpdateWidgetSize` via `GetStringBoundingBox` (widget.cpp); without it a
+  // label authored with `minWidth: 0` gets a zero-wide rect and its centred
+  // text draws outside the window entirely.
+  const textW = part.text ? textWidth(part.text) + TEXT_PAD : 0;
+  return { w: Math.max(part.minWidth ?? 0, textW), h: part.minHeight ?? 0 };
 }
+
+/** Horizontal breathing room around a text leaf's own string (WD_FRAMERECT). */
+const TEXT_PAD = 8;
 
 /**
  * Position a widget subtree into box (x,y,w,h), returning positioned leaves

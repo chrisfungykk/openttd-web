@@ -109,6 +109,19 @@ export function makeTree(
   map.m8[t] = 0;
 }
 
+/**
+ * U3 (spec 49 §5): one offset of the quasi-normal distribution
+ * `PlaceTreeGroupAroundTile` uses (tree_cmd.cpp:431-436) — the four bytes of one
+ * random word are summed, scaled by `radius / 512`, and shifted to a range of
+ * `[-radius, radius)`. Pure in the random word so the distribution is
+ * oracle-testable and the caller owns the draw source.
+ */
+export function forestOffset(rand: number, radius: number): number {
+  const r = rand >>> 0;
+  const dist = (r & 0xff) + ((r >>> 8) & 0xff) + ((r >>> 16) & 0xff) + ((r >>> 24) & 0xff);
+  return Math.trunc((dist * radius) / 512) - radius;
+}
+
 // --- Logic ----------------------------------------------------------------
 
 export class TreeManager {

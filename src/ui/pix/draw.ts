@@ -67,6 +67,15 @@ export function drawBevel(
   ctx.fillRect(x + w - 1, y, 1, h); // right
 }
 
+/**
+ * Width of a string in the pix font (12px IBM Plex Mono — monospace, so the
+ * advance is a constant ~7.22px). Pure, so `layout.ts` can size text widgets
+ * without a canvas, the way upstream's `GetStringBoundingBox` does inside
+ * `UpdateWidgetSize` (widget.cpp).
+ */
+export const CHAR_W = 7.22;
+export const textWidth = (s: string): number => Math.ceil(s.length * CHAR_W);
+
 export type TextAlign = 'left' | 'center' | 'right';
 
 /** Draw a vertically-centered label inside a rect (IBM Plex Mono). */

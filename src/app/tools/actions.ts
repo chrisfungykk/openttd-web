@@ -8,6 +8,8 @@
 import type { Simulation } from '../../sim';
 import { Slope } from '../../sim/map';
 import { straightLineTiles } from '../../sim/commands/drag';
+import { INDUSTRY_SPECS } from '../../sim/data/industries';
+import { dragSize } from '../../ui/pickers/station_picker';
 import type { PlaceMethod } from './place';
 
 type SimState = Simulation['state'];
@@ -375,10 +377,62 @@ export const TOOL_ACTIONS: Record<string, ToolAction> = {
     }),
   },
 
+  // U3 (spec 49 §1): drag-n-drop station sizing (`PLATFORM_DRAG_N_DROP`). The
+  // rect the user drags *is* the station: `dragSize` (rail_gui.cpp:205-213)
+  // derives platforms/length from it, swapped by axis and clamped to 1..7.
+  station_drag: {
+    method: 'rect',
+    rectEstimate: (s, x0, y0, x1, y1, o) => {
+      const axis = (o.axis ?? 0) as 0 | 1;
+      const { platforms, length } = dragSize(axis, x0, y0, x1, y1);
+      // The drag rect can start at any corner; the station always builds from
+      // its north-west tile, as the point tool does.
+      return s.stationManager.build(
+        Math.min(x0, x1), Math.min(y0, y1), axis, platforms, length, 0, false,
+      );
+    },
+    rectCommand: (x0, y0, x1, y1, o) => {
+      const axis = (o.axis ?? 0) as 0 | 1;
+      const { platforms, length } = dragSize(axis, x0, y0, x1, y1);
+      return {
+        type: 'build_station',
+        payload: {
+          x: Math.min(x0, x1), y: Math.min(y0, y1),
+          axis, platforms, length, railtype: 0,
+        },
+      };
+    },
+  },
+
+  // U3 (spec 49 §5): forest-group planting. The picker's forest modes place a
+  // group per click rather than dragging a rect, so this is a point tool over
+  // the `plant_forest` command.
+  tree_forest: {
+    method: 'point',
+    command: (tile, o) => ({
+      type: 'plant_forest',
+      payload: {
+        tile,
+        radius: o.radius ?? 5,
+        count: o.count ?? 5,
+        type: o.type ?? 0xff,
+      },
+    }),
+  },
+
   // --- E3: scenario editor hand-placement (free in editor mode). ---
+  // U3 (spec 49 §7): the found-town window supplies size / city / layout; the
+  // command falls back to its pre-U3 seeding when they are absent, so the
+  // editor's plain button is unchanged.
   place_town: {
     method: 'point',
-    command: (tile) => ({ type: 'place_town', payload: { tile } }),
+    command: (tile, o) =>
+      o.size === undefined
+        ? { type: 'place_town', payload: { tile } }
+        : {
+            type: 'place_town',
+            payload: { tile, size: o.size, city: o.city ?? 0, layout: o.layout ?? 0 },
+          },
   },
   place_industry: {
     method: 'point',
@@ -386,6 +440,20 @@ export const TOOL_ACTIONS: Record<string, ToolAction> = {
     rectCommand: (x0, y0, _x1, _y1, o) => ({
       type: 'place_industry',
       payload: { x: x0, y: y0, specId: EDITOR_INDUSTRY_SPECS[o.spec ?? 0] ?? 'coal_mine' },
+    }),
+  },
+  // U3 (spec 49 §6): fund an industry from the fund window. Opts carry an index
+  // into the *full* INDUSTRY_SPECS list (the editor toolbar's own tool indexes
+  // its shorter hand-placement subset instead).
+  fund_industry: {
+    method: 'point',
+    rectCommand: (x0, y0, _x1, _y1, o) => ({
+      type: 'place_industry',
+      payload: {
+        x: x0,
+        y: y0,
+        specId: INDUSTRY_SPECS[o.spec ?? 0]?.id ?? 'coal_mine',
+      },
     }),
   },
 };

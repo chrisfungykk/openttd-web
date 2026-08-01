@@ -159,6 +159,20 @@ export function getHouseTownId(map: GameMap, t: number): number {
   return map.m2[t]!;
 }
 
+/**
+ * U3 (spec 49 §7): the player-chosen founding options from the found-town
+ * window (`CmdFoundTown`'s `size` / `city` / `layout` parameters). Omitted by
+ * worldgen and by the pre-U3 `place_town` payload; when absent `foundTown`
+ * keeps its previous seeding exactly, so the default path stays byte-identical.
+ */
+export interface FoundTownOptions {
+  /** `TownSize` 0..3 — small / medium / large / random. */
+  size: number;
+  city: boolean;
+  /** `TownLayout` 0..4. */
+  layout: number;
+}
+
 export class TownManager {
   towns = new Map<number, Town>();
   private nextId = 1;
@@ -403,7 +417,7 @@ export class TownManager {
   }
 
   /** Found a town at a tile (worldgen or command). */
-  foundTown(tile: number): Town | null {
+  foundTown(tile: number, opts?: FoundTownOptions): Town | null {
     const map = this.map;
     const { slope } = map.tileSlope(tile);
     if (slope !== Slope.Flat || map.getTileType(tile) !== TileType.Clear) return null;
@@ -431,6 +445,33 @@ export class TownManager {
     if (this.vanillaTownsEnabled) {
       town.isCity = LARGER_TOWNS !== 0 && chance16I(1, LARGER_TOWNS, this.townExtRng.next());
       town.timeUntilRebuild = (this.townExtRng.next() & 0xff) + HOUSE_REBUILD_BASE;
+    }
+
+    // U3 (spec 49 §7): with founding options the initial size follows
+    // town_cmd.cpp:2090-2101 — `size*16+3` houses (or `(rand&0xF)+8` for
+    // TSZ_RANDOM), ×initial_city_size for a city, then `x*4` grow passes.
+    // Without them the pre-U3 12-pass seeding runs unchanged.
+    if (opts) {
+      town.isCity = opts.city;
+      town.layout = opts.layout;
+      const x = opts.size === 3
+        ? (this.townExtRng.next() & 0xf) + 8 // TSZ_RANDOM (:2090)
+        : opts.size * 16 + 3;
+      // `initial_city_size` only applies to a city (:2092).
+      const houses = opts.city ? x * INITIAL_CITY_SIZE : x;
+      // Upstream *inflates* the house count before growing and subtracts it
+      // again afterwards (:2094-2105). That is not bookkeeping: `UpdateTownRadius`
+      // reads `num_houses`, so the inflated count is what gives the grow passes
+      // a radius big enough to spread into. Growing first and counting after
+      // leaves every pass fighting over a radius-0 town.
+      town.numHouses += houses;
+      this.updateRadius(town);
+      for (let i = 0; i < houses * 4; i++) this.growTown(town);
+      town.numHouses = Math.max(0, town.numHouses - houses);
+      this.updateRadius(town);
+      town.growthRate = this.computeGrowthRate(town);
+      town.growCounter = town.growthRate;
+      return town;
     }
 
     // Seed houses: grow a few times immediately (cities larger).

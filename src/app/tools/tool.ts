@@ -26,6 +26,12 @@ export interface ToolHost {
   onCommitCost?: (cost: number, anchor: Tile) => void;
   /** Reflect the active-tool change (e.g. toolbar button state). */
   onToolChanged?: (kind: string | null) => void;
+  /**
+   * U3 (spec 49 §3): the tiles a drag currently covers, reported on every
+   * preview. The bridge list uses it to size its candidates against the span
+   * actually being built (upstream opens that window *after* the drag).
+   */
+  onPreview?: (kind: string, tiles: Tile[]) => void;
 }
 
 interface ActiveTool {
@@ -46,16 +52,28 @@ export class ToolController {
   }
 
   setTool(kind: string, opts: ToolOpts = {}): void {
+    // Toggle off if the same tool is picked again (a toolbar button press).
+    if (this.active?.kind === kind && sameOpts(this.active.opts, opts)) {
+      this.clearTool();
+      return;
+    }
+    this.armTool(kind, opts);
+  }
+
+  /**
+   * U3: select a tool *without* the toggle-off behaviour. The picker windows
+   * re-apply their selection on every click, including clicks that change
+   * something which is not a tool opt (the coverage highlight, the drag-size
+   * mode); routing those through `setTool` deselected the tool instead, because
+   * the kind and opts had not changed.
+   */
+  armTool(kind: string, opts: ToolOpts = {}): void {
     const action = TOOL_ACTIONS[kind];
     if (!action) {
       console.warn(`[tools] no action registered for "${kind}"`);
       return;
     }
-    // Toggle off if the same tool is picked again.
-    if (this.active?.kind === kind && sameOpts(this.active.opts, opts)) {
-      this.clearTool();
-      return;
-    }
+    if (this.active?.kind === kind && sameOpts(this.active.opts, opts)) return;
     this.active = { kind, action, opts, method: action.method };
     this.dragStart = null;
     this.host.ghost.hide();
@@ -131,6 +149,7 @@ export class ToolController {
     const start = this.dragStart!;
     const tiles = this.coveredTiles(start, cur);
     const est = this.estimate(start, cur);
+    this.host.onPreview?.(this.active!.kind, tiles);
     this.host.ghost.show(tiles, est.ok);
     this.host.onCost(est.ok ? formatCost(est.cost) : (est.error ?? 'Invalid location'));
   }

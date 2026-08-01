@@ -72,6 +72,7 @@ import {
 } from '../sim/data/rail_engines';
 import { CatchmentOverlay } from '../render/catchment';
 import { catchmentTiles, toggleCatchment } from '../ui/catchment';
+import { CA_TRAIN } from '../sim/station';
 import { serviceIntervalLine, nextServiceInterval } from '../ui/vehicle_details';
 import { serviceIntervalClamped, DEF_SERVINT_DAYS } from '../sim/vehicle_manage';
 import {
@@ -115,6 +116,20 @@ import { keycodeFromEvent, keycodeLabel, WKC_ESC, WKC_DELETE, WKC_NONE } from '.
 import { CommandPalette } from '../ui/command_palette';
 import type { PaletteEntry } from '../ui/palette_model';
 import { openHotkeyWindow, type HotkeyRow } from '../ui/pix/window_hotkeys';
+// U3 (spec 49): build pickers.
+import { openStationPicker } from '../ui/pix/picker_station';
+import { openSignalPicker } from '../ui/pix/picker_signal';
+import { openBridgePicker } from '../ui/pix/picker_bridge';
+import { openDepotPicker } from '../ui/pix/picker_depot';
+import { openTreePicker } from '../ui/pix/picker_tree';
+import { openFundIndustry, openFoundTown } from '../ui/pix/picker_fund';
+import {
+  plannedTiles, type StationPickerState,
+} from '../ui/pickers/station_picker';
+import { bridgeCandidates, SPEED_UNLIMITED, type BridgeSort } from '../ui/pickers/bridge_picker';
+import { fundCandidates } from '../ui/pickers/fund_picker';
+import { BRIDGE_SPECS, calcBridgeLenCostFactor } from '../sim/tunnelbridge';
+import { INDUSTRY_SPECS } from '../sim/data/industries';
 
 registerServiceWorker();
 installTheme();
@@ -253,6 +268,11 @@ async function startGame(sim: Simulation, veil: HTMLElement, visualTier: VisualT
   // the station view (WID_SV_CATCHMENT). Render-only, reads no sim state.
   const catchmentOverlay = new CatchmentOverlay(map);
   scene.add(catchmentOverlay.group);
+  // U3 QA probe: how many tiles the catchment overlay is currently painting.
+  (window as unknown as Record<string, unknown>)['__coverageTiles'] = (): number =>
+    catchmentOverlay.group.children.length;
+  (window as unknown as Record<string, unknown>)['__coverageState'] = () =>
+    JSON.stringify({ on: coverageOn, pick: stationPick });
   /** The station whose catchment is highlighted (_viewport_highlight_station). */
   let highlightStation: number | null = null;
   const particleRenderer = new ParticleRenderer(map, sim.state.industryManager);
@@ -347,6 +367,8 @@ async function startGame(sim: Simulation, veil: HTMLElement, visualTier: VisualT
   const ghost = new BuildGhost(map);
   scene.add(ghost.mesh);
   let picked: { x: number; y: number } | null = null;
+  // U3 QA probe: what the raycast last resolved under the cursor.
+  (window as unknown as Record<string, unknown>)['__pickedProbe'] = () => picked;
   // R1.5: record the cursor and raycast at most once per frame in loop(), not on
   // every mousemove event (the CPU raycast was the mousemove hot path).
   let pendingPick: { x: number; y: number } | null = null;
@@ -493,6 +515,15 @@ async function startGame(sim: Simulation, veil: HTMLElement, visualTier: VisualT
     onToolChanged: (kind) => {
       cam.panEnabled = kind === null; // a tool owns left-drag while active
     },
+    // U3 (spec 49 §3): a bridge drag re-sizes the open bridge list.
+    onPreview: (kind, tiles) => {
+      if (kind !== 'bridge' && kind !== 'road_bridge') return;
+      // Bridge length excludes both heads (tunnelbridge.ts:393).
+      const span = Math.max(1, tiles.length - 2);
+      if (span === bridgeSpan) return;
+      bridgeSpan = span;
+      subToolbars['bridgepicker']?.refresh?.();
+    },
   });
   (window as unknown as Record<string, unknown>)['tools'] = toolController;
 
@@ -505,10 +536,114 @@ async function startGame(sim: Simulation, veil: HTMLElement, visualTier: VisualT
     if (!cur || cur.closed) subToolbars[key] = make();
   };
   const openSigns = (): void => openOnce('signs', () => openSignList(pixMgr, sim));
+
+  // ---- U3 (spec 49): build pickers ----
+  // The station picker's selection drives both the tool opts and the coverage
+  // preview, so it is held here rather than inside the window.
+  let stationPick: StationPickerState | null = null;
+  let coverageOn = false;
+  // U3: the pickers re-apply their selection on every click, so they arm the
+  // tool rather than toggling it (a coverage-toggle click must not deselect).
+  const armTool = (k: string, o?: Record<string, number>): void =>
+    toolController.armTool(k, o ?? {});
+  const openStationPickerWindow = (): void =>
+    openOnce('stationpicker', () => openStationPicker(pixMgr, {
+      setTool: armTool,
+      onCoverage: (on) => {
+        coverageOn = on;
+        if (!on) catchmentOverlay.clear();
+      },
+      onChange: (s) => { stationPick = s; },
+    }));
+  const openSignalPickerWindow = (): void =>
+    openOnce('signalpicker', () => openSignalPicker(pixMgr, { setTool: armTool }));
+  /**
+   * The bridge list sizes its candidates against the span being dragged
+   * (upstream opens that window *after* the drag). `onPreview` keeps this in
+   * step with the live drag; before any drag it is 1, which lists the
+   * short-span types only — exactly what a 1-tile gap can take.
+   */
+  let bridgeSpan = 1;
+  const openBridgePickerWindow = (): void =>
+    openOnce('bridgepicker', () => openBridgePicker(pixMgr, {
+      candidates: (sort: BridgeSort, descending: boolean) => bridgeCandidates(
+        BRIDGE_SPECS.map((s, i) => ({
+          index: i, name: s.name, year: s.year,
+          minLength: s.minLength, maxLength: s.maxLength,
+          price: s.price, speed: s.speed === 0xffff ? SPEED_UNLIMITED : s.speed,
+        })),
+        bridgeSpan,
+        sim.state.economy.year,
+        // The builder's own cap is private; 64 is its default (tunnelbridge.ts:218).
+        64,
+        sim.state.prices.get('buildBridge'),
+        calcBridgeLenCostFactor(bridgeSpan + 2),
+        sort,
+        descending,
+      ),
+      onSelect: (index) => armTool('bridge', { bridgeType: index }),
+    }));
+  const openRailDepotPicker = (): void =>
+    openOnce('depotpicker:rail', () => openDepotPicker(pixMgr, {
+      tool: 'rail_depot', title: 'Rail Depot Orientation', setTool: armTool,
+    }));
+  const openRoadDepotPicker = (): void =>
+    openOnce('depotpicker:road', () => openDepotPicker(pixMgr, {
+      tool: 'road_depot', title: 'Road Depot Orientation', setTool: armTool,
+    }));
+  const LANDSCAPE_INDEX: Record<string, 0 | 1 | 2 | 3> = {
+    temperate: 0, arctic: 1, tropic: 2, toyland: 3,
+  };
+  const openTreePickerWindow = (): void =>
+    openOnce('treepicker', () => openTreePicker(pixMgr, {
+      landscape: () => LANDSCAPE_INDEX[sim.state.landscape] ?? 0,
+      editor: () => sim.state.editorMode,
+      setTool: armTool,
+      onManyRandom: () => submitCmd('plant_many_random', {}),
+    }));
+  const money = (n: number): string => `£${n.toLocaleString()}`;
+  const openFundIndustryWindow = (): void =>
+    openOnce('fundindustry', () => openFundIndustry(pixMgr, {
+      candidates: () => fundCandidates(
+        INDUSTRY_SPECS,
+        LANDSCAPE_INDEX[sim.state.landscape] ?? 0,
+        sim.state.prices.get('buildIndustry'),
+      ),
+      specOf: (id) => INDUSTRY_SPECS.find((s) => s.id === id),
+      onFund: (id) => armTool('fund_industry', {
+        spec: INDUSTRY_SPECS.findIndex((s) => s.id === id),
+      }),
+      money,
+    }));
+  const openFoundTownWindow = (): void =>
+    openOnce('foundtown', () => openFoundTown(pixMgr, {
+      editor: () => sim.state.editorMode,
+      townPrice: () => sim.state.prices.get('buildTown'),
+      setTool: armTool,
+      money,
+    }));
+
   const openLand = (): void =>
-    openOnce('land', () => openLandToolbar(pixMgr, { setTool, openSigns }));
-  const openRail = (): void => openOnce('rail', () => openRailToolbar(pixMgr, { setTool }));
-  const openRoad = (): void => openOnce('road', () => openRoadToolbar(pixMgr, { setTool }));
+    openOnce('land', () => openLandToolbar(pixMgr, {
+      setTool, openSigns,
+      openTreePicker: openTreePickerWindow,
+      openFundIndustry: openFundIndustryWindow,
+      openFoundTown: openFoundTownWindow,
+    }));
+  const openRail = (): void =>
+    openOnce('rail', () => openRailToolbar(pixMgr, {
+      setTool,
+      openStationPicker: openStationPickerWindow,
+      openSignalPicker: openSignalPickerWindow,
+      openBridgePicker: openBridgePickerWindow,
+      openDepotPicker: openRailDepotPicker,
+    }));
+  const openRoad = (): void =>
+    openOnce('road', () => openRoadToolbar(pixMgr, {
+      setTool,
+      openDepotPicker: openRoadDepotPicker,
+      openBridgePicker: openBridgePickerWindow,
+    }));
   const openWater = (): void => openOnce('water', () => openWaterToolbar(pixMgr, { setTool }));
   const openHangar = (): void => openOnce('hangar', () => openHangarList(pixMgr, sim));
   const openAir = (): void =>
@@ -1937,7 +2072,22 @@ async function startGame(sim: Simulation, veil: HTMLElement, visualTier: VisualT
     if (pendingPick) {
       picked = picker.pick(pendingPick.x, pendingPick.y, renderer.domElement, cam.camera, terrain.group);
       pendingPick = null;
-      if (picked) toolController.onPointerMove(picked);
+      if (picked) {
+        toolController.onPointerMove(picked);
+        // U3 (spec 49 §1): with the station picker's coverage toggle on, the
+        // catchment the station *would* have follows the cursor. It runs
+        // through the same `plannedTiles` + `catchmentTiles` pair the built
+        // overlay uses, so preview and reality cannot drift.
+        if (coverageOn && stationPick && toolController.activeKind === 'station') {
+          const tiles = plannedTiles(stationPick, picked.x, picked.y, (x, y) => map.tileXY(x, y));
+          catchmentOverlay.show(catchmentTiles(
+            { id: -1, tiles, radius: CA_TRAIN },
+            map.sizeX, map.sizeY,
+            (t) => map.tileX(t), (t) => map.tileY(t),
+            (x, y) => map.tileXY(x, y),
+          ));
+        }
+      }
     }
 
     cam.tick(dt / 1000);

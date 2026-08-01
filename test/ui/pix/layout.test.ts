@@ -137,3 +137,45 @@ describe('effectiveFill', () => {
     expect(r.find((wg) => wg.id === 1)!.w).toBe(100);
   });
 });
+
+/**
+ * U3 (spec 49): a text leaf must be at least as wide as its own string —
+ * upstream sizes text widgets in `UpdateWidgetSize` via `GetStringBoundingBox`
+ * (widget.cpp). Found by the U3 picker screenshots: labels authored with
+ * `minWidth: 0` got zero-wide rects, and their centred text drew *outside* the
+ * window, over whatever sat to the left of it.
+ */
+describe('text leaves size from their string (widget.cpp UpdateWidgetSize)', () => {
+  it('a label with no minWidth is as wide as its text', () => {
+    const s = computeSmallestSize({ type: 'label', text: 'Coverage area highlight', minHeight: 14 });
+    expect(s.w).toBeGreaterThan(0);
+    // ~7.22px per char in the 12px monospace face, plus the frame padding.
+    expect(s.w).toBeGreaterThanOrEqual('Coverage area highlight'.length * 7);
+  });
+
+  it('an explicit minWidth still wins when it is larger', () => {
+    expect(computeSmallestSize({ type: 'label', text: 'ok', minWidth: 300, minHeight: 14 }).w)
+      .toBe(300);
+  });
+
+  it('a leaf with no text keeps its declared minimum', () => {
+    expect(computeSmallestSize({ type: 'spacer', minWidth: 40, minHeight: 0 }).w).toBe(40);
+    expect(computeSmallestSize({ type: 'panel', minWidth: 0, minHeight: 10 }).w).toBe(0);
+  });
+
+  it('a vcontainer grows to its widest label, so no child can overflow it', () => {
+    const root: NWidgetPart = {
+      type: 'vcontainer',
+      children: [
+        { type: 'label', text: 'short', minHeight: 14 },
+        { type: 'label', text: 'a considerably longer caption', minHeight: 14 },
+      ],
+    };
+    const size = computeSmallestSize(root);
+    const leaves = assignLayout(root, 0, 0, size.w, size.h);
+    for (const l of leaves) {
+      expect(l.x).toBeGreaterThanOrEqual(0);
+      expect(l.x + l.w).toBeLessThanOrEqual(size.w);
+    }
+  });
+});

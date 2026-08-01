@@ -7,7 +7,10 @@
 import { registerCommand } from '../command';
 import { Slope, TileType } from '../map';
 import { clearTileClearCost, ClearGround, makeClear } from '../clear';
-import { TreeGrowth, TREE_INVALID, getTreeCount, addTreeCount } from '../trees';
+import {
+  TreeGrowth, TREE_INVALID, TREE_CACTUS, getTreeCount, addTreeCount, setTreeGrowth,
+  forestOffset,
+} from '../trees';
 import {
   RATING_TREE_UP_STEP, RATING_TREE_DOWN_STEP, RATING_TREE_MAXIMUM, RATING_TREE_MINIMUM,
 } from '../town_authority';
@@ -68,6 +71,67 @@ export function registerLandscapeCommands(): void {
     state.spend(cost);
     // T1 item 5: planting raises the local town's rating (tree_cmd.cpp:591).
     state.townManager.applyConstructionRating(tile, RATING_TREE_UP_STEP, RATING_TREE_MAXIMUM);
+  });
+
+  /**
+   * U3 (spec 49 §5): plant a forest group around a tile —
+   * `PlaceTreeGroupAroundTile` (tree_cmd.cpp:422-455). `count` attempts, each
+   * offset by a quasi-normal draw of range [-radius, radius); an existing tree
+   * tile gains a tree, an empty plantable one gets a fully-grown group.
+   *
+   * Upstream draws from `InteractiveRandom` (and asserts editor mode because of
+   * it). Ours uses the same randomizer, which *is* part of our hashed state — so
+   * the same seed and command stream still reproduce byte-identically, and the
+   * draw source stays faithful.
+   */
+  registerCommand('plant_forest', (state, cmd) => {
+    const tile = Number(cmd.payload['tile']);
+    const radius = Math.max(1, Number(cmd.payload['radius'] ?? 5));
+    const count = Math.max(1, Number(cmd.payload['count'] ?? 5));
+    const requested = Number(cmd.payload['type'] ?? TREE_INVALID);
+    const map = state.map;
+    const rng = state.rng.interactiveRandom;
+
+    let treetype = requested;
+    if (treetype === TREE_INVALID) {
+      // tree_gui.cpp:132-134 — a random type within the climate's range.
+      treetype = state.trees.randomTreeType(tile, (rng.next() >>> 24) & 0xff);
+      if (treetype === TREE_INVALID) return;
+    }
+
+    let cost = 0;
+    for (let i = 0; i < count; i++) {
+      const ox = forestOffset(rng.next(), radius);
+      const oy = forestOffset(rng.next(), radius);
+      const x = map.tileX(tile) + ox;
+      const y = map.tileY(tile) + oy;
+      if (!map.isValidXY(x, y)) continue; // upstream's TileAddWrap → INVALID_TILE
+      const t = map.tileXY(x, y);
+      if (map.getTileType(t) === TileType.Trees) {
+        if (getTreeCount(map, t) === 4) continue;
+        addTreeCount(map, t, 1);
+        setTreeGrowth(map, t, TreeGrowth.Growing1);
+        cost += state.prices.get('buildTrees') * 2;
+      } else if (state.trees.canPlantOnTile(t, treetype === TREE_CACTUS)) {
+        if (map.getTileType(t) === TileType.Clear) {
+          cost += clearTileClearCost(map, t, state.prices);
+        }
+        state.trees.plantTreesOnTile(t, treetype, 0, TreeGrowth.Grown);
+        cost += state.prices.get('buildTrees');
+      }
+    }
+    if (cost > 0) state.spend(cost);
+  });
+
+  /**
+   * U3 (spec 49 §5): `WID_BT_MANY_RANDOM` — scatter trees over the whole map
+   * (tree_gui.cpp:182-186 → `PlaceTreesRandomly`, tree_cmd.cpp:359-410, already
+   * ported as `TreeManager.placeTreesRandomly`). Editor-only, like upstream's
+   * button, and free.
+   */
+  registerCommand('plant_many_random', (state) => {
+    if (!state.editorMode) return;
+    state.trees.placeTreesRandomly();
   });
 
   registerCommand('clear_land', (state, cmd) => {
