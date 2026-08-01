@@ -2,7 +2,7 @@
 
 Design: `docs/superpowers/specs/2026-07-30-sota-uiux-design.md`. Sim parity is deep (946 tests, 84 commands, save v7) but presentation lags: capped retro sprite mode, no window resize/close/dropdowns, dead livery hook, keyboard tools bypass the FSM. This run: full OpenTTD function coverage + SOTA UI/UX, dual visual tiers (retro OpenGFX default + modern 3D), benchmarked against openttd.org/screenshots.
 
-**Status (2026-08-01): docs shipped; RUN V complete (V1a-V1d + V2 + V3 + V4 + V5); RUN U in progress — U1-U6 shipped (1433 tests). Next: U7 (news presentation + onboarding).**
+**Status (2026-08-01): docs shipped; RUN V complete (V1a-V1d + V2 + V3 + V4 + V5); RUN U in progress — U1-U7 shipped (1464 tests). Next: U8 (touch + responsive).**
 
 Four RUNs, ~24 phases, sizes S/M/L (≈ session fractions). **Every phase gate:** `npm run typecheck && npm run lint && npm test && npm run determinism && npm run build` + (RUN V) `gstack /browse` headless screenshot QA against a benchmark scene, then PROGRESS.md entry, commit + push + tag `v0.42+`, STOP for review.
 
@@ -49,8 +49,8 @@ Settings tree (search + Basic/Advanced/All/Changed restrict tabs), date picker, 
 ### U6 — Extra viewport + cargo diagrams (M) ✅ shipped v0.55.0-u6
 Extra detached viewport window (`WC_EXTRA_VIEWPORT`, `WID_EV_*`), industry-cargoes chain diagram, town-cargo graph. Our files: new `src/ui/extra_viewport.ts`, `src/ui/cargo_chain.ts`. Acceptance: detached viewport independently pans/zooms; cargo chain diagram matches `data/industries.ts` production/accepts graph. **Shipped** — the viewport keeps its own centre and zoom with upstream's two transfer buttons and end-disabled zoom, blitting the minimap rather than rendering a second 3D view (a real second viewport needs another render target, traversal and picking path — the documented deferral). The chain diagram ports `ComputeIndustryDisplay`'s arithmetic exactly: the `max(3, …)` row floor, the integer-division central row, and the `1 + i*num_indrows/num_supp` spread, with houses as a real supplier/customer node. A screenshot caught the grid sized for less text than it drew, pushing the customers column off-window. Spec `docs/spec/52-viewport-cargo-chain.md`.
 
-### U7 — News presentation + onboarding (M)
-Auto-popup styles (Thin/Small/Normal/Vehicle/Company per `news_type.h`), status-bar ticker, per-type message settings; onboarding hints + empty states. Our files: `src/ui/news.ts` (rework), new `src/ui/onboarding.ts`. Acceptance: each news style renders distinctly; first-run empty states show hints, dismissable and persisted.
+### U7 — News presentation + onboarding (M) ✅ shipped v0.56.0-u7
+Auto-popup styles (Thin/Small/Normal/Vehicle/Company per `news_type.h`), status-bar ticker, per-type message settings; onboarding hints + empty states. Our files: `src/ui/news.ts` (rework), new `src/ui/onboarding.ts`. Acceptance: each news style renders distinctly; first-run empty states show hints, dismissable and persisted. **Shipped** — the five `NewsStyle` layouts with upstream's *call-site* mapping reconstructed from our recorded type (news_func.h:18-53 fixes the style per helper, not per type), the `_news_type_data` age table, and the exact Off/ticker/newspaper dispatch. Ticker rides the existing status bar on a pure monotonic timeline. Onboarding is a six-rule empty-state ladder whose priority ordering is the pinned property; the scripted tutorial stays P4. Spec `docs/spec/53-news-onboarding.md`.
 
 ### U8 — Touch + responsive (M)
 Pointer events on the pix canvas + camera (pinch-zoom, drag-build), menubar overflow, tablet layout. Our files: `src/render/camera.ts` (pointer events), `src/ui/menubar.ts` (overflow), `theme.ts` (responsive breakpoints). Acceptance: pinch-zoom and drag-build work on a touch-emulated `/browse` session; menubar collapses cleanly under narrow width.

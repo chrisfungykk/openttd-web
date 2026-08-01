@@ -13,7 +13,7 @@ import {
 // exhaustiveness here so a new menu item without a hook fails the oracle.
 const HOOK_IDS = new Set([
   'build.land', 'build.rail', 'build.road', 'build.water', 'build.air', 'build.editor',
-  'win.news', 'win.finances', 'win.graphs', 'win.subsidies', 'win.company', 'win.costats',
+  'win.news', 'win.newssettings', 'win.finances', 'win.graphs', 'win.subsidies', 'win.company', 'win.costats',
   'win.infrastructure', 'win.fleet', 'win.buildvehicle', 'win.vehicleview',
   'win.depots', 'win.groups', 'win.autoreplace',
   'win.towns', 'win.stations',

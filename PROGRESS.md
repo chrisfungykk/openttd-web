@@ -4178,3 +4178,66 @@ type on the smallmap" toggle) needs a per-type highlight the smallmap does not
 take yet; NewGRF cargo suffixes are a P1/P2 feature; and click-through
 navigation between neighbouring industries in the diagram (the pulldown
 re-centres today).
+
+### U7 — News presentation + onboarding (tag v0.56.0-u7)
+
+Spec `docs/spec/53-news-onboarding.md`. The Roadmap v4 U7 card: the five news
+auto-popup styles, the status-bar ticker, per-type message settings, and the
+onboarding hints / empty states.
+
+**The style is a property of the call site, not the type.** That is the one
+thing worth getting right here: `NewsStyle` (`news_type.h:77-83`) is chosen by
+whichever `Add*NewsItem` helper raises the item (`news_func.h:18-53`) — the
+tile / industry / vehicle helpers all raise `Thin`, advice raises `Small`,
+company news `Company`, a new engine `Vehicle` (`engine.cpp:1126`), and a bare
+`AddNewsItem` — economy, subsidies, currency — is `Normal`. Our items record the
+*type*, so `styleFor` reconstructs that mapping, and the oracle pins each arm of
+it plus the fact that all five styles stay reachable.
+
+Each style renders as its own pix layout: a masthead over a headline for the
+newspaper styles, a compact info panel for advice, and a labelled slot where
+upstream puts its viewport / engine sprite / company face. The newsprint *art*
+is a base-set sprite set we do not decode into windows, and spec 53 §5 says so.
+
+**Per-type age and display.** `_news_type_data` (`news_gui.cpp:324-339`) gives
+each type a maximum age in days — advice lives 150, subsidies 180, economy 30 —
+and each a `NewsDisplay` setting. The dispatch (`:768-780`) is exactly: `Off`
+sets a status-bar reminder and stops, `Summary` shows the ticker, `Full` opens
+the newspaper. The settings are a client preference in `localStorage`, so they
+never touch the sim hash, and an out-of-range stored value is ignored rather
+than trusted.
+
+**Ticker.** `ShowTicker` over the status bar we already own, on a pure timeline:
+scroll in over the first quarter, hold for the middle half, scroll out over the
+last quarter. The render loop advances it; `tickerProgress` is monotonic across
+the whole run, which the oracle checks.
+
+**Onboarding.** No upstream equivalent — OpenTTD ships a tutorial *scenario*,
+not a hint layer, and the scripted tutorial remains Roadmap P4 over the P3 GS
+host. U7 is the empty-state ladder that card asks for: six hints from "lay some
+track" to "watch the money", each with the command its button runs, shown at
+most once, dismissal persisted. **Priority order is the property that matters**
+and the oracle pins it: a player with track but no station must see the station
+hint, not the track one, even though both describe missing progress.
+
+**QA** (headless, 15/15 checks): a fresh game shows `build-track`; its action
+button opens the rail toolbar; dismissing writes `["build-track"]` to storage
+and the dismissed hint never returns (the ladder advances to the station hint,
+visible in the screenshot). Raising one item per style opens five windows with
+five *distinct* layouts, and the type→style mapping reads exactly
+`[Thin, Small, Normal, Vehicle, Company]`. Cycling a type in the message-options
+window changes its mode; set to Ticker, an accident opens **no** window and its
+headline appears in the status-bar ticker instead, then clears itself after its
+run. Zero JS errors, 8/8 benchmark scenes clean.
+
+**Gate**: typecheck · lint · **1464 tests** (+31: 31 news-presentation /
+onboarding oracles) · determinism 3/3 byte-identical (UI-only; the display
+settings and dismissals are both client preferences) · build green · 8/8
+benchmark scenes · 15/15 U7 QA checks.
+
+**Deferred within U7** (documented in spec 53 §5): the literal newspaper *art*
+(masthead graphics, the company-face sprite) is base-set sprite work, so the
+five styles differ in layout rather than in newsprint; `AdviceType`
+de-duplication needs a per-vehicle advice channel our news manager does not have
+yet; news sounds exist in `_news_type_data` and our audio layer (P17) but were
+never wired to the news path; and the scripted tutorial is P4.

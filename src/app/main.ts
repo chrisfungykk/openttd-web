@@ -25,7 +25,7 @@ import { loadGrfAssets } from '../render/grf_assets';
 import { landscapeSpriteSet } from '../render/data/landscape_sprites';
 import { DayNightCycle } from '../render/sky';
 import { WaterRenderer } from '../render/water';
-import { Toolbar } from '../ui/toolbar';
+import { Toolbar, MONTHS } from '../ui/toolbar';
 import { OrbitIsoCamera } from '../render/camera';
 import { TilePicker } from '../render/picking';
 import { registerServiceWorker } from './pwa';
@@ -124,6 +124,14 @@ import { openSettingsTree } from '../ui/pix/window_settings_tree';
 // U6 (spec 52): the extra viewport + the industry cargo chain.
 import { openExtraViewport } from '../ui/pix/window_extraviewport';
 import { openCargoChain } from '../ui/pix/window_cargochain';
+// U7 (spec 53): news presentation + onboarding.
+import { openNewspaper, openNewsSettings } from '../ui/pix/window_newspaper';
+import { NewsTicker, OnboardingOverlay } from '../ui/news_ticker';
+import {
+  newsAction, styleFor, loadNewsDisplay, saveNewsDisplay, cycleDisplay,
+  NEWS_TYPE_NAMES, type NewsDisplaySettings,
+} from '../ui/news_presentation';
+import type { OnboardingSnapshot } from '../ui/onboarding';
 import { CARGO_SPECS } from '../sim/data/cargo';
 import { minimapColor, MinimapMode } from '../ui/minimap_modes';
 import { SC_BASIC, SC_ADVANCED, SC_EXPERT, type SettingEntry } from '../ui/settings_tree';
@@ -861,6 +869,82 @@ async function startGame(sim: Simulation, veil: HTMLElement, visualTier: VisualT
       mainCentre: () => ({ x: Math.round(cam.target.x), y: Math.round(cam.target.z) }),
       scrollMainTo: (x, y) => cam.centerOn(x, y),
     }));
+  // ---- U7 (spec 53): the ticker, the newspaper and the hint overlay ----
+  let newsDisplay: NewsDisplaySettings = loadNewsDisplay();
+  const ticker = new NewsTicker(container!);
+  /** How many news items we have already presented (the rest are new). */
+  let newsSeen = sim.state.news.items.length;
+  const openNewsSettingsWindow = (): void =>
+    openOnce('newssettings', () => openNewsSettings(pixMgr, {
+      get: () => newsDisplay,
+      cycle: (t) => {
+        newsDisplay = cycleDisplay(newsDisplay, t);
+        saveNewsDisplay(newsDisplay);
+      },
+    }));
+  /**
+   * Present every item raised since the last check, through upstream's
+   * per-type dispatch (news_gui.cpp:768-780): Off → a status-bar reminder,
+   * Summary → the ticker, Full → the newspaper window.
+   */
+  const presentNews = (): void => {
+    const items = sim.state.news.items;
+    if (items.length < newsSeen) newsSeen = 0; // the list wrapped (MAX_NEWS_ITEMS)
+    for (let i = newsSeen; i < items.length; i++) {
+      const it = items[i]!;
+      const headline = it.text ?? `${NEWS_TYPE_NAMES[it.type] ?? 'News'}`;
+      switch (newsAction(it.type, newsDisplay)) {
+        case 'reminder':
+          ticker.reminder();
+          break;
+        case 'ticker':
+          ticker.push(headline);
+          break;
+        default: {
+          const e = sim.state.economy;
+          openNewspaper(pixMgr, {
+            type: it.type,
+            headline,
+            body: [`Reported ${MONTHS[e.month] ?? ''} ${e.year}.`],
+            date: `${MONTHS[e.month] ?? ''} ${e.year}`,
+            onGoto: it.ref !== undefined && it.ref < map.size
+              ? (): void => cam.centerOn(map.tileX(it.ref!), map.tileY(it.ref!))
+              : undefined,
+          });
+          break;
+        }
+      }
+    }
+    newsSeen = items.length;
+  };
+  // The onboarding hint card (spec 53 §4).
+  const onboarding = new OnboardingOverlay(container!, (commandId) => {
+    hotkeys.get(commandId)?.run();
+  });
+  const onboardingSnapshot = (): OnboardingSnapshot => {
+    const s = sim.state;
+    let railTiles = 0;
+    let depots = 0;
+    for (let t = 0; t < map.size; t++) {
+      if (map.getTileType(t) !== TileType.Railway) continue;
+      railTiles++;
+      if ((map.m5[t]! >> 6) === 3) depots++;
+    }
+    const trains = [...s.trainManager.trains.values()];
+    return {
+      railTiles,
+      stations: s.stationManager.stations.size,
+      depots,
+      vehicles: trains.length + s.roadVehicles.vehicles.size
+        + s.waterAir.ships.size + s.waterAir.aircraft.size,
+      vehiclesWithOrders: trains.filter((t) => t.orders.length > 0).length,
+      lastQuarterIncome: s.ledger.old[0]?.income ?? 0,
+    };
+  };
+  (window as unknown as Record<string, unknown>)['__onboarding'] = onboarding;
+  (window as unknown as Record<string, unknown>)['__presentNews'] = presentNews;
+  (window as unknown as Record<string, unknown>)['__newsStyleFor'] = styleFor;
+
   const openCargoChainWindow = (): void =>
     openOnce('cargochain', () => openCargoChain(pixMgr, {
       industries: () => INDUSTRY_SPECS.map((sp) => ({
@@ -1138,6 +1222,7 @@ async function startGame(sim: Simulation, veil: HTMLElement, visualTier: VisualT
     'win.hangar': openHangar,
     'win.extraviewport': openExtraViewportWindow,
     'win.cargochain': openCargoChainWindow,
+    'win.newssettings': openNewsSettingsWindow,
     'win.buildvehicle': openBuildTrain,
     'win.vehicleview': () => {
       // Follow whichever train exists; the fleet list is where a specific one
@@ -2345,6 +2430,10 @@ async function startGame(sim: Simulation, veil: HTMLElement, visualTier: VisualT
     if (curDay !== lastDay) {
       lastDay = curDay;
       pixMgr.refresh(); // UI-I1: re-read sim state into open live windows.
+      // U7 (spec 53): present anything raised since the last day boundary, and
+      // re-evaluate the onboarding hint against the fresh state.
+      presentNews();
+      onboarding.update(onboardingSnapshot());
     }
 
     // R1.5: at most one raycast per frame, from the latest cursor position.
@@ -2378,6 +2467,7 @@ async function startGame(sim: Simulation, veil: HTMLElement, visualTier: VisualT
       if (p) cam.centerOn(p.x, p.y);
       else followCam.stop(); // the vehicle is gone
     }
+    ticker.tick(dt / 1000); // U7: advance the status-bar news ticker
     cam.tick(dt / 1000);
     retro?.setCameraAzimuth(cam.azimuth); // V1a: keep billboards facing the current view
     // V1c: in retro tier the vehicle renderers double as collectors — they own

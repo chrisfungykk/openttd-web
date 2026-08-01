@@ -370,6 +370,36 @@ const CSS = `
   background: var(--bg-2); color: var(--ink-dim);
 }
 
+/* ================= NEWS TICKER + ONBOARDING (U7) ================= */
+.ottd-ticker {
+  position: absolute; left: 50%; transform: translateX(-50%); bottom: 40px; z-index: 26;
+  display: flex; align-items: center; gap: 8px;
+  max-width: 46vw; overflow: hidden; white-space: nowrap;
+  padding: 4px 12px; border-radius: 999px;
+  background: rgba(12,17,23,.9); border: 1px solid var(--line-2);
+  font-family: var(--font-mono); font-size: 12px; color: var(--ink);
+  pointer-events: none;
+}
+.ottd-ticker:empty, .ottd-ticker:has(.ottd-ticker-text:empty):not(:has(.ottd-ticker-reminder:not([style*="none"]))) {
+  opacity: 0;
+}
+.ottd-ticker-text { display: inline-block; will-change: transform; }
+.ottd-ticker-reminder { color: var(--amber); font-size: 10px; }
+
+.ottd-hint {
+  position: absolute; right: 16px; bottom: 48px; z-index: 27;
+  width: 280px; padding: 12px 14px;
+  background: var(--bg-1); border: 1px solid var(--line-2); border-left: 3px solid var(--go);
+  border-radius: var(--r); box-shadow: var(--shadow);
+  font-family: var(--font-sans); color: var(--ink);
+}
+.ottd-hint .hint-title {
+  font-family: var(--font-display); font-weight: 600; font-size: 14px; margin-bottom: 4px;
+}
+.ottd-hint .hint-body { font-size: 12.5px; color: var(--ink-dim); line-height: 1.45; }
+.ottd-hint .hint-row { display: flex; gap: 8px; margin-top: 10px; justify-content: flex-end; }
+.ottd-hint .ottd-btn { padding: 4px 10px; font-size: 12px; }
+
 /* boot / loading veil */
 .ottd-veil {
   position: absolute; inset: 0; z-index: 90; display: grid; place-items: center;

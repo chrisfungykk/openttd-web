@@ -66,6 +66,7 @@ export function buildMenubarModel(): Menu[] {
       icon: 'windows',
       items: [
         { id: 'win.news', label: 'News', icon: 'news' },
+        { id: 'win.newssettings', label: 'Message options', icon: 'news' }, // U7
         { id: 'win.finances', label: 'Finances', icon: 'finances' },
         { id: 'win.graphs', label: 'Graphs', icon: 'graphs' },
         { id: 'win.subsidies', label: 'Subsidies', icon: 'subsidies' },
