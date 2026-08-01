@@ -33,7 +33,11 @@ import {
 } from './vehicle_manage';
 import { DEFAULT_GROUP } from './groups';
 import { AIRPORT_SPECS, airportCapacity, airportCatchment } from './data/airports';
-import { AirportBlocks, BLOCK_AIRPORT_BUSY, BLOCK_NONE } from './data/airport_fta';
+import { AirportBlocks, BLOCK_AIRPORT_BUSY, BLOCK_NONE, AHeading } from './data/airport_fta';
+// S3 (spec 57): the FTA movement driver.
+import {
+  airportMove, findFreeTerminal, findFreeHelipad, ftaFor, isTerminalHeading,
+} from './airport_fta_move';
 
 /** StationType values on MP_STATION (station_map.h enum order). */
 export const STATION_TYPE_AIRPORT = 1;
@@ -180,6 +184,16 @@ export class Aircraft {
    * that serialises takeoff/landing at a live airport.
    */
   ftaHeld = BLOCK_NONE;
+  /**
+   * S3 (spec 57): the plane's node in its airport's FTA graph, and the heading
+   * it is moving toward. Only meaningful under `airportFtaEnabled`; the tick
+   * walks the graph node by node so planes taxi and queue instead of teleporting
+   * between the four coarse `VState`s.
+   */
+  ftaPos = 0;
+  ftaHeading: number = AHeading.HANGAR;
+  /** Ticks spent waiting on a blocked node — surfaced for the QA probe. */
+  ftaWaited = 0;
 
   constructor(spec: AircraftSpec, station: number) {
     this.id = nextPlaneId++;
@@ -798,6 +812,64 @@ export class WaterAirManager {
     else this.runwayBusy.delete(station);
   }
 
+  /**
+   * S3 (spec 57 §2): taxi one node toward a TAKEOFF node. Returns true once the
+   * plane has arrived and may begin its roll; false while it is still moving or
+   * waiting on a contended block.
+   */
+  private ftaTaxiToTakeoff(plane: Aircraft): boolean {
+    const fta = ftaFor(this.airportType.get(plane.atStation) ?? 0);
+    const blocks = this.blocksFor(plane.atStation);
+    plane.ftaHeading = AHeading.TAKEOFF;
+    const cursor = { pos: plane.ftaPos, heading: plane.ftaHeading, held: plane.ftaHeld };
+    const r = airportMove(fta, cursor, blocks);
+    plane.ftaPos = cursor.pos;
+    plane.ftaHeld = cursor.held;
+    if (r.kind === 'blocked') {
+      plane.ftaWaited++;
+      return false;
+    }
+    plane.ftaWaited = 0;
+    // `arrived` at a TAKEOFF node, or a graph with nowhere further to go, means
+    // the roll can start. A `moved` plane keeps taxiing next tick.
+    return r.kind === 'arrived' || r.kind === 'stuck';
+  }
+
+  /**
+   * S3: a plane that has just landed enters the destination graph and claims a
+   * terminal. With every terminal occupied it holds its node and retries, which
+   * is upstream's queueing (aircraft_cmd.cpp:2020-2080).
+   */
+  private ftaEnterAirport(plane: Aircraft): void {
+    const fta = ftaFor(this.airportType.get(plane.atStation) ?? 0);
+    const blocks = this.blocksFor(plane.atStation);
+    const heading = findFreeTerminal(fta, blocks) ?? findFreeHelipad(fta, blocks);
+    plane.ftaHeading = heading ?? AHeading.TERM1;
+    plane.ftaPos = 0;
+    plane.ftaWaited = 0;
+  }
+
+  /**
+   * S3: taxi from the runway toward the claimed terminal. Called while parked so
+   * a just-landed plane crosses the graph over several ticks; returns true once
+   * it is at its terminal.
+   */
+  private ftaTaxiToTerminal(plane: Aircraft): boolean {
+    if (isTerminalHeading(plane.ftaHeading) === false) return true;
+    const fta = ftaFor(this.airportType.get(plane.atStation) ?? 0);
+    const blocks = this.blocksFor(plane.atStation);
+    const cursor = { pos: plane.ftaPos, heading: plane.ftaHeading, held: plane.ftaHeld };
+    const r = airportMove(fta, cursor, blocks);
+    plane.ftaPos = cursor.pos;
+    plane.ftaHeld = cursor.held;
+    if (r.kind === 'blocked') {
+      plane.ftaWaited++;
+      return false;
+    }
+    plane.ftaWaited = 0;
+    return r.kind === 'arrived' || r.kind === 'stuck';
+  }
+
   private tickAircraft(plane: Aircraft, tick: number, newDay: boolean): void {
     // P4g: a crashed plane runs its rubble timer, then is removed.
     if (plane.crashed) {
@@ -808,6 +880,9 @@ export class WaterAirManager {
     if (this.timetablesEnabled) plane.currentOrderTime++;
     switch (plane.state) {
       case VState.AtStop: {
+        // S3 (spec 57): finish taxiing to the claimed terminal before loading —
+        // a plane still crossing the apron is not at its gate yet.
+        if (this.airportFtaEnabled && !this.ftaTaxiToTerminal(plane)) return;
         if (plane.stops.length === 0) return;
         plane.loadCycle++;
         if (plane.loadCycle < WaterAirManager.LOAD_CYCLE) return;
@@ -816,8 +891,11 @@ export class WaterAirManager {
         return;
       }
       case VState.TakingOff: {
-        // Runway exclusive for 60 ticks. V6a: under the FTA flag the shared
-        // AIRPORT_BUSY block serialises takeoff/landing; else the runwayBusy map.
+        // S3 (spec 57): under the FTA flag the plane first taxis to the runway
+        // through the graph — one node per tick, waiting where a block is held
+        // by another plane. Only once it reaches a TAKEOFF node does the 60-tick
+        // roll begin. This is what replaces "acquire one lock and go".
+        if (this.airportFtaEnabled && !this.ftaTaxiToTakeoff(plane)) return;
         if (this.airportFtaEnabled) {
           if (!this.acquireRunway(plane, plane.atStation)) return; // runway busy → wait
         } else {
@@ -883,6 +961,9 @@ export class WaterAirManager {
           }
           this.releaseRunwayEither(plane, plane.destStation);
           plane.atStation = plane.destStation;
+          // S3: entering the destination graph — the plane taxis from the
+          // runway to a free terminal over the following ticks.
+          if (this.airportFtaEnabled) this.ftaEnterAirport(plane);
           // P4g: MaybeCrashAirplane is rolled on the landing (aircraft_cmd.cpp:1017).
           if (this.crashesEnabled) {
             this.maybeCrashAircraft(plane);

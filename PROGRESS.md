@@ -4442,3 +4442,58 @@ whole network is visible at once anyway); `planned` usage, which stays 0 until
 the link refresher lands (spec 55 §6); per-cargo filtering, where we draw the
 union across cargoes; and company colours on the station dots, since we have one
 company.
+
+
+## S3 — Aircraft FTA wiring (v0.60.0-s3, 2026-08-01)
+
+GAP_CODE row 3. The seven airport FTA graphs, the block enum and the
+reservation primitive were transcribed and unit-tested back in V3-V3d
+(`src/sim/data/airport_fta.ts`) — but nothing ever *drove* them. The live
+aircraft tick was a four-state loop (`AtStop → TakingOff → Cruising → Landing`)
+holding one shared runway lock, and a plane went from its gate to airborne with
+no taxi in between. S3 is the driver.
+
+`src/sim/airport_fta_move.ts` (new, pure) ports `AirportMove`
+(aircraft_cmd.cpp:1824-1868) and the terminal allocation (`:2020-2080`). Two
+properties of upstream's loop carry all the behaviour:
+
+- **Arrival is `heading == state` on the position's *head* row**, not "there are
+  no more edges". Upstream reads `apc->layout[v->pos].heading` — the head of the
+  row list — so a plane at a junction that happens to carry a `TERM2` *exit*
+  keeps taxiing, while a plane at the terminal node itself stops. Testing every
+  row at the position instead (which is what I wrote first) parks planes in the
+  middle of the taxiway.
+- **A blocked move leaves `pos` unchanged.** The plane waits *on the node*
+  rather than being skipped forward, and that is the whole of the queueing
+  behaviour: no explicit queue exists anywhere in the model.
+
+`ftaTaxiToTakeoff` / `ftaEnterAirport` / `ftaTaxiToTerminal` wire that into the
+tick under the existing opt-in `airportFtaEnabled` flag. A departing plane now
+crosses the graph one node per tick (0→1→6→7 on the country airfield) and only
+claims the runway when it reaches a TAKEOFF node; a landing plane enters the
+destination graph, claims a free terminal, and taxis to it over the following
+ticks before it may load.
+
+That reordering changes which plane wins a contended runway, and it should:
+with one plane departing and one landing at the same airfield, the lander — who
+needs the runway immediately — takes it, and the departer waits at node 6 with
+`ftaWaited` climbing. The V6a contention test was updated to assert exactly that,
+because the serialisation, not the winner, is what it was pinning.
+
+Terminal allocation keys off the terminal's *own* block (`PARKING_BLOCK`) rather
+than "any row heading there". Several graphs have approach rows heading to
+`TERMn` that carry `BLOCK_NONE`, and matching those made an occupied terminal
+look permanently free — a two-terminal country airfield would have accepted
+unlimited planes.
+
+Both flags stay opt-in and default off, so the determinism corpus is untouched
+(`ftaPos`/`ftaHeading` are hashed and saved only under the flag).
+
+Gate: typecheck · lint · **1567 tests** · determinism · build · 8/8 screenshot
+scenes. Spec `docs/spec/57-aircraft-fta.md`.
+
+**Deferred, documented:** per-tile aircraft position (upstream's FTA nodes carry
+map coordinates and the plane interpolates between them — wiring those into the
+renderer is a presentation change, not a sim one); helicopter-specific states,
+since our aircraft model has no helicopter flag; and `AirportHasBlock`'s
+multi-block look-ahead across a whole terminal group.

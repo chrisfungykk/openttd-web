@@ -33,12 +33,29 @@ describe('V6a aircraft FTA runway contention', () => {
     const sim = new Simulation(1);
     sim.state.waterAir.enableAirportFta();
     const { a, b } = twoPlanes(sim);
+    // S3 (spec 57) changed *which* plane wins, and that is the point: a
+    // departing plane now taxis to the runway through the graph (0→1→6→7 on
+    // the country airfield) instead of claiming it instantly, so the landing
+    // plane — which needs the runway immediately — takes it first. The
+    // serialisation itself is what this test asserts.
+    for (let i = 0; i < 4; i++) sim.state.waterAir.tick();
+    expect(b.ftaHeld).toBe(BLOCK_AIRPORT_BUSY); // the lander holds the runway
+    expect(b.cruiseProgress).toBeGreaterThan(0); // and is descending
+    expect(a.ftaHeld).toBe(BLOCK_NONE);          // the departer waits...
+    expect(a.cruiseProgress).toBe(0);            // ...and has not begun its roll
+    // It is stuck at a node, not silently teleported past the contended block.
+    expect(a.ftaWaited).toBeGreaterThan(0);
+  });
+
+  it('S3: the departing plane taxis through the graph before rolling', () => {
+    const sim = new Simulation(1);
+    sim.state.waterAir.enableAirportFta();
+    const { a } = twoPlanes(sim);
+    const startPos = a.ftaPos;
     sim.state.waterAir.tick();
-    // A took the runway and advanced; B is blocked on it (still circling).
-    expect(a.ftaHeld).toBe(BLOCK_AIRPORT_BUSY);
-    expect(a.cruiseProgress).toBe(1);
-    expect(b.ftaHeld).toBe(BLOCK_NONE);
-    expect(b.cruiseProgress).toBe(0);
+    // One tick moves it one node and does *not* start the takeoff roll.
+    expect(a.cruiseProgress).toBe(0);
+    expect(a.ftaPos).not.toBe(startPos);
   });
 
   it('flag-off uses the legacy runwayBusy path (ftaHeld untouched)', () => {
@@ -64,8 +81,12 @@ describe('V6a aircraft FTA runway contention', () => {
   it('round-trips the FSM through save: held block + reservation restored', () => {
     const sim = new Simulation(3);
     sim.state.waterAir.enableAirportFta();
-    const { a } = twoPlanes(sim);
-    sim.state.waterAir.tick(); // A now holds the runway
+    const a = new Aircraft(SPEC, S);
+    a.state = VState.TakingOff; a.atStation = S; a.destStation = 200;
+    sim.state.waterAir.aircraft.set(a.id, a);
+    // S3: three ticks to taxi 0→1→6→7; the runway is claimed on arrival at the
+    // TAKEOFF node, not on the first tick.
+    for (let i = 0; i < 3; i++) sim.state.waterAir.tick();
     expect(a.ftaHeld).toBe(BLOCK_AIRPORT_BUSY);
 
     const loaded = loadGame(saveGame(sim));

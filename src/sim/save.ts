@@ -311,6 +311,9 @@ export function saveGame(sim: Simulation): Uint8Array {
       crashCtr: ac.crashCtr,
       victims: ac.victims,
       ftaHeld: ac.ftaHeld,
+      // S3 (spec 57): the FTA cursor, so a taxiing plane resumes mid-graph.
+      ftaPos: ac.ftaPos,
+      ftaHeading: ac.ftaHeading,
       stopped: ac.stopped,
       travelTimes: ac.travelTimes,
       waitTimes: ac.waitTimes,
@@ -590,6 +593,8 @@ export function loadGame(bytes: Uint8Array): Simulation {
     ac.timetableStart = (acd['timetableStart'] as number) ?? 0;
     ac.timetableStarted = (acd['timetableStarted'] as boolean) ?? false;
     ac.ftaHeld = (acd['ftaHeld'] as number) ?? -1; // V6a (BLOCK_NONE default pre-save)
+    ac.ftaPos = (acd['ftaPos'] as number) ?? 0; // S3
+    ac.ftaHeading = (acd['ftaHeading'] as number) ?? 1; // AHeading.HANGAR
     ac.stopped = (acd['stopped'] as boolean) ?? false;
     loadManageFields(ac, acd);
     s.waterAir.aircraft.set(ac.id, ac);

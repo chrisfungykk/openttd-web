@@ -417,6 +417,8 @@ export class Simulation {
       // runs (and all pinned-hash fixtures) stay byte-identical.
       if (s.waterAir.airportFtaEnabled) {
         h.u32(plane.ftaHeld | 0);
+        // S3: the FTA cursor is hashed state under the same flag.
+        h.u32(plane.ftaPos | 0).u32(plane.ftaHeading | 0);
       }
       // Aircraft management state (pV) — guarded on "differs from default".
       hashVehicleManage(h, plane);
