@@ -6,9 +6,13 @@
  *  - CmdSetTimetableStart auto-separation (timetable_cmd.cpp:377-405)
  *
  * A stops-based vehicle carries per-leg `travelTimes[i]` / `waitTimes[i]`
- * aligned to `stops[i]` (0 = untimetabled), plus the four running counters.
+ * aligned to `stops[i]`, plus the four running counters. S5 (spec 59) adds the
+ * timetabled/measured distinction and the autofill branch upstream's
+ * `UpdateVehicleTimetable` has and V1 omitted.
  * Integer-only, no RNG — safe under the determinism corpus (opt-in per manager).
  */
+
+import { autofillTimeToSet } from './timetable_edit';
 
 export interface TtVehicle {
   id: number;
@@ -21,6 +25,34 @@ export interface TtVehicle {
   latenessCounter: number;
   timetableStart: number;
   timetableStarted: boolean;
+  /**
+   * S5 (spec 59 §2): whether each stored time was *intended* rather than
+   * observed. Absent means the pre-S5 convention — flagged iff non-zero — so
+   * an older save reads back with the timetable it had.
+   */
+  travelTimetabled?: boolean[];
+  waitTimetabled?: boolean[];
+  /** S5: per-leg speed cap; `NO_SPEED_LIMIT` = none. Stored, not yet enforced. */
+  maxSpeeds?: number[];
+  /** S5: `VehicleFlag::AutofillTimetable` / `AutofillPreserveWaitTime`. */
+  autofill?: boolean;
+  autofillPreserveWait?: boolean;
+}
+
+/** Is leg `i`'s travel time timetabled rather than merely measured? */
+function travelFlagged(v: TtVehicle, i: number): boolean {
+  return v.travelTimetabled?.[i] ?? (v.travelTimes[i] ?? 0) > 0;
+}
+function waitFlagged(v: TtVehicle, i: number): boolean {
+  return v.waitTimetabled?.[i] ?? (v.waitTimes[i] ?? 0) > 0;
+}
+function setTravelFlag(v: TtVehicle, i: number, on: boolean): void {
+  if (!v.travelTimetabled) v.travelTimetabled = v.travelTimes.map((t) => t > 0);
+  v.travelTimetabled[i] = on;
+}
+function setWaitFlag(v: TtVehicle, i: number, on: boolean): void {
+  if (!v.waitTimetabled) v.waitTimetabled = v.waitTimes.map((t) => t > 0);
+  v.waitTimetabled[i] = on;
 }
 
 /** Total cycle duration, or null when any leg is untimetabled (INVALID_TICKS). */
@@ -28,18 +60,18 @@ export function ttTotalDuration(v: TtVehicle): number | null {
   if (v.stops.length === 0) return null;
   let sum = 0;
   for (let i = 0; i < v.stops.length; i++) {
-    const tv = v.travelTimes[i] ?? 0;
-    const wt = v.waitTimes[i] ?? 0;
-    if (tv === 0 || wt === 0) return null;
-    sum += tv + wt;
+    // S5: a leg counts only when its time was *intended*. Pre-S5 vehicles carry
+    // no flags, and there "flagged" degenerates to "non-zero" — the old rule.
+    if (!travelFlagged(v, i) || !waitFlagged(v, i)) return null;
+    sum += (v.travelTimes[i] ?? 0) + (v.waitTimes[i] ?? 0);
   }
   return sum;
 }
 
 /**
- * UpdateVehicleTimetable (timetable_cmd.cpp:469-575). `travelling` = a travel
+ * UpdateVehicleTimetable (timetable_cmd.cpp:452-575). `travelling` = a travel
  * leg just finished (arrival); false = a wait leg just finished (departure).
- * first_manual_order = 0 (no implicit orders); autofill not ported.
+ * first_manual_order = 0 (no implicit orders).
  */
 export function ttUpdate(v: TtVehicle, travelling: boolean, currentTick: number): void {
   const timeTaken = v.currentOrderTime;
@@ -57,9 +89,38 @@ export function ttUpdate(v: TtVehicle, travelling: boolean, currentTick: number)
     v.timetableStarted = true;
   }
   if (!v.timetableStarted) return; // :506
+
+  // S5 (spec 59 §8): the autofill measurement branch, which V1 omitted. An
+  // unflagged wait is always remeasured; an autofilling vehicle remeasures it
+  // too unless the player asked to preserve waits.
+  const autofilling = v.autofill === true;
+  const remeasureWait = !waitFlagged(v, i) || (autofilling && v.autofillPreserveWait !== true);
+  if (travelling && remeasureWait) v.waitTimes[i] = 0; // :515
+
   if (justStarted) return; // :518
 
-  const timetabled = travelling ? (v.travelTimes[i] ?? 0) : (v.waitTimes[i] ?? 0); // :550
+  if (travelling || timeTaken > (v.waitTimes[i] ?? 0) || remeasureWait) { // :521
+    const timeToSet = autofillTimeToSet(timeTaken);
+    if (travelling && (autofilling || !travelFlagged(v, i))) {
+      v.travelTimes[i] = timeToSet;
+      setTravelFlag(v, i, autofilling);
+    } else if (!travelling && (autofilling || !waitFlagged(v, i))) {
+      v.waitTimes[i] = timeToSet;
+      setWaitFlag(v, i, autofilling);
+    }
+  }
+
+  // A completed lap turns autofill off (:540-546). We cannot reach here on the
+  // first arrival — that path returned at `justStarted`.
+  if (i === 0 && travelling) {
+    v.autofill = false;
+    v.autofillPreserveWait = false;
+  }
+  if (autofilling) return; // :548 — lateness is not tracked while filling
+
+  const timetabled = travelling
+    ? (travelFlagged(v, i) ? (v.travelTimes[i] ?? 0) : 0)
+    : (waitFlagged(v, i) ? (v.waitTimes[i] ?? 0) : 0); // :550
   if (timetabled === 0 && (travelling || v.latenessCounter >= 0)) return; // :556
   v.latenessCounter -= timetabled - timeTaken; // :558
 

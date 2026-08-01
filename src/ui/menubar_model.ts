@@ -82,6 +82,8 @@ export function buildMenubarModel(): Menu[] {
         // U4 (spec 50): the buy-vehicle window + the follow-cam vehicle view.
         { id: 'win.buildvehicle', label: 'New vehicles', icon: 'fleet' },
         { id: 'win.vehicleview', label: 'Vehicle view', icon: 'fleet' },
+        // S5 (spec 59): the timetable editor.
+        { id: 'win.timetable', label: 'Timetable', icon: 'fleet' },
       { id: 'win.depots', label: 'Depots', icon: 'depots' },
         { id: 'win.groups', label: 'Groups', icon: 'groups' },
         { id: 'win.autoreplace', label: 'Autoreplace', icon: 'autoreplace' },

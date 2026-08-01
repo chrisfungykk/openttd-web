@@ -110,6 +110,14 @@ export class Ship {
   latenessCounter = 0;
   timetableStart = 0;
   timetableStarted = false;
+  /** S5 (spec 59 §2): which stored times were intended rather than measured. */
+  travelTimetabled: boolean[] = [];
+  waitTimetabled: boolean[] = [];
+  /** S5: per-leg speed caps; 0xffff = none. Stored, not yet enforced. */
+  maxSpeeds: number[] = [];
+  /** S5: VehicleFlag::AutofillTimetable / AutofillPreserveWaitTime. */
+  autofill = false;
+  autofillPreserveWait = false;
   /** Breakdown state (P4f). Null unless breakdowns are enabled. */
   breakdown: VehicleBreakdown | null = null;
   breakdownFlag = false;
@@ -161,6 +169,14 @@ export class Aircraft {
   latenessCounter = 0;
   timetableStart = 0;
   timetableStarted = false;
+  /** S5 (spec 59 §2): which stored times were intended rather than measured. */
+  travelTimetabled: boolean[] = [];
+  waitTimetabled: boolean[] = [];
+  /** S5: per-leg speed caps; 0xffff = none. Stored, not yet enforced. */
+  maxSpeeds: number[] = [];
+  /** S5: VehicleFlag::AutofillTimetable / AutofillPreserveWaitTime. */
+  autofill = false;
+  autofillPreserveWait = false;
   /** Breakdown state (P4f). Null unless breakdowns are enabled. */
   breakdown: VehicleBreakdown | null = null;
   breakdownFlag = false;

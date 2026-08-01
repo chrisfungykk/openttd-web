@@ -4558,3 +4558,72 @@ validated, but drawing needs the OpenGFX face sprites composited in layer order
 sheet and dissolves the target rather than re-owning stations and vehicles;
 AI behaviour, since nothing creates AI companies automatically; and
 `CmdCompanyCtrl`'s network/allowlist actions, which have no meaning here.
+
+
+## S5 — Timetable editing (v0.62.0-s5, 2026-08-01)
+
+GAP_CODE row 7. The timetable *engine* landed back in P11e/V1 — lateness,
+auto-separation, wait-at-platform — but nothing could **edit** a timetable.
+Every leg time was set by the vehicle actually running it, and there was no way
+to say what a leg was *supposed* to take.
+
+That gap turns on one distinction S5 had to add first: upstream stores a time
+**and** a "timetabled" flag per leg, and `GetTimetabledWait()` returns the time
+only when the flag is set. A 40-tick leg the vehicle measured and a 40-tick leg
+the player asked for are the same number and not the same thing. Our model
+conflated them (0 meant untimetabled), so autofill had no way to know what it
+was allowed to overwrite. `TtLeg` now carries both, and the stops-based vehicles
+gained `travelTimetabled[]`/`waitTimetabled[]` — absent means the pre-S5
+convention, "flagged iff non-zero", so an older save reads back unchanged.
+
+The five commands (`src/sim/timetable_edit.ts` + `commands/timetable.ts`) are
+presented one leg shape, so trains (per-order times) and the stops-based kinds
+(parallel arrays) share the logic. Three rules worth keeping:
+
+- `CmdChangeTimetable` writes a value *either* when it differs *or* when it is
+  non-zero and not yet flagged — that second clause is how the UI confirms an
+  estimated time as a timetabled one without changing the number.
+- `CmdBulkChangeTimetable` applies via the per-order command, so a leg that
+  rejects the change is skipped rather than failing the batch.
+- `CmdSetVehicleOnTime` on a group is **not** "zero everyone": it subtracts the
+  *worst* lateness from every started vehicle, so the group keeps its relative
+  spacing and only the worst offender lands exactly on time. Zeroing each
+  vehicle would destroy the separation `CmdSetTimetableStart` set up.
+
+`VehicleTimetableSorter` has a genuinely subtle line: a vehicle not loading at
+its ordered station has not reached that entry yet, so its order index is
+decremented — and for order 0 that underflows to `UINT_MAX`, deliberately
+placing vehicles *heading for* order 0 ahead of those *arriving at* it. We have
+no unsigned order id, so the wrap is written out.
+
+Autofill (`:412-450`, and the measurement branch at `:508-538` that V1 omitted)
+now runs in the tick. Measured times round **up to a whole GUI second** —
+`TICKS_PER_SECOND = 1000 / MILLISECONDS_PER_TICK = 1000/27 = 37` — and the
+`timetabled` argument on the write is `autofilling`, which is exactly what makes
+an autofilled timetable come out *complete* while ordinary running only leaves
+estimates. It turns itself off after one lap, detected by arriving back at the
+first order while travelling — unreachable on the first arrival, which returned
+earlier at `just_started`.
+
+`WC_VEHICLE_TIMETABLE` renders the alternating Travel/Stay rows with estimates
+marked, the scheduled arrival/departure column
+(`FillTimetableArrivalDepartureTable`, which stops at the first undeterminable
+leg rather than guessing past it), and the change/clear/speed/autofill/on-time
+buttons.
+
+The 15-year start limit is measured with `DateAtStartOfYear`, not `15 * 366`:
+that is 5479 days. Year 0 is divisible by 400, so it is a leap year and
+`dateAtStartOfYear(1)` is 366 — a detail my first test got wrong.
+
+Editing rides on the existing `timetablesEnabled` flag (opening the window is
+the opt-in), and the new per-leg state is hashed only where it differs from what
+the pre-S5 model implied, so the determinism corpus is byte-identical.
+
+Gate: typecheck · lint · **1725 tests** · determinism · build · 8/8 screenshot
+scenes · 9/9 S5 QA checks (`tools/qa-s5.mjs`). Spec `docs/spec/59-timetable-editing.md`.
+
+**Deferred, documented:** `MTF_TRAVEL_SPEED` is stored and validated (rejected on
+aircraft, as upstream does) but the vehicle tick does not yet cap speed to it;
+unbunching, which we do not model, so the invalidation the commands perform is a
+no-op; conditional orders on the stops-based kinds, which have none; and
+implicit orders, which we never create.

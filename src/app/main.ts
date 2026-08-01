@@ -123,6 +123,8 @@ import { openBuildVehicle } from '../ui/pix/window_buildvehicle';
 // U5 (spec 51): the settings tree.
 import { openSettingsTree } from '../ui/pix/window_settings_tree';
 import { openBuyCompany } from '../ui/pix/window_buycompany';
+import { openTimetable } from '../ui/pix/window_timetable';
+import { NO_SPEED_LIMIT, type TtLeg } from '../ui/timetable_window';
 import { openCompanyColour } from '../ui/pix/window_companycolour';
 import { openCompanyFace } from '../ui/pix/window_companyface';
 import { buyCompanyView, type Company as SimCompany } from '../ui/company_windows';
@@ -1059,6 +1061,53 @@ async function startGame(sim: Simulation, veil: HTMLElement, visualTier: VisualT
       setTool, submit: submitCmd, isEditor: () => sim.state.editorMode,
     }));
 
+  // ---- S5 (spec 59): the vehicle timetable editor ----
+  // Trains keep per-order times where presence means "timetabled"; the window
+  // reads legs, and every button routes through the command stream.
+  const openTimetableWindow = (): void => {
+    const t0 = [...sim.state.trainManager.trains.values()][0];
+    if (!t0) { void openErrorWindow(pixMgr, 'No vehicle to timetable'); return; }
+    // The editor is meaningless with timetables off, so opening it is the opt-in.
+    if (!sim.state.trainManager.timetablesEnabled) submitCmd('set_setting', { key: 'timetables', value: 1 });
+    const id = t0.id;
+    const legsOf = (): TtLeg[] => {
+      const t = sim.state.trainManager.trains.get(id);
+      if (!t) return [];
+      return t.orders.map((o) => ({
+        travelTime: o.travelTime ?? 0,
+        waitTime: o.waitTime ?? 0,
+        travelTimetabled: o.travelTime !== undefined,
+        waitTimetabled: o.waitTime !== undefined,
+        maxSpeed: o.maxSpeed ?? NO_SPEED_LIMIT,
+        conditional: o.type === 'conditional',
+        noDestination: o.type === 'goto_depot',
+      }));
+    };
+    openOnce('timetable', () => openTimetable(pixMgr, {
+      data: () => {
+        const t = sim.state.trainManager.trains.get(id);
+        return {
+          legs: legsOf(),
+          currentOrder: t?.currentOrder ?? 0,
+          travelling: true,
+          stopNames: [],
+          lateness: t?.latenessCounter ?? 0,
+          autofill: t?.autofill ?? false,
+          started: t?.timetableStarted ?? false,
+          isAircraft: false,
+        };
+      },
+      setTime: (order, wait, ticks) =>
+        submitCmd('change_timetable', { kind: 'train', id, order, mtf: wait ? 0 : 1, data: ticks }),
+      setSpeed: (order, kmh) =>
+        submitCmd('change_timetable', { kind: 'train', id, order, mtf: 2, data: kmh }),
+      resetLateness: () => submitCmd('set_vehicle_on_time', { kind: 'train', id, group: 0 }),
+      toggleAutofill: (on) =>
+        submitCmd('autofill_timetable', { kind: 'train', id, on: on ? 1 : 0, preserve: 0 }),
+      setStart: () => submitCmd('set_timetable_start', { kind: 'train', id, tick: sim.state.tick, all: 0 }),
+    }));
+  };
+
   // ---- S4 (spec 58): company lifecycle windows ----
   // The registry is opt-in; opening one of these windows is the opt-in, so the
   // player who never touches them runs the single-company sim as before.
@@ -1320,6 +1369,7 @@ async function startGame(sim: Simulation, veil: HTMLElement, visualTier: VisualT
     'win.newssettings': openNewsSettingsWindow,
     // S4 (spec 58): the company lifecycle windows. They need the registry, so
     // opening one turns it on — the flag is opt-in and this is the opt-in.
+    'win.timetable': openTimetableWindow,
     'win.companycolour': openCompanyColourWindow,
     'win.companyface': openCompanyFaceWindow,
     'win.buycompany': openBuyCompanyWindow,

@@ -106,6 +106,12 @@ export interface TrainOrder {
   travelTime?: number;
   /** Timetabled wait ticks at this order (order_base.h:53). Present ⇒ wait-timetabled. */
   waitTime?: number;
+  /**
+   * S5 (spec 59 §1): per-leg speed cap (`MTF_TRAVEL_SPEED`, order_base.h:56).
+   * `0xffff` / absent = no limit. Stored and validated; not yet enforced by the
+   * physics (spec 59 §10).
+   */
+  maxSpeed?: number;
 }
 
 let nextTrainId = 1;
@@ -172,6 +178,9 @@ export class Train {
   timetableStart = 0;
   /** VehicleFlag::TimetableStarted (base_consist.h:22). */
   timetableStarted = false;
+  /** S5: VehicleFlag::AutofillTimetable / AutofillPreserveWaitTime (base_consist.h:23-24). */
+  autofill = false;
+  autofillPreserveWait = false;
 
   /**
    * Custom name (pV; CmdRenameVehicle, vehicle_cmd.cpp:1078). Empty = the

@@ -236,6 +236,11 @@ export function saveGame(sim: Simulation): Uint8Array {
       latenessCounter: t.latenessCounter,
       timetableStart: t.timetableStart,
       timetableStarted: t.timetableStarted,
+      // S5: the autofill flags. Written only when on, so an untouched
+      // timetable keeps the older save shape. Per-order times and speed caps
+      // ride along inside the serialised order list.
+      autofill: t.autofill || undefined,
+      autofillPreserveWait: t.autofillPreserveWait || undefined,
       profitThisYear: t.profitThisYear,
       profitLastYear: t.profitLastYear,
       buildTick: t.buildTick,
@@ -268,6 +273,14 @@ export function saveGame(sim: Simulation): Uint8Array {
       breakdownFlag: rv.breakdownFlag,
       // Timetable (V1) — inert unless timetables are enabled.
       travelTimes: rv.travelTimes,
+      // S5 (v9): the timetabled/measured flags, per-leg speed caps and the
+      // autofill flags. Written only once they differ from the pre-S5 defaults,
+      // so an untouched timetable keeps the older shape.
+      travelTimetabled: rv.travelTimetabled.length > 0 ? rv.travelTimetabled : undefined,
+      waitTimetabled: rv.waitTimetabled.length > 0 ? rv.waitTimetabled : undefined,
+      maxSpeeds: rv.maxSpeeds.length > 0 ? rv.maxSpeeds : undefined,
+      autofill: rv.autofill || undefined,
+      autofillPreserveWait: rv.autofillPreserveWait || undefined,
       waitTimes: rv.waitTimes,
       currentOrderTime: rv.currentOrderTime,
       latenessCounter: rv.latenessCounter,
@@ -299,6 +312,14 @@ export function saveGame(sim: Simulation): Uint8Array {
       breakdown: sh.breakdown,
       breakdownFlag: sh.breakdownFlag,
       travelTimes: sh.travelTimes,
+      // S5 (v9): the timetabled/measured flags, per-leg speed caps and the
+      // autofill flags. Written only once they differ from the pre-S5 defaults,
+      // so an untouched timetable keeps the older shape.
+      travelTimetabled: sh.travelTimetabled.length > 0 ? sh.travelTimetabled : undefined,
+      waitTimetabled: sh.waitTimetabled.length > 0 ? sh.waitTimetabled : undefined,
+      maxSpeeds: sh.maxSpeeds.length > 0 ? sh.maxSpeeds : undefined,
+      autofill: sh.autofill || undefined,
+      autofillPreserveWait: sh.autofillPreserveWait || undefined,
       waitTimes: sh.waitTimes,
       currentOrderTime: sh.currentOrderTime,
       latenessCounter: sh.latenessCounter,
@@ -334,6 +355,14 @@ export function saveGame(sim: Simulation): Uint8Array {
       ftaHeading: ac.ftaHeading,
       stopped: ac.stopped,
       travelTimes: ac.travelTimes,
+      // S5 (v9): the timetabled/measured flags, per-leg speed caps and the
+      // autofill flags. Written only once they differ from the pre-S5 defaults,
+      // so an untouched timetable keeps the older shape.
+      travelTimetabled: ac.travelTimetabled.length > 0 ? ac.travelTimetabled : undefined,
+      waitTimetabled: ac.waitTimetabled.length > 0 ? ac.waitTimetabled : undefined,
+      maxSpeeds: ac.maxSpeeds.length > 0 ? ac.maxSpeeds : undefined,
+      autofill: ac.autofill || undefined,
+      autofillPreserveWait: ac.autofillPreserveWait || undefined,
       waitTimes: ac.waitTimes,
       currentOrderTime: ac.currentOrderTime,
       latenessCounter: ac.latenessCounter,
@@ -513,6 +542,8 @@ export function loadGame(bytes: Uint8Array): Simulation {
     train.latenessCounter = (td['latenessCounter'] as number) ?? 0;
     train.timetableStart = (td['timetableStart'] as number) ?? 0;
     train.timetableStarted = (td['timetableStarted'] as boolean) ?? false;
+    train.autofill = (td['autofill'] as boolean) ?? false;
+    train.autofillPreserveWait = (td['autofillPreserveWait'] as boolean) ?? false;
     train.profitThisYear = (td['profitThisYear'] as number) ?? 0;
     train.profitLastYear = (td['profitLastYear'] as number) ?? 0;
     train.buildTick = (td['buildTick'] as number) ?? 0;
@@ -551,6 +582,11 @@ export function loadGame(bytes: Uint8Array): Simulation {
     rv.breakdown = (rd['breakdown'] as VehicleBreakdown | null) ?? null;
     rv.breakdownFlag = (rd['breakdownFlag'] as boolean) ?? false;
     rv.travelTimes = (rd['travelTimes'] as number[]) ?? [];
+    rv.travelTimetabled = (rd['travelTimetabled'] as boolean[]) ?? [];
+    rv.waitTimetabled = (rd['waitTimetabled'] as boolean[]) ?? [];
+    rv.maxSpeeds = (rd['maxSpeeds'] as number[]) ?? [];
+    rv.autofill = (rd['autofill'] as boolean) ?? false;
+    rv.autofillPreserveWait = (rd['autofillPreserveWait'] as boolean) ?? false;
     rv.waitTimes = (rd['waitTimes'] as number[]) ?? [];
     rv.currentOrderTime = (rd['currentOrderTime'] as number) ?? 0;
     rv.latenessCounter = (rd['latenessCounter'] as number) ?? 0;
@@ -588,6 +624,11 @@ export function loadGame(bytes: Uint8Array): Simulation {
     sh.breakdown = (shd['breakdown'] as VehicleBreakdown | null) ?? null;
     sh.breakdownFlag = (shd['breakdownFlag'] as boolean) ?? false;
     sh.travelTimes = (shd['travelTimes'] as number[]) ?? [];
+    sh.travelTimetabled = (shd['travelTimetabled'] as boolean[]) ?? [];
+    sh.waitTimetabled = (shd['waitTimetabled'] as boolean[]) ?? [];
+    sh.maxSpeeds = (shd['maxSpeeds'] as number[]) ?? [];
+    sh.autofill = (shd['autofill'] as boolean) ?? false;
+    sh.autofillPreserveWait = (shd['autofillPreserveWait'] as boolean) ?? false;
     sh.waitTimes = (shd['waitTimes'] as number[]) ?? [];
     sh.currentOrderTime = (shd['currentOrderTime'] as number) ?? 0;
     sh.latenessCounter = (shd['latenessCounter'] as number) ?? 0;
@@ -622,6 +663,11 @@ export function loadGame(bytes: Uint8Array): Simulation {
     ac.crashCtr = (acd['crashCtr'] as number) ?? 0;
     ac.victims = (acd['victims'] as number) ?? 0;
     ac.travelTimes = (acd['travelTimes'] as number[]) ?? [];
+    ac.travelTimetabled = (acd['travelTimetabled'] as boolean[]) ?? [];
+    ac.waitTimetabled = (acd['waitTimetabled'] as boolean[]) ?? [];
+    ac.maxSpeeds = (acd['maxSpeeds'] as number[]) ?? [];
+    ac.autofill = (acd['autofill'] as boolean) ?? false;
+    ac.autofillPreserveWait = (acd['autofillPreserveWait'] as boolean) ?? false;
     ac.waitTimes = (acd['waitTimes'] as number[]) ?? [];
     ac.currentOrderTime = (acd['currentOrderTime'] as number) ?? 0;
     ac.latenessCounter = (acd['latenessCounter'] as number) ?? 0;

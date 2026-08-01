@@ -112,7 +112,7 @@ Upstream player commands grouped by `*_cmd.cpp` subsystem. "our command" = `regi
 | CmdCloneOrder | — | ✗ |
 | CmdOrderRefit | — | ✗ |
 | CmdClearOrderBackup | — | ✗ |
-| CmdChangeTimetable / BulkChange / SetVehicleOnTime / SetTimetableStart / AutofillTimetable | (sim-internal timetable, no player cmd) | ✗ (5 cmds; timetable runs in sim, not editable) |
+| CmdChangeTimetable / BulkChange / SetVehicleOnTime / SetTimetableStart / AutofillTimetable | timetable_cmd.cpp:121-450 | ✓ S5 (sim/timetable_edit.ts + commands/timetable.ts, opt-in) |
 
 ### Company / economy / misc — company_cmd / economy / misc_cmd / engine / depot
 | upstream Cmd | our command | status |
@@ -200,7 +200,7 @@ Retained from v1; ported-% adjusted where command evidence differs. **Bold** = c
 | Cheats / console | cheat, console_cmds | cheats.ts, console.ts | 75 | some console cmds, cheat-window cheats | Money cheat + console (P17b); spec 20. |
 | Company | company_cmd | state.ts, companies.ts | 85 | allowlist/network ctrl actions, shares, HQ relocate | S4: registry, bankruptcy clock, takeover rotation, buyout, face/colour/rename/give-money. |
 | Groups | group_cmd | — | none | **whole subsystem ✗** (8 cmds) | Fleet grouping absent. |
-| Timetable (player edit) | timetable_cmd | timetable.ts (sim) | 50 | **5 edit cmds ✗** (change/start/autofill/on-time) | Runs in sim; no player editing. |
+| Timetable (player edit) | timetable_cmd | timetable.ts, timetable_edit.ts, commands/timetable.ts | 90 | per-leg speed *enforcement*, unbunching | S5: 5 edit commands, timetabled/measured split, autofill, WC_VEHICLE_TIMETABLE. |
 
 ---
 
@@ -241,7 +241,7 @@ All other v1 subsystem assessments held under function-level scrutiny. The v1 *s
 - **vehicle-management commands** — rename/refit/service-int/mass-actions/reverse/turn/convert-rail/convert-road (~10 cmds) — the densest *individually-shippable* code cluster.
 - `.sav` import **slice 2** — deferred.
 - **aircraft-tick FTA integration** — tables done, wiring deferred.
-- **player timetable editing** (5 cmds) — sim runs, no edit surface.
+- ~~**player timetable editing** (5 cmds)~~ — shipped S5 (v0.62.0-s5).
 
 **Intentional substitutions** (not missing): Three.js vs blitters; QuickJS+JS vs Squirrel; own save vs SlXvXX; A* vs YAPF; TS strings vs lang/string-id.
 
@@ -255,7 +255,7 @@ All other v1 subsystem assessments held under function-level scrutiny. The v1 *s
 | — | ~~Vehicle groups [pX]~~ | group_cmd (8) | — | — | **done v0.41.0** — spec 37; save v7. |
 | — | ~~Autoreplace [pY]~~ | autoreplace_cmd (3) | — | — | **done v0.41.1** — spec 38; the P11d map is now an ALL_GROUP rule. |
 | ~~6~~ | ~~Company bankruptcy / buyout~~ | CmdBuyCompany + company_cmd | M | M | **shipped S4 (v0.61.0-s4)** — registry, clock, offer rotation, buyout, face/livery/rename/give-money; WC_BUY_COMPANY unblocked. |
-| 7 | Player timetable editing | timetable_cmd (5) | M | S | sim exists; add edit commands + WC_VEHICLE_TIMETABLE. |
+| ~~7~~ | ~~Player timetable editing~~ | timetable_cmd (5) | M | S | **shipped S5 (v0.62.0-s5)** — 5 commands, the timetabled/measured split, autofill and WC_VEHICLE_TIMETABLE. |
 | 8 | .sav import slice 2 | saveload/ | M | M | vehicles/orders/companies for full import. |
 | 9 | Generic objects | object_cmd (2) | L | S | lighthouse/transmitter; unblocks WC_BUILD_OBJECT. |
 | 10 | Ship depots | CmdBuildShipDepot | L | S | last water-build gap. |
@@ -274,7 +274,7 @@ RUN S in `docs/ROADMAP.md` (Roadmap v4) is this backlog's execution track — ea
 | 1 | Cargodist / linkgraph | **S1** (solver) + **S2** (UI: viewport overlay + smallmap LINKSTATS, cross-ref'd from GAP_SCREENS `WC_SMALLMAP`) |
 | 3 | Aircraft-tick FTA integration | **S3** |
 | ~~6~~ | ~~Company bankruptcy / buyout~~ | **S4 shipped v0.61.0-s4** |
-| 7 | Player timetable editing | **S5** (5 commands) — the window half is GAP_SCREENS backlog row 7, wired together in S5 |
+| ~~7~~ | ~~Player timetable editing~~ | **S5 shipped v0.62.0-s5** |
 | 8 | `.sav` import slice 2 | **S6** |
 | 9 | Generic objects | **S6** (also unblocks the `WC_BUILD_OBJECT` picker, folded into RUN U's **U3** build-picker phase) |
 | 10 | Ship depots | **S6** |

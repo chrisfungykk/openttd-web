@@ -17,6 +17,7 @@ const HOOK_IDS = new Set([
   // S4 (spec 58): company lifecycle windows.
   'win.companycolour', 'win.companyface', 'win.buycompany',
   'win.infrastructure', 'win.fleet', 'win.buildvehicle', 'win.vehicleview',
+  'win.timetable', // S5
   'win.depots', 'win.groups', 'win.autoreplace',
   'win.towns', 'win.stations',
   'win.industries', 'win.cargochain', 'win.extraviewport', 'win.settings', 'win.help',

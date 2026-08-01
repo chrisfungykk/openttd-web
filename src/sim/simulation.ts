@@ -38,6 +38,7 @@ import { registerDemolishCommands } from './commands/demolish';
 import { registerSignCommands } from './commands/signs';
 import { registerEditorCommands } from './commands/editor';
 import { registerCompanyCommands, dissolveCompany } from './commands/company';
+import { registerTimetableCommands } from './commands/timetable';
 import { NewsType } from './news';
 import { DAY_TICKS } from './tick';
 import { checkBankrupt, stepTakeover, takeOverTimeout, checkTakeoverVehicleLimit, MAX_COMPANIES } from './companies';
@@ -122,6 +123,36 @@ function hashAutoreplace(h: StateHasher, list: RenewList, s: AutoreplaceSettings
 }
 
 /**
+ * Timetable-editing state (S5, spec 59 §2). Hashed only where it *differs* from
+ * what the pre-S5 model implied — the timetabled flags default to "flagged iff
+ * non-zero", autofill defaults off, and speed caps default to none — so a run
+ * that never edits a timetable hashes exactly as it did before S5.
+ */
+function hashTimetableEdit(
+  h: StateHasher,
+  v: { travelTimes?: number[]; waitTimes?: number[];
+       travelTimetabled?: boolean[]; waitTimetabled?: boolean[];
+       maxSpeeds?: number[]; autofill?: boolean; autofillPreserveWait?: boolean },
+): void {
+  const flags = (times: number[] | undefined, flagged: boolean[] | undefined): void => {
+    if (!flagged) return;
+    flagged.forEach((f, i) => {
+      if (f === ((times?.[i] ?? 0) > 0)) return; // the implied default
+      h.u32(i >>> 0).u32(f ? 1 : 0);
+    });
+  };
+  flags(v.travelTimes, v.travelTimetabled);
+  flags(v.waitTimes, v.waitTimetabled);
+  if (v.maxSpeeds) {
+    v.maxSpeeds.forEach((sp, i) => {
+      if (sp === 0xffff) return; // NO_SPEED_LIMIT
+      h.u32(i >>> 0).u32(sp >>> 0);
+    });
+  }
+  if (v.autofill) h.u32(1).u32(v.autofillPreserveWait ? 1 : 0);
+}
+
+/**
  * Days since 1920-01-01, the epoch the engine roster's `introDate` uses
  * (rail_engines.ts:12). Our calendar is 12 × 30-day months over a 365-day year,
  * which is the same approximation the roster tables were built against.
@@ -163,6 +194,7 @@ export class Simulation {
       registerGroupCommands();
       registerAutoreplaceCommands();
       registerCompanyCommands();
+      registerTimetableCommands();
       commandsRegistered = true;
     }
     this.state = new GameState(seed, opts);
@@ -410,6 +442,7 @@ export class Simulation {
         h.u32(rv.timetableStart >>> 0);
         h.u32(rv.timetableStarted ? 1 : 0);
       }
+      if (s.roadVehicles.timetablesEnabled) hashTimetableEdit(h, rv);
       // RV crash state (V2) — guarded on the flag.
       if (s.roadVehicles.crashesEnabled) {
         h.u32(rv.crashed ? 1 : 0);
@@ -563,6 +596,14 @@ export class Simulation {
         h.u32(train.latenessCounter | 0); // signed
         h.u32(train.timetableStart >>> 0);
         h.u32(train.timetableStarted ? 1 : 0);
+      }
+      if (s.trainManager.timetablesEnabled) {
+        // S5: per-order speed caps and the autofill flags. Both are hashed only
+        // when set, so a run that never edits a timetable is byte-identical.
+        train.orders.forEach((o, i) => {
+          if (o.maxSpeed !== undefined && o.maxSpeed !== 0xffff) h.u32(i >>> 0).u32(o.maxSpeed >>> 0);
+        });
+        if (train.autofill) h.u32(1).u32(train.autofillPreserveWait ? 1 : 0);
       }
       // Crash state (P4d) — guarded, so default runs stay byte-identical.
       if (s.trainManager.crashesEnabled) {
