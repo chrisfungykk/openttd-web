@@ -23,6 +23,7 @@ import { ParticleRenderer } from '../render/particles';
 import { RetroRenderer, type RetroVehicle } from '../render/retro';
 import { loadGrfAssets, GrfAssets } from '../render/grf_assets';
 import { GrfVehicleSprites } from '../render/grf_vehicles';
+import { GrfStationSprites } from '../render/grf_stations';
 import { landscapeSpriteSet } from '../render/data/landscape_sprites';
 import { DayNightCycle } from '../render/sky';
 import { WaterRenderer } from '../render/water';
@@ -1220,6 +1221,46 @@ async function startGame(sim: Simulation, veil: HTMLElement, visualTier: VisualT
       },
     }));
 
+  /**
+   * D8 (spec 72 §3): a station tile's position within its station.
+   *
+   * The map stores the station id per tile but not the tile's place in the
+   * station, and a layout is selected by that place — so it is derived from the
+   * station's own platform tiles: the extent along each axis gives the platform
+   * count and length, and the tile's offset from the north-west corner gives
+   * its indices.
+   */
+  const stationTilePos = (tile: number): {
+    stationId: number; platforms: number; length: number;
+    platform: number; tile: number; axis: number;
+  } | null => {
+    const st = sim.state.stationManager.stationAt(tile);
+    if (!st || st.platformTiles.length === 0) return null;
+    let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+    for (const t of st.platformTiles) {
+      const tx = map.tileX(t);
+      const ty = map.tileY(t);
+      if (tx < minX) minX = tx;
+      if (tx > maxX) maxX = tx;
+      if (ty < minY) minY = ty;
+      if (ty > maxY) maxY = ty;
+    }
+    const axis = map.m5[tile]! & 1;
+    const spanX = maxX - minX + 1;
+    const spanY = maxY - minY + 1;
+    // Axis 0 runs along x, so length is the x extent and platforms the y one.
+    const length = axis === 0 ? spanX : spanY;
+    const platforms = axis === 0 ? spanY : spanX;
+    const dx = map.tileX(tile) - minX;
+    const dy = map.tileY(tile) - minY;
+    return {
+      stationId: st.id, platforms, length,
+      platform: axis === 0 ? dy : dx,
+      tile: axis === 0 ? dx : dy,
+      axis,
+    };
+  };
+
   // ---- P2 (spec 62): NewGRF sprite overrides + the inspector ----
   // Every added GRF is scanned for Action 1/5 blocks; the Action 5 ones claim
   // built-in sprite ids, and those claims are folded in list order (later wins)
@@ -1264,11 +1305,17 @@ async function startGame(sim: Simulation, veil: HTMLElement, visualTier: VisualT
     // makes a GRF's *vehicles* draw. Set before the rebuild so the atlas packs
     // their sprites in the same pass.
     if (retro) {
-      retro.grfVehicles ??= new GrfVehicleSprites();
-      retro.grfVehicles.setGrfs(grfList.items.map((c, i) => ({
+      const sources = grfList.items.map((c, i) => ({
         records: safeRecords(c.data),
         assets: grfSpriteAssets[i] ?? null,
-      })));
+      }));
+      retro.grfVehicles ??= new GrfVehicleSprites();
+      retro.grfVehicles.setGrfs(sources);
+      // D8 (spec 72): and Action 0 feature 04, which is what makes a GRF's
+      // *stations* draw. Same records, same load order.
+      retro.grfStations ??= new GrfStationSprites();
+      retro.grfStations.setGrfs(sources);
+      retro.stationTileAt ??= stationTilePos;
     }
     retro?.rebuild?.();
   };

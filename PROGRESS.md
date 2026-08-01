@@ -5327,3 +5327,61 @@ feature 04's other properties (platform counts, class ids, callback flags), this
 being the layout format only; multi-chain var10 resolution, where we parse and
 expose the var10 set but resolving the layout once per value is the renderer's
 loop; and construction stages, which have no consumer yet.
+
+
+## D8 — NewGRF station tile layouts, drawn (v0.75.0-d8, 2026-08-02)
+
+D7's own deferral: *"drawing a station from a layout — the tile renderer needs
+parent/child bounding-box placement in the 3D view."* D7 delivered the format;
+D8 delivers a loaded station GRF actually changing what a station looks like,
+which is the first time a NewGRF's **non-vehicle** art appears in the world.
+
+**Property 09 is not the general layout format.** Station layouts predate it
+(spec 71 §4) and depart from it in four ways, each of which breaks the parse if
+missed:
+
+- entries end at a **terminator** (`delta_x == 0x80`), not a count — and `0x80`
+  is the same value that marks a *child* sprite in the general format, so a
+  station layout has no child sprites at all and every entry reads three extent
+  bytes (upstream's "no relative bounding box support");
+- `invert_action1` is **true** for building sprites and false for the ground, so
+  a *clear* bit 15 selects the GRF's own sprite. Reading both the same way makes
+  every building sprite resolve into the wrong space;
+- there is no flag word, hence no registers, and `consistent_max_offset` is set
+  to `UINT16_MAX` outright — the spritesets are not known at parse time;
+- a **zero dword** means "use the built-in layout", indexed `t % 8`, which is how
+  a GRF says "tile 3 is a normal platform" without restating it.
+
+The layout count must be even: layouts alternate X-axis and Y-axis, so an odd
+count has its last entry dropped rather than being taken as either.
+
+**Prop 0E is confusingly named.** Prop 09 defines what a *tile* looks like; prop
+0E ("custom layout") defines which of those each position in an `N × M` station
+uses, keyed by `(platforms, length)`. Bit 0 of every byte is forced to zero at
+load, because the axis comes from the station's orientation, not the layout.
+
+Selection is `renderdata[grid[p * length + l] * 2 + axis]` — the `× 2 + axis`
+being prop 09's alternation. Position within the station is derived from the
+station's own platform tiles (the map stores the id per tile but not the place),
+and every station takes spec 0 because our build command has no station-class
+picker yet.
+
+Fallback is total, as everywhere in this run: no GRF, an unparseable layout, an
+index past the end, an explicit `builtin` marker, or a layout whose every sprite
+failed to resolve — each draws the built-in platform. The renderer's atlas grew
+a per-instance `key`, so a station sprite with no global id packs under
+`grf:<grf>:<index>` exactly as D1's vehicle sprites do.
+
+Gate: typecheck · lint · **2230 tests** · determinism · build · 8/8 screenshot
+scenes · 14/14 D8 QA checks (`tools/qa-d8.mjs`, which builds a station GRF with
+two tile layouts, places a 2×3 station in the running game, and checks the tile
+resolves to a ground piece plus a `grf:` building sprite that reaches the atlas
+— and returns to the built-in platform when the GRF is removed).
+Spec `docs/spec/72-station-layouts.md`.
+
+**Deferred, documented:** station Action 2/3 resolution, so a layout can be
+*selected* by a VarAction2 chain on station variables — that needs station
+variables, its own port; a station-class picker in the build command, which is
+why every station takes spec 0; waypoints, which share the format but not the
+placement; and the 3D-tier station renderer, which keeps its models — these
+layouts draw in the retro tier, where sprites are the presentation.

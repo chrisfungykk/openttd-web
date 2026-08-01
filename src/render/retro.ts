@@ -37,6 +37,7 @@ import { waterSprite } from './retro_water';
 import { clearGroundSprite, treeGroundSprite, houseDraw, groundSpriteIds } from './retro_ground';
 import { vehicleSpriteIds, trainSprite, roadVehSprite, shipSprite, aircraftSprite } from './retro_vehicles';
 import { FEATURE_FOR_KIND, grfSpriteKey, type GrfVehicleSprites } from './grf_vehicles';
+import type { GrfStationSprites, KeyedPiece, StationTilePos } from './grf_stations';
 import { effectSpriteIds } from './effects';
 import { TransparencyOption, type TransparencyState } from './transparency';
 import { applyLayerMode } from './layer_mode';
@@ -58,6 +59,12 @@ const VEHICLE_CAPACITY = 4096; // V1c: per-atlas-page dynamic vehicle instance c
 
 interface RawInstance {
   spriteId: number;
+  /**
+   * D8 (spec 72 §4): the atlas key, when it is not just the sprite id — a
+   * NewGRF station sprite has no global id, so it is keyed `grf:<grf>:<index>`
+   * exactly as vehicle sprites are.
+   */
+  key?: string;
   x: number;
   y: number;
   z: number;
@@ -149,8 +156,36 @@ export class RetroRenderer {
    */
   grfVehicles: GrfVehicleSprites | null = null;
 
+  /**
+   * D8 (spec 72): NewGRF station layouts. A loaded station GRF replaces a
+   * station tile's art; without one, the built-in platform draws unchanged.
+   */
+  grfStations: GrfStationSprites | null = null;
+
+  /**
+   * D8: which station a tile belongs to, and where in it. The map stores the
+   * station id per tile but not the tile's position within the station, and a
+   * layout is selected by that position — so the app supplies it.
+   */
+  stationTileAt: ((tile: number) => (StationTilePos & { stationId: number }) | null) | null = null;
+
   constructor(private map: GameMap, private assets: GrfAssets, private industries?: IndustryManager) {
     this.group.visible = false;
+  }
+
+  /**
+   * D8 (spec 72 §3): the NewGRF pieces for a station tile, or null when no GRF
+   * claims it. Needs the tile's position within its station, which only the
+   * station manager knows — hence the `stationTileAt` callback.
+   */
+  private grfStationPieces(tile: number): KeyedPiece[] | null {
+    const gs = this.grfStations;
+    if (!gs || !this.stationTileAt) return null;
+    const pos = this.stationTileAt(tile);
+    if (!pos) return null;
+    // Spec 0: our build command has no station-class picker, so every station
+    // takes the GRF's first spec (spec 72 §5).
+    return gs.pieces(0, pos);
   }
 
   /** Every tile that gets a billboard, with no per-mode count cap (V1a). */
@@ -225,6 +260,23 @@ export class RetroRenderer {
         // V1b: ground infrastructure (spec 40). Ground pieces get the corner
         // displacement too (V1d) so sloped rail/road/coast hug the terrain.
         // V5: only the billboard pieces carry a transparency option (spec 46 §4).
+        // D8 (spec 72): a loaded station GRF replaces the built-in pieces for
+        // this tile. A null means no GRF claims it, and the built-in art draws.
+        const grfStation = type === TileType.Station
+          ? this.grfStationPieces(t)
+          : null;
+        if (grfStation) {
+          for (const p of grfStation) {
+            if (p.kind === 'ground') raw.push({ spriteId: 0, key: p.key, x, y, z, kind: p.kind, dh });
+            else {
+              raw.push({
+                spriteId: 0, key: p.key, x, y, z, kind: p.kind,
+                opt: TransparencyOption.Buildings,
+              });
+            }
+          }
+          continue;
+        }
         for (const p of this.infraPieces(t, type)) {
           if (p.kind === 'ground') raw.push({ spriteId: p.spriteId, x, y, z, kind: p.kind, dh });
           else if (p.opt !== undefined) raw.push({ spriteId: p.spriteId, x, y, z, kind: p.kind, opt: p.opt });
@@ -276,6 +328,8 @@ export class RetroRenderer {
       case TileType.Station:
         // m5 bit 0 = axis for both plain platforms and waypoints (station.ts).
         // V5: the platform structures are company buildings (TO_BUILDINGS).
+        // D8 handles the NewGRF case in `collectInstances`, which has the tile
+        // position a layout needs; this is the built-in fallback.
         return tag(railStationPieces(map.m5[t]! & 1, false), TransparencyOption.Buildings);
       case TileType.TunnelBridge: {
         const dir = getTunnelBridgeDirection(map, t);
@@ -357,15 +411,23 @@ export class RetroRenderer {
     // too, for exactly the reason the base-set vehicle sprites are — they move
     // every frame, so the dynamic pass can only look up rects already in the
     // atlas. The set is bounded by the GRF's sprite-set table, not by the fleet.
-    for (const hit of this.grfVehicles?.allSprites() ?? []) {
-      const a = this.grfVehicles!.assetsFor(hit.grf);
-      if (!a) continue;
-      const spr = a.getSpriteByIndex(hit.spriteIndex);
-      if (!spr) continue;
-      decoded.set(grfSpriteKey(hit.grf, hit.spriteIndex), {
-        rgba: spriteToRgba(spr, a.isIndexedByIndex(hit.spriteIndex)),
-        w: spr.width, h: spr.height,
-      });
+    // D8: station layout sprites are packed on the same closed-set argument.
+    const grfPacks: { hits: { grf: number; spriteIndex: number }[]; src: {
+      assetsFor(g: number): GrfAssets | null;
+    } }[] = [];
+    if (this.grfVehicles) grfPacks.push({ hits: this.grfVehicles.allSprites(), src: this.grfVehicles });
+    if (this.grfStations) grfPacks.push({ hits: this.grfStations.allSprites(), src: this.grfStations });
+    for (const pack of grfPacks) {
+      for (const hit of pack.hits) {
+        const a = pack.src.assetsFor(hit.grf);
+        if (!a) continue;
+        const spr = a.getSpriteByIndex(hit.spriteIndex);
+        if (!spr) continue;
+        decoded.set(grfSpriteKey(hit.grf, hit.spriteIndex), {
+          rgba: spriteToRgba(spr, a.isIndexedByIndex(hit.spriteIndex)),
+          w: spr.width, h: spr.height,
+        });
+      }
     }
     if (decoded.size === 0) return;
 
@@ -397,8 +459,9 @@ export class RetroRenderer {
     // work. Ground pieces share the option-less bucket — they always draw solid.
     const byPage = new Map<string, RawInstance[]>();
     for (const inst of raw) {
-      if (!decoded.has(String(inst.spriteId))) continue;
-      const page = rects.get(String(inst.spriteId))!.page;
+      const instKey = inst.key ?? String(inst.spriteId);
+      if (!decoded.has(instKey)) continue;
+      const page = rects.get(instKey)!.page;
       const key = `${page}:${inst.kind}:${inst.opt ?? 'none'}`;
       const arr = byPage.get(key);
       if (arr) arr.push(inst); else byPage.set(key, [inst]);
@@ -429,7 +492,7 @@ export class RetroRenderer {
       }
       const rectAttr = new Float32Array(list.length * 4);
       list.forEach((inst, i) => {
-        const r = rects.get(String(inst.spriteId))!;
+        const r = rects.get(inst.key ?? String(inst.spriteId))!;
         rectAttr[i * 4 + 0] = r.x / PAGE_SIZE;
         rectAttr[i * 4 + 1] = r.y / PAGE_SIZE;
         rectAttr[i * 4 + 2] = r.w / PAGE_SIZE;
@@ -483,7 +546,7 @@ export class RetroRenderer {
           mesh.setMatrixAt(i, obj.matrix);
           return; // ground pieces are static — not tracked for re-orientation
         }
-        const d = decoded.get(String(inst.spriteId))!;
+        const d = decoded.get(inst.key ?? String(inst.spriteId))!;
         const sw = d.w / PX_PER_TILE;
         const sh = d.h / PX_PER_TILE;
         const cy = inst.y + sh / 2;
