@@ -5270,3 +5270,60 @@ not a translation one; the two default tables having genuinely different content
 which needs the arctic/tropic/toyland cargo sets; and `SG_PURCHASE` /
 `SG_DEFAULT_NA` as resolvable groups, where we recognise the sentinels and
 decline to match rather than resolving the buy-menu sprite.
+
+
+## D7 — NewGRF sprite layouts (v0.74.0-d7, 2026-08-02)
+
+D1's last deferral: *"features other than the four vehicle ones — stations,
+houses and industries carry tile **layouts** rather than plain sprite sets,
+which is a different resolver."*
+
+A vehicle is one sprite picked by direction. A station tile is a ground sprite
+plus a stack of building sprites, each with its own position and 3D bounding
+box, some of them children of the one before. That structure is the layout, and
+it is shared by every non-vehicle feature — stations, houses, industries,
+objects, airports — so porting it once opens all of them.
+
+**One sentinel carries the whole format.** `IsParentSprite()` is
+`(uint8)origin.z != 0x80` (sprite.h:44), and that single test decides three
+things at once: whether the entry has a bounding box, whether three extent bytes
+follow in the stream, and *which register bytes come after that* — because
+`TLF_BB_XY_OFFSET` and `TLF_CHILD_X_OFFSET` are **the same bit** (0x10), as are
+`TLF_BB_Z_OFFSET` and `TLF_CHILD_Y_OFFSET`. Misjudging parenthood does not
+merely misplace a sprite; it desynchronises the byte stream for everything after
+it. Upstream also uses the sentinel constructively: the ground sprite is
+prepended to the sequence with `origin.z = 0x80` so one loop walks ground and
+buildings alike.
+
+**Bit 15 of the *palette* selects an Action 1 sprite** — not a bit of the sprite
+field — and when it is set the *sprite* word holds a 14-bit **set index** rather
+than a sprite id. Reading it as an id is the failure mode that draws arbitrary
+base-set art. An unknown or empty set degrades to `SPR_IMG_QUERY`; only an
+unknown *flag* disables the GRF.
+
+**Drawing is two passes, because the action-1-2-3 chain resolves between them —
+possibly several times.** `prepareLayout` applies the default offsets and
+records which var10 values need resolving; `processRegisters` runs once per
+resolved var10 and touches only the entries that named it. Inside that:
+`TLF_DODRAW` drops an entry by setting its sprite to **0**, and the palette pass
+explicitly re-checks `sprite != 0` first, so a dropped entry cannot be revived by
+its palette. And a register offset is masked to **int16** before its range
+check, so a register holding 0xFFFF is −1 rather than 65535 — get that wrong and
+a small negative offset becomes an enormous positive one that paints a question
+mark.
+
+Also pinned: bit 6 of the sprite count means "flags follow", which is why a
+layout can never carry 64 or more building sprites — the field is six bits. And
+the consistency check, which decides whether a layout can be offset as a unit or
+whether each sprite must be range-checked against its own set size.
+
+Gate: typecheck · lint · **2200 tests** · determinism · build · 8/8 screenshot
+scenes. Spec `docs/spec/71-sprite-layouts.md`.
+
+**Deferred, documented:** *drawing* a station from a layout — the tile renderer
+needs parent/child bounding-box placement in the 3D view, a render-tier change
+the size of D1's atlas work, and it now has a parser to build on; Action 0
+feature 04's other properties (platform counts, class ids, callback flags), this
+being the layout format only; multi-chain var10 resolution, where we parse and
+expose the var10 set but resolving the layout once per value is the renderer's
+loop; and construction stages, which have no consumer yet.
