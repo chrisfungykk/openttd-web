@@ -5492,3 +5492,45 @@ have; `SpriteType::MapGen`'s `ZoomLevel::Min` path, with no consumer here; and
 v1 recolour sprites, which the record walk classifies as pseudo-sprites where
 the Action parser expects them — decoding one *as a palette* is D3's deferral,
 not this one.
+
+
+## D11 — Advanced station sprite layouts (v0.78.0-d11, 2026-08-02)
+
+D7 ported the general tile-layout format; D8 drew stations from property 09. But
+prop 09 is the *old* way — property **0x1A** is the one that uses D7's format,
+and it is what every station set written this century targets.
+
+The gap is not cosmetic. Prop 09 cannot express any of: `TLF_DODRAW` (hide a
+sprite from a register, so one layout serves a platform with and without its
+shelter), `TLF_SPRITE`/`TLF_PALETTE` (offset or recolour from a register, so one
+sprite set covers an animation or a colour range), **child sprites** (prop 09 has
+none at all — its terminator *is* the child marker, spec 72 §1), or var10 chains.
+So D11 is a small amount of code that is the difference between loading a station
+set from 2005 and one from 2015.
+
+Two parse differences from prop 09. Each tile is **length-prefixed** by a byte
+where prop 09 runs to a `0x80` terminator — which is why the two are separate
+entry points rather than one function with a flag: their contents are
+indistinguishable, only the property tells them apart. And `use_cur_spritesets`
+is false, because the Action 1 sets are not known when the property is read, so a
+custom sprite keeps its *set index*; D7's parser already took `sets: null` for
+exactly this case.
+
+Both properties clear `renderdata` before writing, so a GRF setting one then the
+other keeps only the later — which falls out of the walk's ordering rather than
+needing code.
+
+Register *evaluation* stays deferred: D7's `prepareLayout`/`processRegisters` are
+built and tested, and what is missing is the action-1-2-3 chain that supplies the
+register values (station Action 2/3, spec 72 §5). Until then an advanced layout
+draws its base sprites — which is exactly what upstream draws when every register
+reads zero, and a correct rendering of any layout whose GRF does not use the
+register features.
+
+Gate: typecheck · lint · **2288 tests** · determinism · build · 8/8 screenshot
+scenes · D8's own QA driver still 14/14 (the two layout properties coexist).
+Spec `docs/spec/75-advanced-station-layouts.md`.
+
+**Deferred, documented:** register evaluation, per above; prop 0x1B (minimum
+bridge height) and prop 0x19 (road routing), both of which upstream reads and
+does not implement either.

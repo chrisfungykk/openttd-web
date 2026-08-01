@@ -15,7 +15,10 @@
  */
 
 import { Reader } from './newgrf';
-import { readLayoutSprite, type LayoutEntry, type PalSpriteID } from './newgrf_layout';
+import {
+  readLayoutSprite, parseSpriteLayout,
+  type LayoutEntry, type LayoutRegisters, type PalSpriteID,
+} from './newgrf_layout';
 
 /** One station tile's layout: a ground sprite plus its building sprites. */
 export interface StationTileLayout {
@@ -25,6 +28,11 @@ export interface StationTileLayout {
   builtin: boolean;
   /** Which built-in layout, when `builtin` (`t % 8`). */
   builtinIndex: number;
+  /**
+   * D11 (spec 75): register modifiers, present only for an *advanced* layout
+   * (prop 0x1A). Prop 09's format has no flag word, so it never has these.
+   */
+  registers?: LayoutRegisters[];
 }
 
 /** A station spec as far as drawing is concerned. */
@@ -96,6 +104,42 @@ function peekU32(r: Reader): number {
   const v = r.u32();
   r.pos = save;
   return v;
+}
+
+/**
+ * Prop 0x1A (act0_stations.cpp:251-268) — D11, spec 75: **advanced** sprite
+ * layouts, which use D7's general format rather than prop 09's own.
+ *
+ * ```
+ * tiles = ExtendedByte
+ * per tile: num_building_sprites u8, then ReadSpriteLayout(...)
+ * ```
+ *
+ * So each tile is length-prefixed here where prop 09 is terminated, and it
+ * gains the whole flag/register machinery: `TLF_DODRAW` to hide a sprite,
+ * `TLF_SPRITE` to offset it from a register, child sprites, var10 chains. That
+ * is what modern station sets use — prop 09 cannot express any of it.
+ *
+ * `allow_var10` is true and `no_z_position` false (:260), matching upstream.
+ */
+export function parseAdvancedStationLayouts(r: Reader, tiles: number): StationTileLayout[] {
+  const out: StationTileLayout[] = [];
+  for (let t = 0; t < tiles; t++) {
+    if (r.remaining < 1) break;
+    const numBuildingSprites = r.u8();
+    const layout = parseSpriteLayout(r, numBuildingSprites, {
+      sets: null, allowVar10: true, noZPosition: false,
+    });
+    if (layout.invalid) return []; // an unknown flag disables the GRF (spec 71 §2)
+    const tile: StationTileLayout = {
+      ground: layout.ground, seq: layout.seq, builtin: false, builtinIndex: 0,
+    };
+    if (layout.registers.length > 0) tile.registers = layout.registers;
+    out.push(tile);
+  }
+  // The same even-count rule as prop 09 (:263-267).
+  if (out.length % 2 === 1) out.pop();
+  return out;
 }
 
 /**
@@ -230,6 +274,9 @@ function readStationProp(
     }
     case 0x0e: // define custom layout — consumes the rest of the record
       spec.layouts = parseCustomLayouts(r);
+      return true;
+    case 0x1a: // D11 (spec 75): advanced sprite layout
+      spec.renderdata = parseAdvancedStationLayouts(r, r.extByte());
       return true;
     case 0x0f: { // copy custom layout
       const src = all.get(r.extByte());
