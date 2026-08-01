@@ -116,6 +116,11 @@ export interface RetroVehicle {
    * map (Action 3 idcount bit 7) can apply to a wagon by what hauls it.
    */
   leadEngineId?: number;
+  /**
+   * D9 (spec 73 §4): the engine's misc flags. Bit 7 (`SpriteStack`) is what
+   * lets a GRF draw this vehicle as several stacked sprites.
+   */
+  engineFlags?: number;
 }
 
 export class RetroRenderer {
@@ -603,6 +608,31 @@ export class RetroRenderer {
    * undecodable GRF sprite falls back to the base-set art, which is precisely
    * `Train::GetImage`'s `result->IsValid()` check (train_cmd.cpp:500).
    */
+  private vehicleKeys(v: RetroVehicle): string[] {
+    const gv = this.grfVehicles;
+    if (gv) {
+      const feature = FEATURE_FOR_KIND[v.kind];
+      if (feature !== undefined) {
+        const layers = gv.resolveStack({
+          feature,
+          engineId: v.engineId,
+          direction: v.direction,
+          ...(v.leadEngineId === undefined ? {} : { leadEngineId: v.leadEngineId }),
+          ...(v.engineFlags === undefined ? {} : { engineFlags: v.engineFlags }),
+          cargoCount: v.full === true ? 1 : 0,
+          cargoCap: 2,
+          loading: false,
+        });
+        const keys = layers
+          .map((l) => grfSpriteKey(l.grf, l.spriteIndex))
+          .filter((k) => this.atlasRects?.has(k));
+        if (keys.length > 0) return keys;
+      }
+    }
+    return [this.vehicleKey(v)];
+  }
+
+  /** The single base-set (or single-GRF) key for a vehicle. */
   private vehicleKey(v: RetroVehicle): string {
     const gv = this.grfVehicles;
     if (gv) {
@@ -669,7 +699,10 @@ export class RetroRenderer {
     if (!this.built || this.vehicleMeshes.length === 0) return;
     for (const mesh of this.vehicleMeshes) mesh.count = 0;
     for (const v of vehicles) {
-      this.pushVehicle(this.vehicleKey(v), v.x, v.y, v.z);
+      // D9 (spec 73 §4): a stacking engine draws several layers at one
+      // position; every other vehicle yields exactly one, so the loop is the
+      // same code path for both.
+      for (const key of this.vehicleKeys(v)) this.pushVehicle(key, v.x, v.y, v.z);
     }
     for (const mesh of this.vehicleMeshes) {
       mesh.instanceMatrix.needsUpdate = true;

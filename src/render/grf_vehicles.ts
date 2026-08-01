@@ -12,8 +12,9 @@
  */
 
 import {
-  resolveVehicleSprite, scanVehicleSprites, GrfFeature,
-  type GrfVehicleData, type VehicleSpriteState,
+  resolveVehicleSprite, resolveVehicleSpriteStack, engineColourMap,
+  scanVehicleSprites, GrfFeature,
+  type ColourMapping, type GrfVehicleData, type VehicleSpriteState,
 } from '../sim/newgrf_vehicle_sprites';
 import type { ScanRecord } from '../sim/newgrf_act5';
 import type { GrfAssets } from './grf_assets';
@@ -73,6 +74,38 @@ export class GrfVehicleSprites {
       if (!this.assets[i]) continue;
       const idx = resolveVehicleSprite(this.data[i]!, v);
       if (idx !== null) return { grf: i, spriteIndex: idx };
+    }
+    return null;
+  }
+
+  /**
+   * D9 (spec 73 §4): every layer a stacking engine draws, innermost first.
+   *
+   * A non-stacking engine yields the single layer `resolve` would — the loop
+   * ends after one pass because register 0x100 is forced to zero — so callers
+   * can use this unconditionally.
+   */
+  resolveStack(v: VehicleSpriteState): (GrfSpriteHit & { pal: number })[] {
+    for (let i = this.data.length - 1; i >= 0; i--) {
+      if (!this.assets[i]) continue;
+      const layers = resolveVehicleSpriteStack(this.data[i]!, v);
+      if (layers.length > 0) {
+        return layers.map((l) => ({ grf: i, spriteIndex: l.spriteIndex, pal: l.pal }));
+      }
+    }
+    return [];
+  }
+
+  /**
+   * D9 (spec 73 §3): the recolour `CBID_VEHICLE_COLOUR_MAPPING` asks for, or
+   * null when no GRF answers — in which case the company livery applies as it
+   * always has.
+   */
+  colourMap(v: VehicleSpriteState): ColourMapping | null {
+    for (let i = this.data.length - 1; i >= 0; i--) {
+      if (!this.assets[i]) continue;
+      const m = engineColourMap(this.data[i]!, v);
+      if (m) return m;
     }
     return null;
   }

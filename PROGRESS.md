@@ -5385,3 +5385,57 @@ variables, its own port; a station-class picker in the build command, which is
 why every station takes spec 0; waypoints, which share the format but not the
 placement; and the 3D-tier station renderer, which keeps its models — these
 layouts draw in the retro tier, where sprites are the presentation.
+
+
+## D9 — Vehicle callbacks and sprite stacking (v0.76.0-d9, 2026-08-02)
+
+Two of D1's deferrals — *"sprite stacking (register 0x100 bit 31 and the 8-slot
+`VehicleSpriteSeq`); recolour palettes from register 0x100's low word"* and
+*"the vehicle callback surface, `CBID_VEHICLE_COLOUR_MAPPING` included"* — turn
+out to be one port, because they share a mechanism: a resolved chain either *is*
+a sprite group or *is* a callback result, and register 0x100 is how the resolver
+hands extra information back either way.
+
+D1's VarAction2 already produced the calculated branch and **discarded** it,
+because a callback value is not a sprite. D9 stops discarding it. That is the
+whole of `GetVehicleCallback`: the same Action 2/3 chain, asked a question, with
+`CALLBACK_FAILED` (0xFFFF) meaning the chain ended in a sprite group instead —
+a value no 15-bit callback can produce, so "the GRF declined" is always
+distinguishable from "the GRF said 0".
+
+**Stacking reuses the resolver eight times.** The stack index rides in
+`callback_param1`'s high byte, which the GRF reads as variable 0x10, so each
+layer is a separate resolve of the same chain and no new byte format exists.
+Register 0x100's low word is that layer's palette (zero meaning *default*
+recolouring, not palette 0), and **bit 31 continues the stack**. Without
+`EngineMiscFlag::SpriteStack` (bit 7) the register is forced to zero, so the
+loop ends after one layer whatever the GRF wrote — which is why the renderer can
+call the stacking path unconditionally.
+
+**Colour mapping packs two things into one 16-bit result**: bits 0-13 are the
+recolour sprite and bit 14 means "and *also* apply the company livery". Upstream
+notes `PAL_NONE == 0`, so a bare `0x4000` coincides with "no palette" — which is
+exactly why the bit-14 branch falls through to the livery rather than returning
+the map.
+
+**A real gap found on the way.** Global variable **0x1A is the constant −1**
+(`newgrf_act0_globalvar.cpp:500-502`), and we had it unbound. It is how a
+VarAction2 loads a literal — AND the constant with the mask you want — so every
+group that *stores* a constant, which is precisely how register 0x100 gets
+written, was taking its error branch instead. The stack test failed on it, which
+is the test doing its job: the fixture was right and the VM was wrong.
+
+Callbacks are presentation-only here — a result never re-enters the sim — so
+nothing needed a determinism gate.
+
+Gate: typecheck · lint · **2252 tests** · determinism · build · 8/8 screenshot
+scenes. Spec `docs/spec/73-vehicle-callbacks.md`.
+
+**Deferred, documented:** callbacks that change *simulation* state — `LENGTH`,
+`REFIT_CAPACITY`, `ARTIC_ENGINE`, `ALLOW_WAGON_ATTACH`, `MODIFY_PROPERTY` — which
+we resolve and expose but do not act on, since acting changes consist geometry,
+capacity and buy rules, each with its own gate; `callback_mask` (Action 0
+property 0x17), where upstream only calls a declared callback and we attempt the
+resolve and read a non-callback result as failure — slower, never wrong;
+`CBID_VEHICLE_32DAY_CALLBACK`, which needs a periodic sim hook; and registers
+0x101+, the multi-value results.

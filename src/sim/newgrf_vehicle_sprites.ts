@@ -161,6 +161,20 @@ export interface VehicleSpriteState {
   randomBits?: number;
   /** Lead engine's local id, for wagon-override selection (spec 65 §7). */
   leadEngineId?: number;
+  /**
+   * D9 (spec 73 §4): `callback_param1` — variable 0x10 for this resolve. The
+   * sprite-stack index rides in its high byte, which is how one chain draws
+   * eight layers without a new byte format.
+   */
+  callbackParam1?: number;
+  /** D9: the callback being asked, or absent for a plain sprite resolve. */
+  callbackId?: number;
+  /**
+   * D9: temporary registers the resolve writes. Register 0x100 carries the
+   * layer palette and the stack-continuation bit; supplying the array lets the
+   * caller read them back afterwards, as upstream's resolver object does.
+   */
+  registers?: Int32Array;
 }
 
 const UNAVAILABLE: VarRead = { value: 0, available: false };
@@ -178,6 +192,15 @@ export function vehicleVariable(
   cargoTable: readonly string[] = [],
 ): VarRead {
   switch (variable) {
+    // D9 (spec 73 §4): variable 0x10 is `callback_param1`, which carries the
+    // sprite-stack index in its high byte.
+    case 0x10: return ok(v.callbackParam1 ?? 0);
+    // D9: global variable 0x1A is the constant -1
+    // (newgrf_act0_globalvar.cpp:500-502). It is how a VarAction2 loads a
+    // literal: AND it with the mask you want. Unbound, every group that stores
+    // a constant — which is how register 0x100 is written — takes its error
+    // branch instead.
+    case 0x1a: return ok(0xffffffff);
     case 0x0c: return v.numOrders === undefined ? UNAVAILABLE : ok(v.numOrders);
     // PositionHelper packs position | length << 8, both counted in vehicles.
     case 0x40:
@@ -250,6 +273,8 @@ function resolveGroupToSet(
   if (g.kind === 'deterministic') {
     const res = resolveVar2(g.var2, {
       getVariable: (variable, param) => vehicleVariable(v, variable, param, data.cargoTable),
+      // D9: the caller may supply the register array so it can read 0x100 back.
+      ...(v.registers ? { temp: v.registers } : {}),
     });
     if (res.calculated || res.group === null || res.group.calculated) return null;
     return resolveGroupToSet(res.group.groupId, data, v, depth + 1);
@@ -315,4 +340,173 @@ export function resolveVehicleSprite(data: GrfVehicleData, v: VehicleSpriteState
   // modulo, not mask, so a 4-entry set covers all 8 directions.
   const dir = ((v.direction % 8) + 8) % 8;
   return range.first + (dir % range.count);
+}
+
+/* ------------------------------------------- D9 (spec 73): callbacks */
+
+/** `CallbackID` (newgrf_callbacks.h:22-296) — the vehicle callbacks we bind. */
+export enum VehicleCallback {
+  NoCallback = 0x00,
+  RandomTrigger = 0x01,
+  /** Eighths the vehicle is *shorter* than 8/8 — 0 means full length. */
+  Length = 0x11,
+  LoadAmount = 0x12,
+  RefitCapacity = 0x15,
+  ArticEngine = 0x16,
+  CargoSuffix = 0x19,
+  AllowWagonAttach = 0x1d,
+  AdditionalText = 0x23,
+  ColourMapping = 0x2d,
+  Periodic32Day = 0x32,
+  ModifyProperty = 0x36,
+}
+
+/** `CALLBACK_FAILED` (newgrf_callbacks.h:439) — never a valid 15-bit result. */
+export const CALLBACK_FAILED = 0xffff;
+
+/** Register 0x100, where a resolve hands back the palette and the stack bit. */
+export const REG_100 = 0x100;
+
+/** `EngineMiscFlag::SpriteStack` — bit 7 (engine_type.h:191). */
+export const ENGINE_FLAG_SPRITE_STACK = 1 << 7;
+
+/** How many layers a stacking engine may draw (`VehicleSpriteSeq::seq`). */
+export const MAX_SPRITE_STACK = 8;
+
+/**
+ * Walk the chain like `resolveGroupToSet`, but keep the *calculated* branch —
+ * which is what makes a resolve a callback (spec 73 §1). Returns the callback
+ * value, or `CALLBACK_FAILED` when the chain ended in a sprite group instead
+ * (the GRF declined to answer).
+ *
+ * `registers` is the resolve's temporary array; register 0x100 is read out of
+ * it afterwards, exactly as upstream's resolver object does.
+ */
+function resolveGroupToCallback(
+  groupId: number, data: GrfVehicleData, v: VehicleSpriteState,
+  registers: Int32Array, depth: number,
+): number {
+  if (depth > MAX_DEPTH) return CALLBACK_FAILED;
+  // A group id with bit 15 set is itself a callback result (act2.cpp:298).
+  if ((groupId & 0x8000) !== 0) return groupId & 0x7fff;
+  const g = data.groups.get(groupId);
+  if (!g) return CALLBACK_FAILED;
+
+  if (g.kind === 'real') return CALLBACK_FAILED; // a sprite group, not an answer
+
+  if (g.kind === 'deterministic') {
+    const res = resolveVar2(g.var2, {
+      getVariable: (variable, param) => vehicleVariable(v, variable, param, data.cargoTable),
+      temp: registers,
+    });
+    if (res.calculated) return res.callback ?? CALLBACK_FAILED;
+    if (res.group === null) return CALLBACK_FAILED;
+    if (res.group.calculated) return res.group.groupId & 0x7fff;
+    return resolveGroupToCallback(res.group.groupId, data, v, registers, depth + 1);
+  }
+
+  if (g.groups.length === 0) return CALLBACK_FAILED;
+  const rand = (v.randomBits ?? 0) >>> 0;
+  const idx = (rand >>> g.lowestRandBit) % g.groups.length;
+  return resolveGroupToCallback(g.groups[idx]!, data, v, registers, depth + 1);
+}
+
+export interface CallbackResult {
+  /** The callback's value, or `CALLBACK_FAILED`. */
+  value: number;
+  failed: boolean;
+  /** Register 0x100 after the resolve — the palette and the stack bit. */
+  reg100: number;
+}
+
+/**
+ * `GetVehicleCallback` (newgrf_engine.cpp:1198-1206): the same Action 2/3 chain
+ * the sprite resolve walks, asked a question.
+ *
+ * We do not consult upstream's `callback_mask` (Action 0 property 0x17): we
+ * attempt the resolve and read a non-callback result as failure, which reaches
+ * the same answer more slowly and never a wrong one (spec 73 §6).
+ */
+export function resolveVehicleCallback(
+  data: GrfVehicleData, v: VehicleSpriteState, callback: VehicleCallback,
+  param1 = 0, _param2 = 0,
+): CallbackResult {
+  const map = selectFeatureMap(data, v);
+  if (!map) return { value: CALLBACK_FAILED, failed: true, reg100: 0 };
+
+  const registers = new Int32Array(0x110);
+  // `callback_param1` is variable 0x10's value for this resolve; the stack
+  // index rides in its high byte (spec 73 §4).
+  const state: VehicleSpriteState = { ...v, callbackParam1: param1, callbackId: callback };
+  const groupId = map.defaultGroup;
+  const value = resolveGroupToCallback(groupId, data, state, registers, 0);
+  return {
+    value,
+    failed: value === CALLBACK_FAILED,
+    reg100: registers[REG_100] ?? 0,
+  };
+}
+
+/** One layer of a stacked vehicle sprite. */
+export interface SpriteStackLayer {
+  /** Index among the GRF's own real sprites, as `resolveVehicleSprite` returns. */
+  spriteIndex: number;
+  /** Recolour palette for this layer; 0 means default recolouring. */
+  pal: number;
+}
+
+/**
+ * `GetCustomEngineSprite`'s stack loop (newgrf_engine.cpp:1105-1122).
+ *
+ * Each layer is a *separate resolve* of the same chain with the stack index in
+ * `callback_param1`'s high byte — which is why stacking needs no new byte
+ * format. Register 0x100's low word is the layer's palette (0 = default), and
+ * **bit 31 continues the stack**; without `SpriteStack` the register is forced
+ * to 0, so the loop ends after one layer whatever the GRF wrote.
+ */
+export function resolveVehicleSpriteStack(
+  data: GrfVehicleData, v: VehicleSpriteState, imageType = 0,
+): SpriteStackLayer[] {
+  const stacking = ((v.engineFlags ?? 0) & ENGINE_FLAG_SPRITE_STACK) !== 0;
+  const maxStack = stacking ? MAX_SPRITE_STACK : 1;
+  const out: SpriteStackLayer[] = [];
+
+  for (let stack = 0; stack < maxStack; stack++) {
+    const registers = new Int32Array(0x110);
+    const state: VehicleSpriteState = {
+      ...v, callbackParam1: imageType | (stack << 8), registers,
+    };
+    const idx = resolveVehicleSprite(data, state);
+    const reg100 = stacking ? (registers[REG_100] ?? 0) : 0;
+    if (idx !== null) out.push({ spriteIndex: idx, pal: reg100 & 0xffff });
+    if ((reg100 & (1 << 31)) === 0) break;
+  }
+  return out;
+}
+
+/** A vehicle's recolour, from `CBID_VEHICLE_COLOUR_MAPPING`. */
+export interface ColourMapping {
+  /** Recolour sprite id (bits 0-13 of the callback result). */
+  recolour: number;
+  /** Bit 14: apply the company livery on top rather than replacing it. */
+  applyLivery: boolean;
+}
+
+/**
+ * `GetEngineColourMap` (vehicle.cpp:2074-2098), the callback half.
+ *
+ * Two pieces of structure in one 16-bit result: bits 0-13 are the recolour
+ * sprite, and bit 14 means "and *also* apply the company livery". Upstream
+ * notes `PAL_NONE == 0`, so a bare `0x4000` coincides with "no palette" — which
+ * is exactly why the bit-14 branch falls through to the livery.
+ */
+export function engineColourMap(
+  data: GrfVehicleData, v: VehicleSpriteState,
+): ColourMapping | null {
+  const cb = resolveVehicleCallback(data, v, VehicleCallback.ColourMapping);
+  if (cb.failed) return null;
+  return {
+    recolour: cb.value & 0x3fff,
+    applyLivery: (cb.value & 0x4000) !== 0,
+  };
 }
