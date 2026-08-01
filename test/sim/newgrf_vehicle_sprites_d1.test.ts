@@ -15,6 +15,7 @@ import {
   type VehicleSpriteState,
 } from '../../src/sim/newgrf_vehicle_sprites';
 import type { ScanRecord } from '../../src/sim/newgrf_act5';
+import { climateIndependentCargoTable } from '../../src/sim/data/cargo';
 
 const real = (): ScanRecord => ({ data: new Uint8Array([0]), isRealSprite: true });
 const pseudo = (...bytes: number[]): ScanRecord =>
@@ -224,16 +225,18 @@ describe('D1 Action 3 selection', () => {
     act2real(0x00, 1, [0]),
     act2real(0x00, 2, [1]),
     act2real(0x00, 3, [2]),
+    // D6 (spec 70 §4): ctype 4 is a *GRF-local* index, translated through the
+    // default table — slot 4 is `LVST`, so this maps livestock.
     act3(0x00, [7], 1, { cargo: [{ ctype: 4, groupId: 2 }] }),
     act3(0x00, [9], 3, { wagonOverride: true }),
   ]);
 
-  it('uses the cargo-specific group when the cargo matches', () => {
-    expect(resolveVehicleSprite(build(), veh({ engineId: 7, cargoType: 4 }))).toBe(2);
+  it('uses the cargo-specific group when the translated cargo matches', () => {
+    expect(resolveVehicleSprite(build(), veh({ engineId: 7, cargoType: 'livestock' }))).toBe(2);
   });
 
   it('falls back to the default group for an unmapped cargo', () => {
-    expect(resolveVehicleSprite(build(), veh({ engineId: 7, cargoType: 5 }))).toBe(0);
+    expect(resolveVehicleSprite(build(), veh({ engineId: 7, cargoType: 'goods' }))).toBe(0);
     expect(resolveVehicleSprite(build(), veh({ engineId: 7 }))).toBe(0);
   });
 
@@ -266,7 +269,12 @@ describe('D1 vehicle variables (newgrf_engine.cpp:415-470)', () => {
   });
 
   it('puts the cargo bit number in bits 8-15 for 0x42', () => {
-    expect(vehicleVariable(veh({ cargoType: 6 }), 0x42, 0)).toEqual({ value: 6 << 8, available: true });
+    // D6: the bit number is the translation table's slot — grain is bitnum 6.
+    const table = climateIndependentCargoTable();
+    expect(vehicleVariable(veh({ cargoType: 'grain' }), 0x42, 0, table))
+      .toEqual({ value: 6 << 8, available: true });
+    expect(vehicleVariable(veh({ cargoType: 'passengers' }), 0x42, 0, table))
+      .toEqual({ value: 0, available: true });
   });
 
   it('reports zero, available, for 0x4D — we have no articulated parts', () => {

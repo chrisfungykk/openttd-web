@@ -19,7 +19,7 @@ import {
   DistributionType, makeJob, runJob, flowShares, defaultSettings,
   type JobNode, type LinkGraphSettings,
 } from './cargodist';
-import { CARGO_SPECS } from './data/cargo';
+import { CARGO_SPECS, isExpressCargo } from './data/cargo';
 import {
   refreshLinks, type PredictedLink, type RefreshConsist, type RefreshOrder,
 } from './link_refresh';
@@ -250,9 +250,13 @@ export class LinkGraph {
 
       const spec = CARGO_SPECS[cargo];
       const job = makeJob(nodes, cargo, type, {
-        // Upstream routes Passengers/Mail/Express by time; our cargo table has
-        // `freight`, which is the same partition for the default set (§6).
-        express: spec ? !spec.freight : false,
+        // D6 (spec 70 §2): the real class test (mcf.cpp:288-290). S1 used
+        // `!freight`, which disagrees on **goods** — freight *and* Express, so
+        // upstream routes it by time and we routed it by distance. Gated on the
+        // same opt-in as D2, since it changes the flow solution.
+        express: this.refreshEnabled
+          ? isExpressCargo(cargo)
+          : (spec ? !spec.freight : false),
         settings: this.settings,
         mapMaxX: this.mapMaxX,
         mapMaxY: this.mapMaxY,

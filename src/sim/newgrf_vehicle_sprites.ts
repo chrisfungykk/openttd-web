@@ -18,6 +18,8 @@
 
 import { parseAction1, parseAction2, parseAction3, type FeatureMap, type SpriteGroup } from './newgrf_groups';
 import { resolveVar2, type VarRead } from './newgrf_var2';
+import { cargoTranslationTable, translateCargo } from './newgrf_cargo';
+import { CARGO_SPECS } from './data/cargo';
 import type { ScanRecord } from './newgrf_act5';
 
 /** `GrfSpecFeature` values we draw (newgrf.h). */
@@ -45,6 +47,13 @@ export interface GrfVehicleData {
   groups: Map<number, SpriteGroup>;
   /** Action 3 maps for vehicle features, in file order. */
   maps: FeatureMap[];
+  /**
+   * D6 (spec 70 §4): the cargo translation table this GRF's Action 3 cargo
+   * ids are read through. D1 matched them raw, which meant a GRF's "cargo 5"
+   * resolved to our fifth cargo by declaration order rather than to whatever
+   * `GOOD` is here.
+   */
+  cargoTable: readonly string[];
 }
 
 const setKey = (feature: number, setId: number): number => (feature << 16) | (setId & 0xffff);
@@ -63,8 +72,16 @@ export function isVehicleFeature(feature: number): boolean {
  * are positional, so a block we do not handle still advances it. Getting that
  * wrong shifts every set that follows.
  */
-export function scanVehicleSprites(records: readonly ScanRecord[]): GrfVehicleData {
-  const data: GrfVehicleData = { sets: new Map(), groups: new Map(), maps: [] };
+export function scanVehicleSprites(
+  records: readonly ScanRecord[],
+  opts: { cargoTable?: readonly string[]; grfVersion?: number } = {},
+): GrfVehicleData {
+  const data: GrfVehicleData = {
+    sets: new Map(), groups: new Map(), maps: [],
+    // D6 (spec 70 §3): the GRF's own table if it supplied one, else the
+    // version-appropriate default — upstream's own fallback order.
+    cargoTable: cargoTranslationTable(opts.cargoTable, opts.grfVersion ?? 8),
+  };
   let realIndex = 0;
 
   for (const rec of records) {
@@ -122,11 +139,12 @@ export interface VehicleSpriteState {
   cargoCount: number;
   cargoCap: number;
   /**
-   * Cargo type carried, matched against Action 3's cargo map. Undefined means
+   * Cargo carried, by our cargo id (`'coal'`). D6: Action 3's cargo ids are
+   * GRF-local and are translated before matching (spec 70 §4). Undefined means
    * "unknown", which takes the map's default group — the same branch upstream
    * takes for a cargo the GRF did not map.
    */
-  cargoType?: number;
+  cargoType?: string;
   /** True only while the vehicle is in the loading state and its order allows it. */
   loading: boolean;
   /** Position within its consist and the consist's length, both in vehicles. */
@@ -155,7 +173,10 @@ const ok = (value: number): VarRead => ({ value: value >>> 0, available: true })
  * branches on it must take its error branch rather than the branch for "zero",
  * which would silently pick wrong art.
  */
-export function vehicleVariable(v: VehicleSpriteState, variable: number, parameter: number): VarRead {
+export function vehicleVariable(
+  v: VehicleSpriteState, variable: number, parameter: number,
+  cargoTable: readonly string[] = [],
+): VarRead {
   switch (variable) {
     case 0x0c: return v.numOrders === undefined ? UNAVAILABLE : ok(v.numOrders);
     // PositionHelper packs position | length << 8, both counted in vehicles.
@@ -167,8 +188,11 @@ export function vehicleVariable(v: VehicleSpriteState, variable: number, paramet
     case 0x42: {
       // cargo_classes | common_cargo_type << 8 | subtype << 16 | user data << 24,
       // with the common cargo's *bit number* substituted in bits 8-15 (:462).
-      // No NewGRF cargo translation table here, so the bit number is the id.
-      return ok((((v.cargoType ?? 0) & 0xff) << 8) >>> 0);
+      // D6: the *bit number* is the translation table's slot for this cargo
+      // (spec 70 §3), which is what a GRF expects to read back.
+      const label = v.cargoType === undefined ? '' : CARGO_SPECS[v.cargoType]?.label ?? '';
+      const slot = label === '' ? 0 : Math.max(0, cargoTable.indexOf(label));
+      return ok(((slot & 0xff) << 8) >>> 0);
     }
     case 0x43: return v.companyInfo === undefined ? UNAVAILABLE : ok(v.companyInfo);
     case 0x46: return v.motionCounter === undefined ? UNAVAILABLE : ok(v.motionCounter);
@@ -225,7 +249,7 @@ function resolveGroupToSet(
 
   if (g.kind === 'deterministic') {
     const res = resolveVar2(g.var2, {
-      getVariable: (variable, param) => vehicleVariable(v, variable, param),
+      getVariable: (variable, param) => vehicleVariable(v, variable, param, data.cargoTable),
     });
     if (res.calculated || res.group === null || res.group.calculated) return null;
     return resolveGroupToSet(res.group.groupId, data, v, depth + 1);
@@ -271,9 +295,15 @@ export function resolveVehicleSprite(data: GrfVehicleData, v: VehicleSpriteState
   const map = selectFeatureMap(data, v);
   if (!map) return null;
 
+  // D6 (spec 70 §4): the map's cargo ids are GRF-local and go through the
+  // translation table; a sentinel (purchase list / default-NA) or an id this
+  // climate does not carry matches nothing, so the default group applies.
   const mapped = v.cargoType === undefined
     ? undefined
-    : map.cargoMap.find((c) => c.ctype === v.cargoType);
+    : map.cargoMap.find((c) => {
+      const t = translateCargo(c.ctype, data.cargoTable, map.feature);
+      return t.kind === 'cargo' && t.cargo === v.cargoType;
+    });
   const groupId = mapped ? mapped.groupId : map.defaultGroup;
   const setId = resolveGroupToSet(groupId, data, v, 0);
   if (setId === null) return null;

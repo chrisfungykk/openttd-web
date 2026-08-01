@@ -5216,3 +5216,57 @@ no power on the new type, where our occupancy check refuses the conversion
 outright, which is the stricter side; `TUNNELBRIDGE_TRACKBIT_FACTOR` in the
 infrastructure counter, since our totals use a single scale (spec 36); and
 aircraft order speed limits, which upstream does not have either.
+
+
+## D6 — Cargo classes and the NewGRF translation table (v0.73.0-d6, 2026-08-02)
+
+Two deferrals that turned out to be the same port. S1: *"our `express` is
+`!freight`, the same partition for the default cargo set but not
+NewGRF-general."* D1: *"the cargo translation table, so Action 3 cargo types
+match raw ids."* Both want the `CargoClass` bits and the four-character labels.
+
+**And the S1 note was wrong about its own approximation.** The MCF's express test
+is `Passengers || Mail || Express` (mcf.cpp:288-290). Look at the default table:
+**goods carries `CargoClass::Express` and `is_freight: true`.** So upstream
+routes goods by *time* and our `!freight` approximation routed it by *distance* —
+and goods is one of the most-carried cargoes in a normal game. The partition was
+not "the same for the default set"; goods is exactly where the two disagree, and
+the test suite now pins that (`expect(!goods.freight).not.toBe(isExpress)`).
+
+`is_freight` is a separate field upstream (cargotype.h:85) feeding exactly one
+thing — the train freight weight multiplier — and is not a routing property.
+Keeping the two independent here is what makes the fix possible at all.
+
+**Translation is indirection through labels.** A GRF names cargoes by index, and
+what an index *means* comes from a table chosen in a strict order: the GRF's own
+`cargo_list`, else the climate-*dependent* table below version 7, else the
+climate-*independent* one. Both defaults hold four-character labels, and lookup
+is `index → label → cargo`. That indirection is the whole point — it is what lets
+a GRF written for temperate work in arctic, because it says `GOOD` rather than
+"slot 5". We carry only temperate, so the two tables hold the same labels with
+different indexing; keeping them apart now means adding a climate is data.
+
+The two Action 3 sentinels are checked **before** the lookup: `0xFF` is the
+purchase list and `0xFE` (stations and road stops only) is "default, not
+available", and 254/255 are also perfectly good table indices — reading the table
+first would turn a purchase-list mapping into whatever cargo sits at slot 255.
+
+D1's resolver now matches *translated* cargo, and its variable 0x42 reports the
+translation slot as the cargo bit number, which is what a GRF expects to read
+back. D1's own tests were updated rather than kept passing: they had been
+asserting raw-id matching, which is the behaviour this phase removes.
+
+The express change alters the flow solution, so it rides the same
+`refreshEnabled` opt-in D2 introduced — a game that has not opted into the new
+cargodist behaviour keeps its routing byte for byte, which the determinism suite
+confirms.
+
+Gate: typecheck · lint · **2153 tests** · determinism · build · 8/8 screenshot
+scenes. Spec `docs/spec/70-cargo-classes.md`.
+
+**Deferred, documented:** Action 0 feature 0x0B, so a GRF can supply a
+translation table but not *define* new cargoes — that is a cargo-roster change,
+not a translation one; the two default tables having genuinely different content,
+which needs the arctic/tropic/toyland cargo sets; and `SG_PURCHASE` /
+`SG_DEFAULT_NA` as resolvable groups, where we recognise the sentinels and
+decline to match rather than resolving the buy-menu sprite.
