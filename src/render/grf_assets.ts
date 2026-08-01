@@ -180,6 +180,16 @@ export class GrfAssets {
     return entry ? { entry, buf: this.buf } : null;
   }
 
+  /**
+   * D3 (spec 67 §4): a sprite's own draw offsets. `DecodedSprite` carries only
+   * pixels, but a composited layer — a face part over a gradient — has to land
+   * where the artist put it, and that lives on the data-section entry.
+   */
+  spriteOffset(global: number): { x: number; y: number } {
+    const found = this.entryFor(global);
+    return found ? { x: found.entry.xoff, y: found.entry.yoff } : { x: 0, y: 0 };
+  }
+
   /** Is this an 8bpp palette sprite (needs DOS-palette resolution)? */
   isIndexed(global: number): boolean {
     const found = this.entryFor(global);

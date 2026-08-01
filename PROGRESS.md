@@ -5041,3 +5041,67 @@ RNG-free; link-graph merging (station_cmd.cpp:4278-4296), which has no meaning
 when there is one graph per cargo rather than one per connected component; and
 the update *dates*, which upstream uses to expire stale links — ours are rebuilt
 from live orders each recalc rather than aged, so the two timestamps are booleans.
+
+
+## D3 — Company manager face rendering (v0.70.0-d3, 2026-08-02)
+
+S4's deferral, verbatim: *"face **rendering** (the tables are transcribed and
+validated, but drawing needs the OpenGFX face sprites composited in layer order —
+a RUN P concern)"*. Everything except the drawing shipped in S4 — the four style
+tables, the bit accessors, the active-variable mask, the validator — and the
+face window has been showing `style 0 / 0x00000000` in a box ever since.
+
+The missing piece is twenty lines (`DrawCompanyManagerFace`,
+company_gui.cpp:1120-1161), and four of its properties are things that would be
+wrong if guessed.
+
+**Table order is layer order.** The draw iterates the set bits of the
+active-variable mask, which are *variable indices* in table order, so the array
+order in `company_faces.ts` already was the z-order — hair is listed after nose
+for a reason.
+
+**Every layer is drawn at one position.** There are no per-part offsets in the
+loop: each face sprite is a full-size bitmap with its own transparent margins,
+and compositing is pure overdraw. The whole face is positioned once, by the
+*gradient's* dimensions, not by any face part.
+
+**A palette variable draws nothing.** Its `data` is a mask over other variable
+*indices*, and its effect is to recolour their sprites. Eye colour is one such
+variable pointing at the eye sprites; it has no sprite of its own.
+
+**And the recolours are company colours.** This is what made the phase small.
+`PALETTE_TO_BROWN` is 788, `PALETTE_TO_BLUE` 783, `PALETTE_TO_GREEN` 781 — and
+`GetColourPalette(colour)` is `PALETTE_RECOLOUR_START + colour` with
+`PALETTE_RECOLOUR_START = 775` (sprite.h:188, sprites.h:1589). Subtract:
+13, 8, 6 — `COLOUR_BROWN`, `COLOUR_BLUE`, `COLOUR_GREEN`. So the three eye
+colours are the *company-colour* recolours, and spec 41's existing 2CC remap
+resolves them with no new decode path. Reading `ReadRecolourSprite`
+(spritecache.cpp:417-441) first and writing a 257-byte recolour-table loader
+would have been a day's work for exactly the same pixels.
+
+The split is `composeFace` (sim, pure: which sprites, in what order, with what
+recolour) and `paintFace`/`blitFace` (render: fetch pixels, blit). That keeps
+the layer list unit-testable against upstream's tables without a canvas, which
+is where 22 of the phase's tests live.
+
+The window falls back to S4's placeholder when the base set has no face art, so
+the steppers stay usable on the 3D tier with no OpenGFX loaded — and a missing
+individual part is skipped rather than fatal, the same tolerance the D1 vehicle
+path takes.
+
+Verified on-device: the portrait draws a real composited manager — hair,
+eyebrows, eye colour, nose, lips, chin, jacket, collar, tie — over the gradient,
+and each stepper visibly changes it.
+
+Gate: typecheck · lint · **2085 tests** · determinism · build · 8/8 screenshot
+scenes · 14/14 D3 QA checks (`tools/qa-d3.mjs`, which composes and paints every
+style, checks the three eye colours produce three different bitmaps, and reads
+the portrait widget back off the canvas to confirm it is art rather than the
+placeholder box). Spec `docs/spec/67-face-rendering.md`.
+
+**Deferred, documented:** upstream's full `GetColourPalette` gradient table for
+all sixteen colours, so our gradient uses spec 41's `COLOUR_GRADIENT`; the face
+in the news and error windows (`news_gui.cpp:529`, `error_gui.cpp:186`) — the
+composer is shared, so each is a call site rather than a feature, but neither
+surface has a portrait slot yet; and NewGRF face styles (`FaceSpec`,
+company_manager_face.h:113-116), since we carry the four original styles only.

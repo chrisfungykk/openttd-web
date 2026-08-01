@@ -33,6 +33,15 @@ export interface CompanyFaceHooks {
   setFace: (style: number, bits: number) => void;
   /** A deterministic-enough source for the "random face" button. */
   random?: () => number;
+  /**
+   * D3 (spec 67): paint the portrait. Supplied by the app when the OpenGFX
+   * base set is loaded; absent, the window keeps S4's placeholder box so the
+   * steppers stay usable without face art.
+   */
+  drawPortrait?: (
+    ctx: CanvasRenderingContext2D, style: number, bits: number,
+    x: number, y: number, w: number, h: number,
+  ) => boolean;
 }
 
 export function openCompanyFace(
@@ -82,6 +91,12 @@ export function openCompanyFace(
       ctx.fillRect(r.x + 2, r.y + 2, r.w - 4, r.h - 4);
       ctx.strokeStyle = '#4a5670';
       ctx.strokeRect(r.x + 2.5, r.y + 2.5, r.w - 5, r.h - 5);
+      // D3: the real portrait, when the base set is loaded. A false return
+      // means the face art is absent, and S4's hex readout stands in.
+      if (hooks.drawPortrait?.(ctx, style, bits, r.x + 3, r.y + 3, r.w - 6, r.h - 6)) {
+        ctx.restore();
+        return;
+      }
       // The face bits, shown as the hex the sprites will eventually resolve —
       // enough to see that the steppers actually change the face.
       ctx.fillStyle = '#8fa4c8';

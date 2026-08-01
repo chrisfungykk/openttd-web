@@ -144,6 +144,7 @@ import {
 import { NO_SPEED_LIMIT, type TtLeg } from '../ui/timetable_window';
 import { openCompanyColour } from '../ui/pix/window_companycolour';
 import { openCompanyFace } from '../ui/pix/window_companyface';
+import { paintFace, blitFace } from '../render/face_paint';
 import { buyCompanyView, type Company as SimCompany } from '../ui/company_windows';
 // U6 (spec 52): the extra viewport + the industry cargo chain.
 import { openExtraViewport } from '../ui/pix/window_extraviewport';
@@ -1343,6 +1344,20 @@ async function startGame(sim: Simulation, veil: HTMLElement, visualTier: VisualT
       // The face roll is presentation-side, so it uses the UI's own randomness
       // rather than the sim RNG — a face never feeds the determinism hash.
       random: () => (Math.random() * 0x100000000) >>> 0,
+      // D3 (spec 67): the real portrait, composited from the OpenGFX face
+      // sprites. Returns false when the base set has no face art, which keeps
+      // S4's placeholder rather than drawing an empty box.
+      drawPortrait: (ctx, style, bits, x, y, w, h) => {
+        if (!baseAssets) return false;
+        const painted = paintFace(baseAssets, style, bits, c.colour ?? null);
+        if (!painted) return false;
+        // Face art is drawn at the base set's own scale; the portrait widget is
+        // larger than one gradient sprite, so scale up by whole pixels to keep
+        // the art crisp rather than resampled.
+        const scale = Math.max(1, Math.floor(Math.min(w / painted.width, h / painted.height)));
+        blitFace(ctx, painted, x, y, w, h, scale);
+        return true;
+      },
     }));
   };
   /**
