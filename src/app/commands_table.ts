@@ -82,6 +82,8 @@ export const COMMAND_SPECS: readonly CommandSpec[] = [
   { id: 'win.newgrf', category: 'Windows', title: 'NewGRF settings', defaults: [], upstream: 'newgrf', keywords: 'grf mod addon parameters' },
   // P2 (spec 62): which sprite ids a NewGRF actually replaces.
   { id: 'win.spriteinspect', category: 'Windows', title: 'Sprite inspector', defaults: [], upstream: 'sprite_aligner', keywords: 'grf sprite debug override' },
+  // P4 (spec 64): the built-in tutorial.
+  { id: 'game.tutorial', category: 'Game', title: 'Start / stop tutorial', defaults: [], keywords: 'tutorial learn help onboarding guide' },
   // P3 (spec 63): the game-script windows.
   { id: 'win.goals', category: 'Windows', title: 'Goals', defaults: [], upstream: 'goal', keywords: 'objectives script gs' },
   { id: 'win.storybook', category: 'Windows', title: 'Story book', defaults: [], upstream: 'story', keywords: 'script gs narrative' },

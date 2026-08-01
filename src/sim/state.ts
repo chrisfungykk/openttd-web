@@ -27,6 +27,7 @@ import { LinkGraph, FleetManager } from './linkgraph';
 import { SignManager, LandManager } from './signs';
 import { ObjectManager } from './objects';
 import { GameScriptHost } from './gs_host';
+import { emptyTutorial, type TutorialState } from './scripts/tutorial';
 import { SubsidyManager } from './subsidy';
 import { NewsManager, NewsType } from './news';
 import { CompanyLedger } from './ledger';
@@ -106,6 +107,12 @@ export class GameState {
    * save skip it and a scriptless game is byte-identical to one before P3.
    */
   readonly gs = new GameScriptHost();
+  /**
+   * P4 (spec 64): the built-in tutorial's state. Opt-in — off by default, so
+   * the determinism corpus and every existing save are untouched.
+   */
+  tutorialEnabled = false;
+  tutorial: TutorialState = emptyTutorial();
   readonly land = new LandManager();
   /** W4: company HQ tile (null until built). */
   hqTile: number | null = null;

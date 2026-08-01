@@ -28,6 +28,12 @@ export interface OnboardingHint {
   /** Command palette id the hint's action button runs, when it has one. */
   action?: string;
   actionLabel?: string;
+  /**
+   * P4 (spec 64 §5): the command whose *control* the overlay outlines, so
+   * "open the rail toolbar" points at the button rather than describing it.
+   * Presentation-only — a missing target degrades to the hint text alone.
+   */
+  highlight?: string;
 }
 
 /**

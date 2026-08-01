@@ -149,6 +149,8 @@ interface SaveData {
   objects?: { objects: import('./objects').PlacedObject[]; nextId: number } | undefined;
   /** P3: goals / story pages / league tables; present only once posted. */
   gs?: import('./gs_host').GsHostState | undefined;
+  /** P4: the tutorial cursor; present only while the tutorial is running. */
+  tutorial?: import('./scripts/tutorial').TutorialState | undefined;
   /** E1: owned-land claims as [tile, company] pairs. */
   land?: [number, number][];
   /** E1: company HQ tile (B6/W4). */
@@ -435,6 +437,8 @@ export function saveGame(sim: Simulation): Uint8Array {
     objects: s.objects.objects.size > 0 ? s.objects.serialize() : undefined,
     // P3 (v11): the game-script host, written only once something is posted.
     gs: s.gs.isEmpty ? undefined : s.gs.serialize(),
+    // P4: the tutorial's own cursor, written only while it is running.
+    tutorial: s.tutorialEnabled ? { ...s.tutorial } : undefined,
     land: s.land.serialize(),
     hqTile: s.hqTile,
     editorMode: s.editorMode || undefined,
@@ -792,6 +796,7 @@ export function loadGame(bytes: Uint8Array): Simulation {
   if (data.signs) s.signs.restore(data.signs);
   if (data.objects) s.objects.restore(data.objects, s.map);
   if (data.gs) s.gs.restore(data.gs);
+  if (data.tutorial) { s.tutorialEnabled = true; s.tutorial = { ...data.tutorial }; }
   if (data.land) s.land.restore(data.land);
   s.hqTile = data.hqTile ?? null;
   if (data.editorMode) s.editorMode = true;

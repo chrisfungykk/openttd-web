@@ -41,6 +41,7 @@ import { registerCompanyCommands, dissolveCompany } from './commands/company';
 import { registerTimetableCommands } from './commands/timetable';
 import { registerObjectCommands } from './commands/objects';
 import { registerGsCommands } from './commands/gs';
+import { tickTutorial, tutorialWorld } from './scripts/tutorial_world';
 import { NewsType } from './news';
 import { DAY_TICKS } from './tick';
 import { checkBankrupt, stepTakeover, takeOverTimeout, checkTakeoverVehicleLimit, MAX_COMPANIES } from './companies';
@@ -326,6 +327,8 @@ export class Simulation {
       if (s.economy.month % 3 === 0) s.ledger.newQuarter(s.companyValue(), s.performanceRating().total);
       // S4: the monthly bankruptcy clock (CompanyCheckBankrupt, economy.cpp:641-646).
       if (s.companiesEnabled) this.companiesMonthly();
+      // P4: the built-in tutorial advances on the same monthly boundary.
+      if (s.tutorialEnabled) tickTutorial(s.gs, s.tutorial, tutorialWorld(s));
       if (cal.newYear) s.trainManager.rollProfitYear();
       // Town authority counters (P10b) decay monthly.
       s.townManager.authorityMonthly();

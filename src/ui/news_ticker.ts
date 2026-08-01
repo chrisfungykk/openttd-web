@@ -93,6 +93,13 @@ export class OnboardingOverlay {
   private dismissed: Set<string>;
   private shown: string | null = null;
 
+  /**
+   * P4 (spec 64 §5): how a command id becomes the element to outline. Optional —
+   * without it, or when it resolves to nothing, the hint shows its text alone.
+   */
+  resolveHighlight: ((commandId: string) => HTMLElement | null) | null = null;
+  private highlighted: HTMLElement | null = null;
+
   constructor(parent: HTMLElement, private run: (commandId: string) => void) {
     this.dismissed = loadDismissed();
     this.el = document.createElement('div');
@@ -107,11 +114,36 @@ export class OnboardingOverlay {
     if (!hint) {
       this.shown = null;
       this.el.style.display = 'none';
+      this.clearHighlight();
       return;
     }
     if (hint.id === this.shown) return; // already rendered
     this.shown = hint.id;
     this.render(hint);
+  }
+
+  /**
+   * P4: show an explicit hint — what the tutorial posts, in place of the
+   * stateless ladder's pick.
+   */
+  show(hint: OnboardingHint): void {
+    if (hint.id === this.shown) return;
+    this.shown = hint.id;
+    this.render(hint);
+  }
+
+  private clearHighlight(): void {
+    this.highlighted?.classList.remove('ottd-highlight');
+    this.highlighted = null;
+  }
+
+  private applyHighlight(commandId: string | undefined): void {
+    this.clearHighlight();
+    if (!commandId || !this.resolveHighlight) return;
+    const el = this.resolveHighlight(commandId);
+    if (!el) return; // degrades to the hint text alone
+    el.classList.add('ottd-highlight');
+    this.highlighted = el;
   }
 
   private render(hint: OnboardingHint): void {
@@ -143,6 +175,12 @@ export class OnboardingOverlay {
     });
     row.appendChild(close);
     this.el.append(title, body, row);
+    this.applyHighlight(hint.highlight);
+  }
+
+  /** QA probe: the control currently outlined, if any. */
+  get highlightedId(): string | null {
+    return this.highlighted?.dataset['cmd'] ?? null;
   }
 
   /** QA probe: the hint currently on screen, if any. */
@@ -151,6 +189,7 @@ export class OnboardingOverlay {
   }
 
   destroy(): void {
+    this.clearHighlight();
     this.el.remove();
   }
 }

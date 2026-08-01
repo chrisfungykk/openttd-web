@@ -29,6 +29,7 @@ const HOOK_IDS = new Set([
   // V5 (spec 46 §7): the individual _display_opt label bits + the toolbar.
   'view.townNames', 'view.stationNames', 'view.waypointNames', 'view.signs',
   'view.transparency', 'view.perf',
+  'game.tutorial', // P4
   'game.save', 'game.menu',
 ]);
 

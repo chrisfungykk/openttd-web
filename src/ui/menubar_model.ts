@@ -133,6 +133,8 @@ export function buildMenubarModel(): Menu[] {
       label: 'Game',
       icon: 'game',
       items: [
+        // P4 (spec 64): the built-in tutorial.
+        { id: 'game.tutorial', label: 'Tutorial', icon: 'help' },
         { id: 'game.save', label: 'Save game', hotkey: 'Ctrl+S', icon: 'save' },
         sep(),
         { id: 'game.menu', label: 'Main menu', icon: 'menu' },

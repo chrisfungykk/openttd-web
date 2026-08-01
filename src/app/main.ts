@@ -154,7 +154,9 @@ import {
   newsAction, styleFor, loadNewsDisplay, saveNewsDisplay, cycleDisplay,
   NEWS_TYPE_NAMES, type NewsDisplaySettings,
 } from '../ui/news_presentation';
-import type { OnboardingSnapshot } from '../ui/onboarding';
+import type { OnboardingSnapshot, OnboardingHint } from '../ui/onboarding';
+import { TUTORIAL_STEPS, progressText } from '../sim/scripts/tutorial';
+import { tutorialWorld } from '../sim/scripts/tutorial_world';
 import { CARGO_SPECS } from '../sim/data/cargo';
 import { minimapColor, MinimapMode } from '../ui/minimap_modes';
 import { SC_BASIC, SC_ADVANCED, SC_EXPERT, type SettingEntry } from '../ui/settings_tree';
@@ -944,10 +946,31 @@ async function startGame(sim: Simulation, veil: HTMLElement, visualTier: VisualT
     }
     newsSeen = items.length;
   };
+  /**
+   * P4: the tutorial's active step, as a hint card. Null when the tutorial is
+   * off or finished, which is when the U7 ladder takes over again.
+   */
+  const tutorialHint = (state: typeof sim.state): OnboardingHint | null => {
+    if (!state.tutorialEnabled) return null;
+    const step = TUTORIAL_STEPS[state.tutorial.step];
+    if (!step) return null;
+    const world = tutorialWorld(state);
+    return {
+      id: `tutorial-${step.id}`,
+      title: step.title,
+      body: `Step ${state.tutorial.step + 1} of ${TUTORIAL_STEPS.length} — ${progressText(step, world)}`,
+      ...(step.highlight ? { action: step.highlight, actionLabel: 'Show me', highlight: step.highlight } : {}),
+    };
+  };
+
   // The onboarding hint card (spec 53 §4).
   const onboarding = new OnboardingOverlay(container!, (commandId) => {
     hotkeys.get(commandId)?.run();
   });
+  // P4 (spec 64 §5): a command id → the control to outline. The menubar tags
+  // each row with its id; anything unresolvable degrades to the text alone.
+  onboarding.resolveHighlight = (commandId) =>
+    document.querySelector<HTMLElement>(`[data-cmd="${commandId}"]`);
   const onboardingSnapshot = (): OnboardingSnapshot => {
     const s = sim.state;
     let railTiles = 0;
@@ -1549,6 +1572,12 @@ async function startGame(sim: Simulation, veil: HTMLElement, visualTier: VisualT
     'win.timetable': openTimetableWindow,
     'win.newgrf': openNewGrfWindow,
     'win.spriteinspect': openSpriteInspectorWindow,
+    // P4: toggle the built-in tutorial, and show its goals while it runs.
+    'game.tutorial': () => {
+      const on = sim.state.tutorialEnabled;
+      submitCmd('tutorial', { on: on ? 0 : 1 });
+      if (!on) openGoalsWindow();
+    },
     'win.goals': openGoalsWindow,
     'win.storybook': openStoryBookWindow,
     'win.league': openLeagueWindow,
@@ -2767,7 +2796,11 @@ async function startGame(sim: Simulation, veil: HTMLElement, visualTier: VisualT
       // U7 (spec 53): present anything raised since the last day boundary, and
       // re-evaluate the onboarding hint against the fresh state.
       presentNews();
-      onboarding.update(onboardingSnapshot());
+      // P4: while the tutorial runs it drives the card; otherwise the U7
+      // stateless ladder does, exactly as before.
+      const step = tutorialHint(sim.state);
+      if (step) onboarding.show(step);
+      else onboarding.update(onboardingSnapshot());
     }
 
     // R1.5: at most one raycast per frame, from the latest cursor position.

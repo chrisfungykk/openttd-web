@@ -12,6 +12,8 @@ import {
   GoalType, GoalQuestionKind, StoryElementType, GLOBAL_COMPANY,
   type DestinationChecker, type LeagueLink,
 } from '../gs_host';
+import { startTutorial, stopTutorial } from '../scripts/tutorial';
+import { tutorialWorld } from '../scripts/tutorial_world';
 import type { GameState } from '../state';
 
 /** What a goal destination may point at, checked against the live world. */
@@ -141,6 +143,25 @@ export function registerGsCommands(): void {
       && el.type !== StoryElementType.ButtonTile
       && el.type !== StoryElementType.ButtonVehicle) return;
     state.gs.lastButtonPress = { element: el.id, reference: num(cmd.payload['reference'], el.reference) };
+  });
+
+  // ---- P4: the built-in tutorial ----
+
+  /**
+   * `tutorial {on}` — start or stop the built-in tutorial (spec 64 §6).
+   * Starting posts step 1's goal and the story page; stopping removes both,
+   * leaving no residue.
+   */
+  registerCommand('tutorial', (state, cmd) => {
+    const on = num(cmd.payload['on'], 1) === 1;
+    if (on === state.tutorialEnabled) return;
+    if (on) {
+      state.tutorial = startTutorial(state.gs, tutorialWorld(state));
+      state.tutorialEnabled = true;
+    } else {
+      stopTutorial(state.gs, state.tutorial);
+      state.tutorialEnabled = false;
+    }
   });
 
   // ---- league tables ----

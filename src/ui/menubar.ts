@@ -125,6 +125,8 @@ export class Menubar {
         const row = document.createElement('div');
         row.className = 'ottd-menuitem';
         row.setAttribute('role', 'menuitem');
+        // P4 (spec 64 §5): lets the tutorial resolve a command id to its control.
+        row.dataset['cmd'] = item.id;
         const ico = document.createElement('span');
         ico.className = 'mb-slot';
         ico.innerHTML = iconSvg(item.icon);

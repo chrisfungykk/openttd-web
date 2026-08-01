@@ -422,6 +422,18 @@ const CSS = `
 .ottd-ticker-text { display: inline-block; will-change: transform; }
 .ottd-ticker-reminder { color: var(--amber); font-size: 10px; }
 
+/* P4 (spec 64 §5): the tutorial outlines the control a step points at. */
+.ottd-highlight {
+  outline: 2px solid var(--accent, #4ade80);
+  outline-offset: 2px;
+  border-radius: 6px;
+  animation: ottd-highlight-pulse 1.6s ease-in-out infinite;
+}
+@keyframes ottd-highlight-pulse {
+  0%, 100% { outline-color: var(--accent, #4ade80); }
+  50% { outline-color: rgba(74, 222, 128, .35); }
+}
+
 .ottd-hint {
   position: absolute; right: 16px; bottom: 48px; z-index: 27;
   width: 280px; padding: 12px 14px;

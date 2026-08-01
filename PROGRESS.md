@@ -4845,3 +4845,54 @@ a JS-sandbox host is its own phase); `EncodedString`, so a script cannot use the
 built-in string table's formatting; the story buttons' tile/vehicle select
 modes, which need a tool-FSM mode reporting back to the host; goal-question
 sounds; and the rest of the AI/GS control surface.
+
+
+## P4 — Built-in tutorial (v0.67.0-p4, 2026-08-01)
+
+The last roadmap phase, and the first thing to *use* the P3 game-script host
+rather than extend it.
+
+U7 gave us contextual onboarding hints: a priority ladder of six rules, the
+first matching one shown. That closes the "what do I do now?" gap but not the
+"walk me through it" one — a hint has no memory, no order and no notion of
+having been completed. A tutorial needs all three: step 3 follows step 2 even if
+the player happens to satisfy step 4 first, a completed step stays completed
+when they demolish what they built, and the goals list and story book *are* the
+tutorial's UI so it needs no window of its own.
+
+So the tutorial is a **state machine over the host**, and U7's ladder stays
+exactly as it was for free play. Six steps — lay track, two stations, a depot, a
+train, orders, a profitable quarter — each posting a goal, updating its progress
+line every month, and appending a line to a `Getting Started` story page when it
+completes.
+
+Two things make it work rather than merely run. A step is **latching**: the goal
+carries the completed state, not the predicate, so tearing up the track after
+step 1 is harmless — which is precisely the thing another stateless hint rule
+could not do. And the page's active-step element is a `SPET_GOAL`, which renders
+the goal's *live* text (spec 63 §3), so the page tracks progress without the
+tutorial touching it again.
+
+Thresholds are deliberately low (8 tiles, 2 stations): the tutorial teaches the
+*sequence*, and a player who builds a sprawling network still finishes step 1.
+
+The hint card gained a `highlight`: a command id whose control the overlay
+outlines, so "open the rail toolbar" points at the button rather than describing
+it. The menubar tags each row with its command id and the overlay resolves
+against that; an unresolvable target degrades to the hint text alone.
+
+Written in TypeScript against the host API rather than in a scripting language —
+upstream ships its own tutorial as a game script precisely because the host API
+is enough, and the same holds here. Opt-in via `tutorialEnabled`, off by
+default, so the determinism corpus and every existing save are untouched;
+stopping removes the goal and the page, leaving no residue.
+
+Gate: typecheck · lint · **1958 tests** · determinism · build · 8/8 screenshot
+scenes · 12/12 P4 QA checks (`tools/qa-p4.mjs`, which lays eight tiles of track
+in the running game, crosses a month boundary, and watches the tutorial advance
+and record the step). Spec `docs/spec/64-tutorial.md`.
+
+**Deferred, documented:** a real script sandbox (running *user* scripts needs a
+worker with a message API — its own phase); upstream's own tutorial wording,
+since ours is written for this build's controls; branching steps, which would
+need a graph and a goal list showing only the reachable branch.
