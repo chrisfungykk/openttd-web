@@ -148,10 +148,30 @@ export function readRecords(buf: Uint8Array): { version: number; records: GrfRec
         if (r.remaining < size) break;
         records.push({ data: r.bytes(size), isRealSprite: false });
       } else {
-        // Real sprite: size covers the sprite data minus already-read parts;
-        // v1 stores 8-byte header + compressed data — skip exactly
-        if (r.remaining < size + 7) break;
-        r.skip(size + 7);
+        // Real sprite. D10 (spec 74 §2): `size - 8` is the *encoded* length only
+        // for a compressed sprite (type bit 0x02); for an uncompressed one it is
+        // the **decompressed** size, and the encoded extent can only be found by
+        // walking the run-length stream (`SkipSpriteData`, spritecache.cpp:104).
+        // The old `size + 7` skip was right for compressed sprites and wrong for
+        // every other one, which desynchronised the walk — and with it every
+        // sprite id the Action 5 override table depends on.
+        if (r.remaining < 7) break;
+        const type = info;
+        const height = r.u8();
+        const width = r.u16();
+        r.skip(4); // x/y offsets
+        const payload = size - 8;
+        if (payload < 0) break;
+        let encoded: number;
+        if ((type & 0x02) !== 0) {
+          encoded = payload;
+        } else {
+          const end = skipRleData(buf, r.pos, payload > 0 ? payload : width * height);
+          if (end < 0) break;
+          encoded = end - r.pos;
+        }
+        if (r.remaining < encoded) break;
+        r.skip(encoded);
         records.push({ data: new Uint8Array(0), isRealSprite: true });
       }
     }
@@ -338,4 +358,129 @@ export function parseGrf(buf: Uint8Array, base: readonly RailEngineSpec[] = RAIL
 
   info.disabled = acc.disabled;
   return info;
+}
+
+/* --------------------------------------------- D10 (spec 74): container v1 */
+
+/** One inline v1 real sprite: its header and where its data sits. */
+export interface V1Sprite {
+  /** Index among the file's real sprites, in order — the id every layer uses. */
+  index: number;
+  width: number;
+  height: number;
+  xoff: number;
+  yoff: number;
+  /** The sprite's type byte: 0x02 compressed, 0x08 transparency-row-table. */
+  type: number;
+  /** Decompressed byte length (spec 74 §2). */
+  decompSize: number;
+  /** [start, end) of the encoded data in the buffer. */
+  start: number;
+  end: number;
+}
+
+const i16 = (v: number): number => ((v & 0xffff) << 16) >> 16;
+
+/**
+ * Walk a run-length stream until `remaining` decompressed bytes have been
+ * produced, returning the offset just past its last encoded byte (or -1 if the
+ * stream runs out). This is `SkipSpriteData` (spritecache.cpp:104-123), and it
+ * is the only way to find where an *uncompressed* v1 sprite ends.
+ */
+function skipRleData(buf: Uint8Array, start: number, remaining: number): number {
+  let p = start;
+  let left = remaining;
+  while (left > 0) {
+    if (p >= buf.length) return -1;
+    const code = (buf[p++]! << 24) >> 24; // int8
+    if (code >= 0) {
+      const size = code === 0 ? 0x80 : code;
+      if (size > left) return -1;
+      left -= size;
+      p += size;
+    } else {
+      left -= -(code >> 3);
+      p += 1; // the back-reference's low byte
+    }
+    if (p > buf.length) return -1;
+  }
+  return p;
+}
+
+/**
+ * Walk a container-v1 file's real sprites (spec 74 §1-§2).
+ *
+ * A v1 GRF has no data section: each real sprite sits **inline** after its own
+ * header. The record walk (`readRecords`) skips them by size to keep the
+ * pseudo-sprite stream aligned; this reads the same positions for their pixels,
+ * so the two agree on ordering by construction.
+ */
+export function readV1Sprites(buf: Uint8Array): V1Sprite[] {
+  if (detectContainerVersion(buf) !== 1) return [];
+  const out: V1Sprite[] = [];
+  const r = new Reader(buf);
+  let index = 0;
+
+  for (;;) {
+    if (r.remaining < 3) break;
+    // The size field is a WORD in v1 and a DWORD in v2 — the single difference
+    // that makes one walk unable to read the other (spritecache.cpp:619).
+    const num = r.u16();
+    if (num === 0) break;
+    const grfType = r.u8();
+
+    if (grfType === 0xff) {
+      if (r.remaining < num) break;
+      r.skip(num);
+      continue;
+    }
+
+    // The v1 sprite header: height is one byte, width two — the reverse of what
+    // a symmetric reader would guess (grf.cpp:233-236).
+    if (r.remaining < 7) break;
+    const type = grfType;
+    const height = r.u8();
+    const width = r.u16();
+    const xoff = i16(r.u16());
+    const yoff = i16(r.u16());
+    // Bit 0x02 changes what `num - 8` means (grf.cpp:245-246 + spritecache.cpp
+    // :104-123, `SkipSpriteData`):
+    //  - set   → the sprite is compressed, `num - 8` is its **encoded** length,
+    //            and the decompressed size must be computed as width × height;
+    //  - clear → `num - 8` is the **decompressed** size, and the encoded extent
+    //            is only found by walking the run-length stream.
+    // Assuming `num - 8` is the encoded length either way desynchronises the
+    // walk for every uncompressed sprite.
+    const payload = num - 8;
+    if (payload < 0) break;
+    const start = r.pos;
+    let encoded: number;
+    let decompSize: number;
+    if ((type & 0x02) !== 0) {
+      encoded = payload;
+      decompSize = width * height;
+    } else {
+      decompSize = payload;
+      const end = skipRleData(buf, start, payload);
+      if (end < 0) break;
+      encoded = end - start;
+    }
+    if (r.remaining < encoded) break;
+    r.skip(encoded);
+    out.push({ index: index++, width, height, xoff, yoff, type, decompSize, start, end: start + encoded });
+  }
+  return out;
+}
+
+/** A decode header for one v1 sprite — v1 is always 8bpp palette (§2). */
+export function v1SpriteHeader(s: V1Sprite): {
+  width: number; height: number; type: number; colourFmt: number;
+  containerVersion: number; decompSize: number;
+} {
+  return {
+    width: s.width, height: s.height, type: s.type,
+    colourFmt: 0x04, // SpriteComponent.Palette — v1 has no colour-format byte
+    containerVersion: 1,
+    decompSize: s.decompSize,
+  };
 }

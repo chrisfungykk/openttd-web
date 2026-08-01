@@ -12,7 +12,7 @@
  * (tools/grfprobe.ts): 10-byte inner mini-header, data ids sequential from 1.
  */
 
-import { detectContainerVersion } from '../sim/newgrf';
+import { detectContainerVersion, readV1Sprites, v1SpriteHeader, type V1Sprite } from '../sim/newgrf';
 import { decodeSprite, type DecodedSprite } from '../sim/newgrf_sprite';
 
 interface DataEntry {
@@ -62,8 +62,25 @@ export class GrfAssets {
   private overlayIds = new Map<number, number>();
   private overlay: GrfAssets | null = null;
 
+  /**
+   * D10 (spec 74): a container-v1 file's inline real sprites, in file order.
+   * Empty for a v2 file, which keeps its sprites in a data section instead.
+   */
+  private v1: V1Sprite[] = [];
+
   constructor(private buf: Uint8Array) {
+    // D10: a v1 GRF has no data section — its sprites sit inline in the record
+    // stream — so it takes a different index but serves the same API.
+    if (detectContainerVersion(buf) === 1) {
+      this.v1 = readV1Sprites(buf);
+      return;
+    }
     this.parse();
+  }
+
+  /** D10: is this a container-v1 file? */
+  get isV1(): boolean {
+    return this.v1.length > 0;
   }
 
   private u16(o: number): number { return this.buf[o]! | (this.buf[o + 1]! << 8); }
@@ -186,6 +203,7 @@ export class GrfAssets {
    * where the artist put it, and that lives on the data-section entry.
    */
   spriteOffset(global: number): { x: number; y: number } {
+    if (this.v1.length > 0) return this.v1Offset(global) ?? { x: 0, y: 0 };
     const found = this.entryFor(global);
     return found ? { x: found.entry.xoff, y: found.entry.yoff } : { x: 0, y: 0 };
   }
@@ -280,17 +298,36 @@ export class GrfAssets {
   getSpriteByIndex(index: number): DecodedSprite | null {
     const key = -1 - index; // negative keys can never collide with a global id
     if (this.cache.has(key)) return this.cache.get(key)!;
-    const entry = this.entryByIndex(index);
     let spr: DecodedSprite | null = null;
-    if (entry) spr = this.decodeEntry(entry, this.buf);
+    const v1 = this.v1[index];
+    if (v1) {
+      // D10: same decoder, told it is reading v1 — which is what selects the
+      // u16 transparency row-offset table (spec 74 §3).
+      try {
+        spr = decodeSprite(v1SpriteHeader(v1), this.buf.subarray(v1.start, v1.end));
+      } catch {
+        spr = null;
+      }
+    } else {
+      const entry = this.entryByIndex(index);
+      if (entry) spr = this.decodeEntry(entry, this.buf);
+    }
     this.cache.set(key, spr);
     return spr;
   }
 
   /** Is this own-index sprite an 8bpp palette sprite (DOS-palette resolution)? */
   isIndexedByIndex(index: number): boolean {
+    // D10: container v1 is 8bpp palette throughout — there is no format byte.
+    if (this.v1.length > 0) return index < this.v1.length;
     const entry = this.entryByIndex(index);
     return !!entry && (entry.info & 0x07) === 0x04;
+  }
+
+  /** D10: a v1 sprite's own draw offsets, for composited layers. */
+  v1Offset(index: number): { x: number; y: number } | null {
+    const s = this.v1[index];
+    return s ? { x: s.xoff, y: s.yoff } : null;
   }
 
   /** Decode one data entry out of the buffer holding it. */

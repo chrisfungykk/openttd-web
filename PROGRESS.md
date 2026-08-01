@@ -5439,3 +5439,56 @@ property 0x17), where upstream only calls a declared callback and we attempt the
 resolve and read a non-callback result as failure — slower, never wrong;
 `CBID_VEHICLE_32DAY_CALLBACK`, which needs a periodic sim hook; and registers
 0x101+, the multi-value results.
+
+
+## D10 — Container-v1 GRF sprites (v0.77.0-d10, 2026-08-02)
+
+P2's deferral: *"container-v1 GRFs, whose real sprites are inline rather than in
+a data section."* Our v1 walk *skipped* real sprites — advancing past them so
+pseudo-sprites stayed aligned — and never decoded one, so a v1 GRF's Action 5
+overrides and Action 1 sets parsed correctly and then had no pixels.
+
+That matters more than it sounds. **Most third-party GRFs in circulation are
+container v1**, because v2 is the newer format and old sets were never reissued.
+D1, D8 and D9 all resolve *to* a GRF sprite index, and for a v1 file every one
+of them resolved into an empty data section.
+
+The format's own shape is small: the size field is a **word** in v1 where v2 has
+a dword; the sprite header is `type, height u8, width u16, x i16, y i16`
+(height one byte, width two — the reverse of what a symmetric reader guesses);
+and v1 is always 8bpp palette, with no colour-format byte at all. The decoder is
+the same run-length scheme, and its one version-dependent part — the
+transparency row-offset table's u16-vs-u32 width — was already parameterised.
+
+**And it found a real bug in code that had shipped ten phases earlier.** The
+record walk skipped a real sprite by `size + 7`. Upstream's `SkipSpriteData`
+(spritecache.cpp:104-123) shows why that is only half right:
+
+```
+if (type & 2) skip(num)          # compressed: num IS the encoded length
+else          walk the RLE       # uncompressed: num is the DECOMPRESSED size
+```
+
+So `size - 8` means two different things depending on one bit, and for an
+uncompressed sprite the encoded extent can only be found by *decoding* it. The
+old skip was correct for compressed sprites and wrong for every other one —
+which desynchronised the record walk, and with it every sprite id the Action 5
+override table depends on. Every existing fixture happened to use compressed
+sprites, which is why nothing caught it until a test wrote an uncompressed one.
+
+That is the same shape as P2's own discovery (the v2 framing that had never
+produced a record because every fixture was v1): a format path with no
+representative fixture is a path with no test, however green the suite looks.
+
+`GrfAssets` grows a v1 mode rather than a second class — it indexes the inline
+sprites by file-order index, which is the address D1, D8, P2 and D9 all already
+use, so nothing above it changed.
+
+Gate: typecheck · lint · **2275 tests** · determinism · build · 8/8 screenshot
+scenes. Spec `docs/spec/74-container-v1.md`.
+
+**Deferred, documented:** 32bpp and zoom levels in v1, which the format does not
+have; `SpriteType::MapGen`'s `ZoomLevel::Min` path, with no consumer here; and
+v1 recolour sprites, which the record walk classifies as pseudo-sprites where
+the Action parser expects them — decoding one *as a palette* is D3's deferral,
+not this one.
