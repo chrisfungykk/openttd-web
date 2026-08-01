@@ -71,6 +71,9 @@ export const COMMAND_SPECS: readonly CommandSpec[] = [
   // U4 (spec 50): the buy-vehicle window and the vehicle view (follow-cam).
   { id: 'win.buildvehicle', category: 'Windows', title: 'New rail vehicles', defaults: [], keywords: 'buy engine train purchase' },
   { id: 'win.vehicleview', category: 'Windows', title: 'Vehicle view', defaults: [], keywords: 'follow camera track' },
+  // U6 (spec 52): a second detached view, and the industry chain diagram.
+  { id: 'win.extraviewport', category: 'Windows', title: 'Extra viewport', defaults: [K('V')], upstream: 'extra_viewport', keywords: 'second view detached' },
+  { id: 'win.cargochain', category: 'Windows', title: 'Industry chains', defaults: [], keywords: 'cargo chain diagram production' },
   { id: 'win.help', category: 'Windows', title: 'Help / about', defaults: [] },
   { id: 'win.hotkeys', category: 'Windows', title: 'Hotkeys', defaults: [], keywords: 'keybinding rebind keyboard' },
   { id: 'win.closeAll', category: 'Windows', title: 'Close all windows', defaults: [WKC_DELETE], upstream: 'delete_windows' },

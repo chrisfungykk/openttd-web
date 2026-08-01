@@ -17,7 +17,7 @@ const HOOK_IDS = new Set([
   'win.infrastructure', 'win.fleet', 'win.buildvehicle', 'win.vehicleview',
   'win.depots', 'win.groups', 'win.autoreplace',
   'win.towns', 'win.stations',
-  'win.industries', 'win.settings', 'win.help',
+  'win.industries', 'win.cargochain', 'win.extraviewport', 'win.settings', 'win.help',
   'view.map', 'view.rotateCCW', 'view.rotateCW', 'view.iso', 'view.labels',
   // V5 (spec 46 §7): the individual _display_opt label bits + the toolbar.
   'view.townNames', 'view.stationNames', 'view.waypointNames', 'view.signs',

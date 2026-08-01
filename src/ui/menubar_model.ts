@@ -83,6 +83,9 @@ export function buildMenubarModel(): Menu[] {
         { id: 'win.towns', label: 'Towns', icon: 'towns' },
         { id: 'win.stations', label: 'Stations', icon: 'stations' },
         { id: 'win.industries', label: 'Industries', icon: 'industries' },
+        // U6 (spec 52): the chain diagram + a second detached view.
+        { id: 'win.cargochain', label: 'Industry chains', icon: 'industries' },
+        { id: 'win.extraviewport', label: 'Extra viewport', icon: 'map' },
         sep(),
         { id: 'win.settings', label: 'Settings', icon: 'settings' },
         { id: 'win.help', label: 'Help', icon: 'help' },

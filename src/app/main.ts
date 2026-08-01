@@ -121,6 +121,11 @@ import { openHotkeyWindow, type HotkeyRow } from '../ui/pix/window_hotkeys';
 import { openBuildVehicle } from '../ui/pix/window_buildvehicle';
 // U5 (spec 51): the settings tree.
 import { openSettingsTree } from '../ui/pix/window_settings_tree';
+// U6 (spec 52): the extra viewport + the industry cargo chain.
+import { openExtraViewport } from '../ui/pix/window_extraviewport';
+import { openCargoChain } from '../ui/pix/window_cargochain';
+import { CARGO_SPECS } from '../sim/data/cargo';
+import { minimapColor, MinimapMode } from '../ui/minimap_modes';
 import { SC_BASIC, SC_ADVANCED, SC_EXPERT, type SettingEntry } from '../ui/settings_tree';
 import { openVehicleView } from '../ui/pix/window_vehicleview';
 import { VehType, type EngineRow } from '../ui/engine_list';
@@ -848,6 +853,31 @@ async function startGame(sim: Simulation, veil: HTMLElement, visualTier: VisualT
       return settingsWin;
     });
 
+  // ---- U6 (spec 52): the extra viewport + cargo chain ----
+  const openExtraViewportWindow = (): void =>
+    openOnce('extraviewport', () => openExtraViewport(pixMgr, {
+      mapSize,
+      colorAt: (x, y) => minimapColor(map, map.tileXY(x, y), MinimapMode.Contour),
+      mainCentre: () => ({ x: Math.round(cam.target.x), y: Math.round(cam.target.z) }),
+      scrollMainTo: (x, y) => cam.centerOn(x, y),
+    }));
+  const openCargoChainWindow = (): void =>
+    openOnce('cargochain', () => openCargoChain(pixMgr, {
+      industries: () => INDUSTRY_SPECS.map((sp) => ({
+        id: sp.id,
+        name: sp.name,
+        accepts: sp.accepts,
+        produces: sp.produces.map((p) => p.cargo),
+      })),
+      // `HousesCanSupply` / `HousesCanAccept` (industry_gui.cpp:2805-2806) —
+      // our house specs accept passengers/mail/goods and generate the first two.
+      houses: () => ({
+        produces: ['passengers', 'mail'],
+        accepts: ['passengers', 'mail', 'goods'],
+      }),
+      cargoes: () => Object.keys(CARGO_SPECS),
+    }));
+
   const openLand = (): void =>
     openOnce('land', () => openLandToolbar(pixMgr, {
       setTool, openSigns,
@@ -1106,6 +1136,8 @@ async function startGame(sim: Simulation, veil: HTMLElement, visualTier: VisualT
     'game.speed': () => toolbar.cycleSpeed(),
     'win.signs': openSigns,
     'win.hangar': openHangar,
+    'win.extraviewport': openExtraViewportWindow,
+    'win.cargochain': openCargoChainWindow,
     'win.buildvehicle': openBuildTrain,
     'win.vehicleview': () => {
       // Follow whichever train exists; the fleet list is where a specific one

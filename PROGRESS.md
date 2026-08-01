@@ -4118,3 +4118,63 @@ standalone date picker and textfile viewer have no consumer here (the start-date
 field covers the one place a date is chosen, and there are no README/changelog
 files to view); and currency/units/language are settings with nothing behind
 them in this port.
+
+### U6 — Extra viewport + cargo chain (tag v0.55.0-u6)
+
+Spec `docs/spec/52-viewport-cargo-chain.md`. The Roadmap v4 U6 card: a detached
+second view (`WC_EXTRA_VIEWPORT`) and the industry-cargoes chain diagram.
+
+**Extra viewport (`WID_EV_*`).** A window with its own centre and zoom plus
+upstream's two transfer buttons — "move the main view here" and "move this view
+to the main view" (`viewport_gui.cpp:79-95`), with the zoom buttons disabling at
+each end as `:61` does. Zoom steps by a factor of two and clamps to
+`[8 tiles, the whole map]`; a click in the body re-centres the view on the tile
+under the cursor, which is the exact inverse of the blit's own mapping, so the
+click lands where the user pointed.
+
+Upstream renders a *second real viewport*. Doing that here means a second render
+target, a second scene traversal per frame and a second picking path — a
+renderer-level change out of proportion to the window — so ours blits the
+minimap at its own rect instead. What that keeps is the part that makes the
+window useful: independent scroll and zoom, and the two transfer buttons. The 3D
+rendering is the piece deferred, and spec 52 §4 says so.
+
+**Cargo chain (`WID_IC_*`).** `ComputeIndustryDisplay`
+(`industry_gui.cpp:2790-2860`) is a five-column field grid — suppliers · cargo ·
+the industry · cargo · customers — and the port keeps its arithmetic exactly:
+`num_indrows = max(3, max(num_supp, num_cust))` where the 3 is structural (the
+centre plus two cargo-label rows), `central_row = 1 + num_indrows / 2` on
+integer division, and suppliers/customers spread down their column by
+`1 + i * num_indrows / num_supp` — an even distribution biased to the top.
+`ComputeCargoDisplay` (`:2864-2930`) is the same grid centred on a cargo.
+
+**Houses are a real node.** `HousesCanSupply` / `HousesCanAccept`
+(`:2805-2806`) make houses a supplier of any cargo they produce and a customer
+of any they accept, which is why the passenger chain is non-empty on a map with
+no industries at all. Ours carries the same pseudo-industry.
+
+**A layout bug the screenshot caught.** The first cut sized the grid at 460px
+with five 18-character columns — about 650px of text. Column 4 started past the
+panel's right edge, so the "Customers" header and every customer industry
+rendered off-window entirely. The width is now derived from the column count and
+the font's own advance rather than guessed.
+
+**QA** (headless, 16/16 checks): the viewport opens on `V` (upstream's own
+binding, `toolbar_gui.cpp:2154`) centred at 128,128 with a 256-tile span; two
+zoom-ins take it to 64 tiles while the main camera's distance is unchanged;
+clicking the body re-centres it to 101,102; "Main → here" moves the main camera
+to exactly that tile and "Here → main" pulls the view to a camera parked at
+40,60. The chain window lists all 11 industries, re-centres on Power Station
+(showing Coal Mine → coal → Power Station), and the cargo pulldown switches it
+to a cargo-centred chain. Zero JS errors, 8/8 benchmark scenes clean.
+
+**Gate**: typecheck · lint · **1433 tests** (+30: 30 viewport / chain-layout
+oracles) · determinism 3/3 byte-identical (UI-only) · build green · 8/8
+benchmark scenes · 16/16 U6 QA checks.
+
+**Deferred within U6** (documented in spec 52 §4): the second *3D* viewport, for
+the renderer-level reasons above; `WID_IC_NOTIFY` (the "highlight this industry
+type on the smallmap" toggle) needs a per-type highlight the smallmap does not
+take yet; NewGRF cargo suffixes are a P1/P2 feature; and click-through
+navigation between neighbouring industries in the diagram (the pulldown
+re-centres today).
