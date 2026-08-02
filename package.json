@@ -15,6 +15,10 @@
     "test:watch": "vitest",
     "determinism": "vitest run test/determinism",
     "qa:screenshots": "node tools/qa-screenshots.mjs",
+    "qa:drivers": "node tools/qa-run.mjs",
+    "qa:golden": "node tools/golden.mjs",
+    "qa:golden:bless": "node tools/golden.mjs --bless",
+    "qa": "npm run qa:screenshots && npm run qa:golden && npm run qa:drivers",
     "server": "node server/index.mjs"
   },
   "dependencies": {

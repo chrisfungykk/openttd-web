@@ -46,6 +46,10 @@ export const COMMAND_SPECS: readonly CommandSpec[] = [
   { id: 'game.pause', category: 'Game', title: 'Pause / resume', defaults: [F(1), WKC_PAUSE, WKC_SPACE], upstream: 'pause', keywords: 'unpause stop' },
   { id: 'game.speed', category: 'Game', title: 'Cycle game speed', defaults: [], upstream: 'fastforward', keywords: 'fast forward' },
   { id: 'game.save', category: 'Game', title: 'Save game', defaults: [F(3), WKC_CTRL | K('S')], upstream: 'saveload', keywords: 'download export' },
+  // H3 (spec 77): the in-browser slots. Upstream's load dialog is the same
+  // `saveload` window; ours is a separate one because downloading a file and
+  // listing IndexedDB slots are different surfaces.
+  { id: 'game.slots', category: 'Game', title: 'Saved games', defaults: [WKC_CTRL | K('L')], upstream: 'saveload', keywords: 'load autosave slot restore recovery' },
   { id: 'game.menu', category: 'Game', title: 'Main menu', defaults: [], keywords: 'quit abandon restart' },
 
   // ---- Windows (maintoolbar) ----

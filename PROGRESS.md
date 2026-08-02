@@ -5653,3 +5653,161 @@ base-set assets, public-repo deploy.
 
 Gate: typecheck · lint · **2326 tests** · determinism 3/3 · build · 8/8
 screenshot scenes.
+
+
+## H1 — main.ts decomposition (Roadmap v5, 2026-08-02)
+
+Roadmap v5 opens with the tree's top structural liability: `src/app/main.ts` at
+**3077 lines / 142 KB**, one function holding the boot flow, the scene, every
+window opener, the tool wiring and the frame loop. Every run edits it, so it is
+first — and the phase is explicitly *zero behaviour change*.
+
+**The window openers were most of it.** 1113 lines of `__open*` closures,
+assigned onto `window` in one `Object.assign` so the QA drivers could address
+them by name, each closing over `sim`/`map`/`pixMgr`/`openOnce`/`submitCmd`.
+They are now `src/app/windows/game_windows.ts`, built from a `WindowContext` —
+the handful of things they actually need — and returned as one enumerable
+record. main.ts installs that record on `window`, so the 22 CDP drivers are
+unaffected.
+
+The extraction moved the text rather than retyping it: the openers are the same
+lines, re-indented one level. Three mechanical rewrites: `gwin['__openX']` became
+`R['__openX']` (the same lazy indirection, through the registry rather than a DOM
+global), and the two *mutable* locals the openers write — `highlightStation` and
+`pendingInsert` — became accessors on the context, so main.ts keeps ownership of
+the value while the windows drive it.
+
+**Three smaller modules carry the parts with real invariants.** `boot.ts` takes
+`autostartConfig` and the world-building body of `boot` — pure parsing and pure
+sim construction, no renderer, so both are testable headlessly. `loop.ts` takes
+the frame loop's *timing* core: `FrameClock` (delta + windowed fps) and
+`SimStepper` (the fixed-rate accumulator, the R1.7 backlog cap, the catch-up
+guard). The render half of `loop()` stays — it touches a dozen renderers, and
+separating it would be moving code rather than decomposing it.
+
+`events.ts` is the one *new* thing: a sim-event fan-out bus. main.ts already
+polled for these — diffing the news log on the day boundary, watching
+`townManager.buildVersion` — and each consumer invented its own diff. The bus
+does it once and emits `news` / `town-built` / `vehicle-crashed` /
+`station-built|removed` / `industry-opened|closed`. It reads sim state rather
+than being called from it, so `src/sim` stays headless and no subscriber can
+perturb a tick. J1's sound bus is its first real consumer.
+
+**The size cap is the point.** `test/app/structure.test.ts` fails if main.ts
+passes 2400 lines, if a `__open*` assignment reappears in it, if any opener
+main.ts calls through `gwin` is missing from the registry, or if the extracted
+modules import three.js or touch the DOM. Without it the file would simply grow
+back — nothing stopped it the first time.
+
+main.ts: 3077 → **2113** lines. Gate: typecheck · lint · determinism 3/3 · build,
+plus 40 new tests (loop 12, events 11, boot 9, structure 8).
+
+**Note on the suite:** eight `test/sim` tests time out at vitest's 5000 ms
+default on this box under load. Verified pre-existing — `town.test.ts`'s "towns
+grow over time" fails identically on a clean checkout of `v0.79.1`, with H1's
+changes stashed. Not H1's, and not fixed here; recorded so the next run does not
+re-diagnose it.
+
+
+## H2 — QA consolidation + golden images (Roadmap v5, 2026-08-02)
+
+Twenty-one one-off CDP drivers had accumulated in `tools/` across RUN U/S/P/D.
+Each was written for its phase gate, run by hand once, then never again — they
+were deliberately outside `package.json`, so nothing executed them and a later
+phase could break one silently. STATUS.md listed five as passing, which were the
+five someone remembered to type.
+
+**They already shared a contract.** Every driver prints `PASS  <name>` /
+`FAIL  <name>  — <detail>` and a `N/M checks passed` tally. `tools/qa-run.mjs`
+parses that rather than requiring twenty-one rewrites: it discovers every
+`qa-*.mjs`, runs them against one dev server, aggregates the checks and exits
+non-zero if any fails. `npm run qa:drivers`.
+
+One distinction is load-bearing: a driver that printed **no** checks and exited
+non-zero is a *harness* failure, not a clean run of zero checks. Without that, a
+missing Chrome makes all 22 report 0/0 and the whole run looks green.
+
+**The golden-image diff is the check `qa:screenshots` could never be.** That
+harness proves a scene *rendered* — draw calls happened, no console errors, the
+PNG is not blank. It cannot tell you the scene rendered the *same*: a regression
+that turns every roof black draws exactly as many triangles. `tools/golden.mjs`
+compares each shot against a committed baseline.
+
+Perceptual, not byte-exact, and deliberately so. SwiftShader is not bit-stable
+across runs — dithering, driver rounding, and our own day-night cycle move
+low-order bits every time. A byte comparison would fail on every run and be
+switched off within a week, which is worse than no check at all. So: per-pixel
+RGB distance, a pixel counts only past 24/765, and a scene fails only if the
+*share* of differing pixels passes 1%. Blessing a baseline is explicit
+(`npm run qa:golden:bless`), because that is the step where a real regression
+gets frozen in if it is done carelessly.
+
+The PNG reader is ours (`tools/png.mjs`) — 8-bit RGB/RGBA, no interlace, which is
+all `Page.captureScreenshot` emits — and it is the riskiest part, since a
+mis-handled row filter would make every comparison meaningless while looking
+fine. So the tests encode fixtures with each of the five filter types and
+round-trip them; the encoder writes filter-0 rows by default precisely so that
+decoding a filtered image exercises the decoder rather than mirroring it.
+
+Gate: 39 new tests over the parser, the verdict rule, the comparison and the
+decoder. `npm run qa` chains screenshots → golden → drivers.
+
+**Deferred, documented:** the baselines themselves are not committed — they must
+be blessed from a run on the owner's box, since this one's SwiftShader output is
+not the reference; and CI wiring for `qa:drivers`, which needs a Chrome and a dev
+server that the current CI has neither of.
+
+
+## H3 — Autosave + save slots (Roadmap v5, 2026-08-02)
+
+Upstream autosaves every N minutes into `save/autosave/`. We had no autosave at
+all: the only way to keep a game was Ctrl+S, which downloads a `.sav.gz`. A
+closed tab lost everything.
+
+**The cadence is real time, not game time** (`openttd.cpp:1289` builds it as a
+`TimerGameRealtime`), and that is the part a reimplementation gets wrong by
+instinct. It fires every N wall-clock minutes whatever the game speed — 4×
+fast-forward does not autosave 4× as often — and a **paused game still
+autosaves**, which is why our tick sits before the pause check rather than inside
+it.
+
+`ChangeAutosaveFrequency` has a `reset` flag, and without it the elapsed time
+carries over: shortening the interval below what has already elapsed fires
+*immediately*. Upstream documents that at `:1305-1313` as intended, so it is
+ported as intended rather than smoothed over.
+
+**The ring is pre-incremented** (`fios.cpp:740`): `if (++number >= max) number =
+0`. `number` starts at -1, so a fresh session writes slot 0 and a resumed one
+continues after the highest slot found — which is why we read the slot list at
+boot rather than restarting at 0 and overwriting the newest autosave. With
+`max_num_autosaves` at its minimum of 0 the comparison is always true and every
+save lands in slot 0; that falls out of the arithmetic, so it is not
+special-cased.
+
+**Storage is ours, and only storage.** IndexedDB, not localStorage: a 256² save
+is well past the ~5 MB string budget, and IndexedDB stores the `Uint8Array`
+without a base64 round-trip. Downloading a save is untouched — that is still how
+a save leaves the browser.
+
+Two additions have no upstream counterpart because they answer browser failure
+modes. A **crash-recovery slot** written on `visibilitychange`, the last event a
+closing tab reliably delivers — upstream's `autosave_on_exit` covers the
+deliberate exit, and a browser has no hook for the other kind. It gets its own
+reserved slot so it cannot evict a periodic autosave. And slots are **named**:
+game date, kind and age, because "autosave3" tells a player nothing about which
+save it is.
+
+Loading a slot reloads the page and picks it up on the way through boot, rather
+than calling `startGame` twice. `startGame` builds the renderer, the scene graph,
+the window stack and the GL context and has no teardown counterpart, so a second
+call would leave the first game's renderer alive behind the new one.
+
+Gate: typecheck · lint · 28 H3 tests (interval resolution, the no-reset
+carry-over, ring wrap/resume/zero-size, slot description) · determinism 3/3 ·
+build. Spec `docs/spec/77-autosave-slots.md`.
+
+**Deferred, documented:** `autosave_on_network_disconnect` (multiplayer stays
+prototype per Roadmap v5); a settings-tree row for the interval, which is a
+header button on the slot window today; and quota-pressure eviction — a failed
+write is reported and the previous slot left intact, rather than deleting old
+slots to make room.

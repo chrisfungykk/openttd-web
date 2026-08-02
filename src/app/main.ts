@@ -40,59 +40,27 @@ import { makeCanal, makeLockTile, LockPart } from '../sim/water';
 import { SHIP_ENGINES, AIRCRAFT_ENGINES } from '../sim/data/water_air_engines';
 import { installTheme } from '../ui/theme';
 import { showLanding, type StartConfig, type VisualTier } from '../ui/landing';
-import { townsForDensity, industriesForDensity } from '../ui/worldgen_options';
 import { PerfHud } from '../ui/perf_hud';
 import { PixCanvas } from '../ui/pix/canvas';
 import { PixWindowManager, type PixWindow } from '../ui/pix/window';
 import { openDemoWindow } from '../ui/pix/demo';
+import { openListWindow } from '../ui/pix/window_list'; // H3: the slot manager
 import { openErrorWindow } from '../ui/pix/dialog';
 import { Menubar, type MenubarHooks } from '../ui/menubar';
 import { openRailToolbar } from '../ui/pix/toolbar_rail';
 import { openRoadToolbar } from '../ui/pix/toolbar_road';
 import { openLandToolbar } from '../ui/pix/toolbar_land';
 import { openEditorToolbar } from '../ui/pix/toolbar_editor';
-import { openLandInfo } from '../ui/pix/window_landinfo';
-import { openStationView } from '../ui/pix/window_stationview';
-import { openListWindow } from '../ui/pix/window_list';
-import { openDepotWindow, type DepotAction } from '../ui/pix/window_depot';
-import { countInfrastructure, infrastructureRows, infrastructureLines } from '../sim/infrastructure';
-import { depotButtons, depotRows, depotVehicleAt, type DepotVehicle } from '../ui/depot_model';
-import { refitOptions, refitOptionLine, refitInfoLine } from '../ui/refit_pane';
-import {
-  groupLines, groupLineAt, groupButtons, groupInfoLine, toggleFolded,
-  type GroupLine, type GroupRow, type GroupButtons,
-} from '../ui/group_list';
-import {
-  REPLACE_SORT_NAMES, ReplaceSort, leftMatrixRows, replaceButtons, replaceInfoLine,
-  replacementCandidates, rightMatrixRows, sortReplaceEngines, type ReplaceEngine,
-} from '../ui/autoreplace_pane';
-import { ALL_GROUP, DEFAULT_GROUP, GroupFlag } from '../sim/groups';
-import { checkAutoreplaceValidity, type RenewEngine } from '../sim/autoreplace';
-import { refitMask, refitCost, refitCostFactor } from '../sim/vehicle_manage';
+// H1: the window-opener imports (list/depot/refit/group/autoreplace/order/…)
+// moved with their openers into src/app/windows/game_windows.ts.
 import { TrainState } from '../sim/train';
-import {
-  RailVehType, PR_BUILD_VEHICLE_TRAIN, PR_BUILD_VEHICLE_WAGON,
-} from '../sim/data/rail_engines';
+import { RailVehType } from '../sim/data/rail_engines';
 import { CatchmentOverlay } from '../render/catchment';
-import { catchmentTiles, toggleCatchment } from '../ui/catchment';
+import { catchmentTiles } from '../ui/catchment';
 import { CA_TRAIN } from '../sim/station';
-import { serviceIntervalLine, nextServiceInterval } from '../ui/vehicle_details';
-import { serviceIntervalClamped, DEF_SERVINT_DAYS } from '../sim/vehicle_manage';
-import {
-  buildVehicleList, vehicleListLines, vehicleAtLine, VehicleSort, VehicleGroupBy,
-  VEHICLE_SORT_NAMES, type VehicleRow, type VehicleListSection,
-} from '../ui/vehicle_list_sort';
-import { openOrders } from '../ui/pix/window_orders';
-import { orderLines } from '../ui/order_format';
-import { openVehicleDetails } from '../ui/pix/window_vehicledetails';
-import { vehicleDetailLines, simpleVehicleDetailLines } from '../ui/vehicle_details';
-import { newsHistoryRows, newsItemText, type NewsHistoryItem } from '../ui/news_history';
 import { paymentRateSeries } from '../ui/payment_rates';
 import { engineRunningCost } from '../sim/data/rail_engines';
-import { openIndustryView } from '../ui/pix/window_industryview';
-import { openCompanyStats } from '../ui/pix/window_companystats';
 import { openGraph } from '../ui/pix/window_graph';
-import { openTownAuthority } from '../ui/pix/window_townauthority';
 import { objectAtTile } from './object_pick';
 import { openWaterToolbar } from '../ui/pix/toolbar_water';
 import { openAirToolbar } from '../ui/pix/toolbar_air';
@@ -187,6 +155,21 @@ import { bridgeCandidates, SPEED_UNLIMITED, type BridgeSort } from '../ui/picker
 import { fundCandidates } from '../ui/pickers/fund_picker';
 import { BRIDGE_SPECS, calcBridgeLenCostFactor } from '../sim/tunnelbridge';
 import { INDUSTRY_SPECS } from '../sim/data/industries';
+// H1 (Roadmap v5): boot, the loop's timing core and the window openers, lifted out.
+import { autostartConfig, buildSimulation } from './boot';
+import { FrameClock, SimStepper } from './loop';
+import { SimEventBus, type SimEvent } from './events';
+// H3 (spec 77): autosave cadence + the IndexedDB slot ring.
+import {
+  AutosaveTimer, NumberedSaveName, DEFAULT_MAX_AUTOSAVES, AUTOSAVE_INTERVALS,
+  autosaveDropdownIndex, loadAutosaveMinutes, saveAutosaveMinutes,
+} from './autosave';
+import {
+  listSlots, putSlot, getSlot, deleteSlot, highestAutosaveNumber, describeSlot,
+  requestSlotOnBoot, takeBootSlot, CRASH_SLOT, type SlotKind, type SlotInfo,
+} from './slots';
+import { createWindowRegistry } from './windows/game_windows';
+import type { PendingInsert } from './windows/context';
 
 registerServiceWorker();
 installTheme();
@@ -195,42 +178,38 @@ const container = document.getElementById('app');
 if (!container) throw new Error('missing #app container');
 document.getElementById('boot-status')?.remove();
 
-/**
- * V5 (spec 46 §9): `?autostart=1&seed=…&size=…&landscape=…&tier=…` skips the
- * landing screen and boots that world directly, so the screenshot QA harness can
- * reproduce a benchmark scene without driving the DOM. Absent/garbage values fall
- * back to the landing screen's own defaults.
- */
-function autostartConfig(search: string): StartConfig | null {
-  const q = new URLSearchParams(search);
-  if (q.get('autostart') !== '1') return null;
-  const LANDSCAPES = ['temperate', 'arctic', 'tropic', 'toyland'] as const;
-  const landscape = LANDSCAPES.find((l) => l === q.get('landscape')) ?? 'temperate';
-  const size = [64, 128, 256, 512].includes(Number(q.get('size'))) ? Number(q.get('size')) : 256;
-  const seed = Number.isFinite(Number(q.get('seed'))) ? Number(q.get('seed')) >>> 0 : 1;
-  const num = (key: string, def: number): number =>
-    (Number.isFinite(Number(q.get(key))) && q.get(key) !== null ? Number(q.get(key)) : def);
-  return {
-    mode: 'new',
-    seed,
-    size,
-    landscape,
-    visualTier: q.get('tier') === 'modern' ? 'modern' : 'retro',
-    terrainType: num('terrain', 1),
-    seaLevel: num('sea', 0),
-    smoothness: num('smoothness', 1),
-    heightmap: undefined,
-  };
-}
-
 // --- Start flow: landing → build/load world → run -------------------------
+// H1: `autostartConfig` and the world-building body of `boot` are src/app/boot.ts.
+// H3: a slot load reloads the page and is picked up here, ahead of both the
+// autostart URL and the landing screen (spec 77 §4).
+const bootSlot = takeBootSlot();
 const auto = autostartConfig(location.search);
-if (auto) {
+if (bootSlot !== null) {
+  void bootFromSlot(bootSlot);
+} else if (auto) {
   void boot(auto);
 } else {
   showLanding(container, (cfg) => {
     void boot(cfg);
   });
+}
+
+/** H3: resume the game stored in a save slot. Falls back to the landing screen. */
+async function bootFromSlot(id: string): Promise<void> {
+  const veil = document.createElement('div');
+  veil.className = 'ottd-veil';
+  veil.innerHTML = `<div class="spin"></div><div class="lbl">loading ${id}…</div>`;
+  container!.appendChild(veil);
+  try {
+    const slot = await getSlot(id);
+    if (!slot) throw new Error(`save slot ${id} is gone`);
+    const { loadGame } = await import('../sim/save');
+    await startGame(loadGame(slot.bytes), veil);
+  } catch (e) {
+    console.warn('slot load failed', e);
+    veil.remove();
+    showLanding(container!, (cfg) => { void boot(cfg); });
+  }
 }
 
 async function boot(cfg: StartConfig): Promise<void> {
@@ -240,49 +219,7 @@ async function boot(cfg: StartConfig): Promise<void> {
   container!.appendChild(veil);
   // Yield a frame so the veil paints before the (blocking) worldgen.
   await new Promise((r) => requestAnimationFrame(r));
-
-  let sim: Simulation;
-  if (cfg.mode === 'load') {
-    const bytes = new Uint8Array(await cfg.file.arrayBuffer());
-    // Sniff an upstream OpenTTD savegame (magic OTTN/OTTZ/OTTX) vs our own format.
-    const magic = String.fromCharCode(bytes[0] ?? 0, bytes[1] ?? 0, bytes[2] ?? 0);
-    if (magic === 'OTT') {
-      const { importSav } = await import('../sim/sav_import');
-      sim = importSav(bytes).sim; // E4 slice 1: map + towns
-    } else {
-      const { loadGame } = await import('../sim/save');
-      sim = loadGame(bytes);
-    }
-  } else {
-    sim = new Simulation(cfg.seed, { mapSizeX: cfg.size, mapSizeY: cfg.size, landscape: cfg.landscape });
-    if (cfg.heightmap) {
-      // E2: build from the imported PNG heightmap instead of TGP noise.
-      sim.generateFromHeightmap(cfg.heightmap.grey, cfg.heightmap.width, cfg.heightmap.height, {
-        heightmapHeight: 30, // full-white → 30 levels (OTTD default map_height_limit-ish)
-      });
-    } else {
-      // E2: drive TGP with the chosen terrain/sea/smoothness params.
-      sim.generateWorld({
-        terrainType: cfg.terrainType ?? 1,
-        quantitySeaLakes: cfg.seaLevel ?? 0,
-        smoothness: cfg.smoothness ?? 1,
-      });
-    }
-    sim.state.enableVanillaTowns(); // T1: cities/growth-speed/modernization for new games (before generateTowns)
-    if (cfg.newTowns) sim.state.enableNewTowns(); // T2: experimental fan-design tier/service layer (opt-in)
-    // U5 (spec 51 §4): the landing's density pickers, through upstream's own
-    // tables + `Map::ScaleBySize`. Absent (quick-start / autostart URL) they
-    // fall back to the pre-U5 heuristics.
-    const towns = cfg.townDensity === undefined
-      ? Math.max(2, cfg.size >> 6)
-      : townsForDensity(cfg.townDensity, cfg.size, cfg.size);
-    const inds = cfg.industryDensity === undefined
-      ? Math.max(4, cfg.size >> 5)
-      : industriesForDensity(cfg.industryDensity, cfg.size, cfg.size);
-    if (cfg.startYear !== undefined) sim.state.economy.year = cfg.startYear;
-    sim.state.townManager.generateTowns(towns);
-    if (inds > 0) sim.state.industryManager.generate(inds);
-  }
+  const sim = await buildSimulation(cfg);
   await startGame(sim, veil, cfg.visualTier);
 }
 
@@ -453,6 +390,8 @@ async function startGame(sim: Simulation, veil: HTMLElement, visualTier: VisualT
   const pendingRebuilds: Array<{ x: number; y: number }> = [];
 
   // ---- save helper (toolbar + Ctrl+S) ----
+  // H3: downloading a save is unchanged — this is still how a save leaves the
+  // browser. The slots below are storage *inside* it (spec 77 §4).
   const saveNow = async (): Promise<void> => {
     const { saveGame } = await import('../sim/save');
     const bytes = saveGame(sim);
@@ -462,6 +401,140 @@ async function startGame(sim: Simulation, veil: HTMLElement, visualTier: VisualT
     a.download = `openttd-web-${Date.now()}.sav.gz`;
     a.click();
     URL.revokeObjectURL(a.href);
+  };
+
+  // ---- H3 (spec 77): autosave into IndexedDB slots ----
+  const autosaveTimer = new AutosaveTimer(loadAutosaveMinutes());
+  const autosaveRing = new NumberedSaveName('autosave', DEFAULT_MAX_AUTOSAVES);
+  // Resume the ring where the last session left it, so a reload does not
+  // restart at slot 0 and overwrite the newest autosave (fios.cpp:722-731).
+  void listSlots()
+    .then((slots) => { autosaveRing.number = highestAutosaveNumber(slots); })
+    .catch(() => { /* no IndexedDB: slots stay unavailable, the game is fine */ });
+
+  /** Write the current game into `id`. Reports rather than throwing. */
+  const writeSlot = async (id: string, kind: SlotKind): Promise<boolean> => {
+    try {
+      const { saveGame, SAVE_VERSION } = await import('../sim/save');
+      const e = sim.state.economy;
+      await putSlot({
+        id,
+        kind,
+        bytes: saveGame(sim),
+        savedAt: Date.now(),
+        gameYear: e.year,
+        gameMonth: e.month,
+        tick: sim.state.tick,
+        version: SAVE_VERSION,
+      });
+      return true;
+    } catch (err) {
+      // Quota exhaustion is the common one; the previous slot is untouched.
+      console.warn(`save slot ${id} failed`, err);
+      return false;
+    }
+  };
+
+  const autosaveNow = (): Promise<boolean> => writeSlot(autosaveRing.filename(), 'autosave');
+
+  // Spec 77 §3: a tab can close without any exit hook running, so the recovery
+  // save rides `visibilitychange` — the last event a browser reliably delivers.
+  // Its own reserved slot, so it cannot evict a periodic autosave.
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'hidden') void writeSlot(CRASH_SLOT, 'crash');
+  });
+
+  /**
+   * Load a slot.
+   *
+   * A loaded game replaces every renderer, the scene graph, the window stack
+   * and the GL context — `startGame` builds all of that once and has no teardown
+   * counterpart, so calling it a second time would leave the first game's
+   * renderer alive behind the new one. Reloading the page and picking the slot
+   * up on the way through `boot` reuses the construction path that is already
+   * correct, at the cost of a reload the player is expecting anyway.
+   */
+  const loadSlot = async (id: string): Promise<boolean> => {
+    const slot = await getSlot(id);
+    if (!slot) return false;
+    requestSlotOnBoot(id);
+    location.reload();
+    return true;
+  };
+
+  /**
+   * The slot-manager window (spec 77 §3): every stored slot, newest first, with
+   * the game date and how long ago it was written — "autosave3" alone tells a
+   * player nothing about which save it is. A row click loads it; the header
+   * buttons save now and cycle the interval.
+   */
+  let slotRows: SlotInfo[] = [];
+  const openSaveSlots = (): void => {
+    const provider = (): string[] => {
+      // The list is async and the provider is not, so a refresh shows what the
+      // previous poll fetched and asks for the next — the window refreshes on
+      // every day boundary anyway (UI-I1).
+      void listSlots().then((s) => { slotRows = s; }).catch(() => { slotRows = []; });
+      if (slotRows.length === 0) return ['(no saved games yet)'];
+      return slotRows.map((s) => describeSlot(s));
+    };
+    openOnce('saveslots', () => openListWindow(pixMgr, provider, {
+      title: 'Saved Games',
+      width: 380,
+      visibleRows: 10,
+      persistKey: 'saveslots',
+      controls: [
+        {
+          text: () => 'Save now',
+          onClick: (): void => {
+            void writeSlot(`manual:${Date.now()}`, 'manual').then((ok) => {
+              if (!ok) void openErrorWindow(pixMgr, 'Could not write the save slot');
+            });
+          },
+          tooltip: 'Write the current game to a new slot',
+        },
+        {
+          // Cycles the offered intervals (settings_gui.cpp:1420-1424).
+          text: () => (autosaveTimer.enabled ? `Autosave: ${autosaveTimer.minutes} min` : 'Autosave: off'),
+          width: 130,
+          onClick: (): void => {
+            const i = autosaveDropdownIndex(autosaveTimer.minutes);
+            const next = AUTOSAVE_INTERVALS[(i + 1) % AUTOSAVE_INTERVALS.length]!;
+            autosaveTimer.setIntervalMinutes(next);
+            saveAutosaveMinutes(next);
+          },
+          tooltip: 'How often the game autosaves (real time, even when paused)',
+        },
+        {
+          text: () => 'Delete',
+          onClick: (): void => {
+            const newest = slotRows[0];
+            if (newest) void deleteSlot(newest.id);
+          },
+          tooltip: 'Delete the newest slot',
+        },
+      ],
+      onRowClick: (i: number): void => {
+        const s = slotRows[i];
+        if (s) void loadSlot(s.id);
+      },
+    }));
+  };
+
+  (window as unknown as Record<string, unknown>)['__slots'] = {
+    open: openSaveSlots,
+    list: listSlots,
+    autosaveNow,
+    writeSlot,
+    read: getSlot,
+    load: loadSlot,
+    remove: deleteSlot,
+    timer: autosaveTimer,
+    ring: autosaveRing,
+    setMinutes: (m: number): void => {
+      autosaveTimer.setIntervalMinutes(m);
+      saveAutosaveMinutes(m);
+    },
   };
 
   const perfHud = new PerfHud(container!);
@@ -1494,157 +1567,11 @@ async function startGame(sim: Simulation, veil: HTMLElement, visualTier: VisualT
   // is safe. The pause/speed direct controls delegate to the Toolbar instance.
   const gwin = window as unknown as Record<string, (a?: number) => void>;
 
-  // pD2: per-kind vehicle-details opener. Trains keep their rich pane (consist
-  // weight/power/profit/reliability + Orders/Depot/Clone); road/ship/aircraft
-  // get the lighter per-type pane + Start/Stop (+ Clone for road). All actions
-  // enqueue commands (command-stream → determinism-safe).
-  const openVehDetails = (kind: 'train' | 'road' | 'ship' | 'aircraft', id?: number): void => {
-    const s = sim.state;
-    if (kind === 'train') {
-      const trainOf = () => typeof id === 'number'
-        ? s.trainManager.trains.get(id) : [...s.trainManager.trains.values()][0];
-      const t0 = trainOf();
-      const title = t0 ? `Train #${t0.id}` : 'Vehicle';
-      const provider = (): string[] => {
-        const t = trainOf();
-        if (!t) return [];
-        const capMap = new Map<string, number>();
-        for (const p of t.parts) {
-          if (p.spec.cargo && p.spec.capacity > 0) {
-            capMap.set(p.spec.cargo, (capMap.get(p.spec.cargo) ?? 0) + p.spec.capacity);
-          }
-        }
-        const priceOf = (base: number): number => s.prices.computeBase(base);
-        const runningCost = t.parts.reduce((sum, p) => sum + engineRunningCost(p.spec, priceOf), 0);
-        return vehicleDetailLines({
-          ageYears: Math.floor((s.tick - t.buildTick) / (DAY_TICKS * 365)),
-          maxAgeYears: t.parts[0]?.spec.baseLife ?? 0,
-          runningCost,
-          maxSpeed: t.cache.maxSpeed === 0xffff ? 0 : t.cache.maxSpeed,
-          weight: t.cache.weight,
-          power: t.cache.power,
-          profitThisYear: t.profitThisYear,
-          profitLastYear: t.profitLastYear,
-          reliability: t.breakdown ? Math.trunc((t.breakdown.reliability * 100) / 0xffff) : 100,
-          breakdownsSince: t.breakdown?.breakdownsSinceService ?? 0,
-          capacities: [...capMap.entries()].map(([cargo, amount]) => ({ cargo, amount })),
-        }).concat(
-          // pU (GAP_SCREENS row 2): the servicing-interval readout
-          // (WID_VD_SERVICING_INTERVAL, vehicle_gui.cpp:2519).
-          serviceIntervalLine(
-            t.servintIsCustom ? t.serviceInterval : DEF_SERVINT_DAYS.train,
-            t.servintIsCustom,
-            t.servintIsPercent,
-          ),
-        );
-      };
-      // pU: the ± servicing-interval arrows (WID_VD_INCREASE/DECREASE_SERVICING_
-      // INTERVAL, :2711) — step +/-10, clamped, posted as a custom interval via
-      // the pV vehicle_service_int command.
-      const nudgeServint = (up: boolean): void => {
-        const t = trainOf();
-        if (!t) return;
-        const cur = t.servintIsCustom ? t.serviceInterval : DEF_SERVINT_DAYS.train;
-        const next = nextServiceInterval(cur, up, t.servintIsPercent, false, serviceIntervalClamped);
-        if (next === null) return;
-        submitCmd('vehicle_service_int', {
-          kind: 'train', id: t.id, interval: next, custom: 1, percent: t.servintIsPercent ? 1 : 0,
-        });
-      };
-      const actions = t0
-        ? [
-            { text: 'Orders', onClick: (): void => gwin['__openOrders']!(t0.id) },
-            { text: 'Start/Stop', onClick: (): void => submitCmd('vehicle_start_stop', { train: t0.id }) },
-            { text: 'Depot', onClick: (): void => submitCmd('vehicle_send_to_depot', { train: t0.id }) },
-            { text: 'Clone', onClick: (): void => submitCmd('vehicle_clone', { train: t0.id }) },
-            { text: 'Serv -', onClick: (): void => nudgeServint(false) },
-            { text: 'Serv +', onClick: (): void => nudgeServint(true) },
-          ]
-        : [];
-      openOnce(`vehdetails:train:${t0?.id ?? '-'}`, () => openVehicleDetails(pixMgr, title, provider, actions));
-      return;
-    }
-    if (typeof id !== 'number') return;
-    if (kind === 'road') {
-      const get = () => s.roadVehicles.vehicles.get(id);
-      if (!get()) return;
-      const provider = (): string[] => {
-        const v = get();
-        if (!v) return [];
-        return simpleVehicleDetailLines({
-          kind: 'Road', name: v.spec.name ?? String(v.spec.id), state: v.state,
-          maxSpeed: v.spec.maxSpeed, speedUnit: 'km/h (½-units)', loaded: v.cargoAmount,
-          stops: v.stops.length, crashed: v.crashed,
-          capacities: v.spec.capacity > 0 ? [{ cargo: v.spec.cargo, amount: v.spec.capacity }] : [],
-        });
-      };
-      const actions = [
-        { text: 'Start/Stop', onClick: (): void => submitCmd('vehicle_start_stop', { id, kind: 'road' }) },
-        { text: 'Clone', onClick: (): void => submitCmd('vehicle_clone', { id, kind: 'road' }) },
-      ];
-      openOnce(`vehdetails:road:${id}`, () => openVehicleDetails(pixMgr, `Road #${id}`, provider, actions));
-      return;
-    }
-    if (kind === 'ship') {
-      const get = () => s.waterAir.ships.get(id);
-      if (!get()) return;
-      const provider = (): string[] => {
-        const v = get();
-        if (!v) return [];
-        return simpleVehicleDetailLines({
-          kind: 'Ship', name: v.spec.name ?? String(v.spec.id), state: v.state,
-          maxSpeed: v.spec.maxSpeed, speedUnit: 'km/h', loaded: v.cargoAmount,
-          stops: v.stops.length,
-          capacities: v.spec.capacity > 0 ? [{ cargo: v.spec.cargo, amount: v.spec.capacity }] : [],
-        });
-      };
-      const actions = [
-        { text: 'Start/Stop', onClick: (): void => submitCmd('vehicle_start_stop', { id, kind: 'ship' }) },
-      ];
-      openOnce(`vehdetails:ship:${id}`, () => openVehicleDetails(pixMgr, `Ship #${id}`, provider, actions));
-      return;
-    }
-    // aircraft
-    const get = () => s.waterAir.aircraft.get(id);
-    if (!get()) return;
-    const provider = (): string[] => {
-      const v = get();
-      if (!v) return [];
-      return simpleVehicleDetailLines({
-        kind: 'Aircraft', name: v.spec.name ?? String(v.spec.id), state: v.state,
-        maxSpeed: v.spec.maxSpeedUnits, speedUnit: 'units', loaded: v.paxAboard + v.mailAboard,
-        stops: v.stops.length, crashed: v.crashed,
-        capacities: [
-          { cargo: 'passengers', amount: v.spec.passengerCapacity },
-          { cargo: 'mail', amount: v.spec.mailCapacity },
-        ],
-      });
-    };
-    const actions = [
-      { text: 'Start/Stop', onClick: (): void => submitCmd('vehicle_start_stop', { id, kind: 'air' }) },
-    ];
-    openOnce(`vehdetails:air:${id}`, () => openVehicleDetails(pixMgr, `Aircraft #${id}`, provider, actions));
-  };
-
-  // pD3: message/news history — a scrollable, live list over the news archive
-  // (news_gui.cpp MessageHistoryWindow). A row click reopens that item's text.
-  const openNewsHistory = (): void => {
-    let items: NewsHistoryItem[] = [];
-    const provider = (): string[] => {
-      items = [...sim.state.news.items].reverse() as NewsHistoryItem[];
-      return newsHistoryRows(items);
-    };
-    openOnce('news', () => openListWindow(pixMgr, provider, {
-      title: 'Message History',
-      width: 340,
-      visibleRows: 12,
-      persistKey: 'news',
-      onRowClick: (i): void => {
-        const it = items[i];
-        if (it) void openErrorWindow(pixMgr, newsItemText(it));
-      },
-    }));
-  };
+  // H1 (Roadmap v5): the ~880 lines of `__open*` window openers that lived here
+  // are now `src/app/windows/game_windows.ts` — one enumerable record built from
+  // a `WindowContext`, behaviour unchanged. It is still installed on `window`
+  // below (the CDP QA drivers address these openers by name), which is what
+  // `gwin` above continues to read.
 
   // U2 (spec 48): one action map is the single source of truth for the menubar,
   // the hotkey registry and the command palette — a command cannot exist in one
@@ -1658,7 +1585,7 @@ async function startGame(sim: Simulation, veil: HTMLElement, visualTier: VisualT
     'build.water': openWater,
     'build.air': openAir,
     'build.editor': openEditor,
-    'win.news': openNewsHistory,
+    'win.news': () => gwin['__openNewsHistory']!(),
     'win.finances': () => openOnce('w-fin', () => openGraphs(pixMgr, sim)),
     'win.graphs': () => {
       gwin['__openProfitGraph']!(); gwin['__openIncomeGraph']!(); gwin['__openCargoGraph']!();
@@ -1694,6 +1621,7 @@ async function startGame(sim: Simulation, veil: HTMLElement, visualTier: VisualT
     'view.transparency': openTransparency, // V5 (spec 46 §3)
     'view.perf': () => perfHud.toggle(),
     'game.save': () => void saveNow(),
+    'game.slots': openSaveSlots, // H3 (spec 77)
     'game.menu': () => location.reload(),
     // ---- U2 additions: hotkey-only / palette-only commands ----
     'game.pause': () => toolbar.togglePause(),
@@ -1873,750 +1801,24 @@ async function startGame(sim: Simulation, veil: HTMLElement, visualTier: VisualT
     openSettings(pixMgr, sim, { onSave: () => void saveNow(), submit: submitCmd });
     openHelp(pixMgr);
   };
-  Object.assign(window as unknown as Record<string, unknown>, {
-    __openLand: openLand,
-    __openSmallmap: openSmallmapWindow, // U1
-    __openRail: openRail,
-    __openRoad: openRoad,
-    __openWater: openWater,
-    __openAir: openAir,
-    __openEditor: openEditor,
-    // UI5: Land Info window for a tile (defaults to the map centre).
-    __openLandInfo: (tile?: number): void => {
-      const t = typeof tile === 'number' ? tile : map.tileXY(map.sizeX >> 1, map.sizeY >> 1);
-      const TYPE_NAME = ['Open land', 'Railway', 'Road', 'House', 'Trees', 'Station', 'Water', 'Void'];
-      const type = map.getTileType(t);
-      const owner = map.m1[t]! & 0x1f;
-      const rows = [
-        `Tile: ${t}  (${map.tileX(t)}, ${map.tileY(t)})`,
-        `Type: ${TYPE_NAME[type] ?? '#' + type}`,
-        `Height: ${map.tileHeight(t)}`,
-        `Owner: ${owner === 0 ? 'town/none' : 'company ' + owner}` +
-          (sim.state.land.isOwned(t) ? ` · land owned by co ${sim.state.land.ownerOf(t)}` : ''),
-      ];
-      openOnce('landinfo', () => openLandInfo(pixMgr, rows));
-    },
-    // UI3: Town Directory window (population / houses / growth / city).
-    // UI-I1: provider re-reads the town manager each day-boundary refresh.
-    // UI-I3 cont: scrollable list; a row click centres the viewport on the town.
-    __openTownView: (): void => {
-      let entries: { text: string; x: number; y: number; id: number }[] = [];
-      const provider = (): string[] => {
-        entries = [...sim.state.townManager.towns.values()]
-          .sort((a, b) => b.population - a.population)
-          .map((t) => ({
-            text: `${t.isCity ? '★ ' : ''}${t.name}: pop ${t.population} · ${t.numHouses} houses · ${t.growing ? 'growing' : 'stable'}`,
-            x: map.tileX(t.xy),
-            y: map.tileY(t.xy),
-            id: t.id,
-          }));
-        return entries.map((e) => e.text);
-      };
-      openOnce('townview', () => openListWindow(pixMgr, provider, {
-        title: 'Town Directory',
-        width: 300,
-        visibleRows: 12,
-        persistKey: 'townview',
-        // Row click: centre the viewport + open the town's local-authority window.
-        onRowClick: (i): void => {
-          const e = entries[i];
-          if (e) { cam.centerOn(e.x, e.y); gwin['__openTownAuthority']!(e.id); }
-        },
-      }));
-    },
-    // UI3 cont: per-town local-authority window (rating + fund/advertise/bribe).
-    __openTownAuthority: (id?: number): void => {
-      const townOf = () => typeof id === 'number'
-        ? sim.state.townManager.towns.get(id)
-        : [...sim.state.townManager.towns.values()][0];
-      const t0 = townOf();
-      if (!t0) return;
-      const title = `${t0.name}`;
-      const provider = (): string[] => {
-        const t = townOf();
-        if (!t) return [];
-        const rating = sim.state.townManager.getRating(t, 1);
-        const bars = Math.max(0, Math.min(10, Math.round(((rating + 1000) / 2000) * 10)));
-        return [
-          `Population: ${t.population} · ${t.numHouses} houses`,
-          `Local rating: ${rating}  [${'█'.repeat(bars)}${'·'.repeat(10 - bars)}]`,
-          t.growing ? 'Growing' : 'Stable',
-        ];
-      };
-      // TownAction ids: AdvertiseSmall 0 / Medium 1 / Large 2 / FundBuildings 5 /
-      // BuyRights 6 / Bribe 7 (town_authority.ts).
-      const act = (action: number): void => submitCmd('town_action', { town: t0.id, action });
-      const actions = [
-        { text: 'Advertise S', onClick: (): void => act(0) },
-        { text: 'Advertise M', onClick: (): void => act(1) },
-        { text: 'Advertise L', onClick: (): void => act(2) },
-        { text: 'Fund builds', onClick: (): void => act(5) },
-        { text: 'Buy rights', onClick: (): void => act(6) },
-        { text: 'Bribe', onClick: (): void => act(7) },
-      ];
-      openOnce(`townauth:${t0.id}`, () => openTownAuthority(pixMgr, title, provider, actions));
-    },
-    // UI3 cont: Station directory — every station, click a row to open its view.
-    __openStationList: (): void => {
-      let entries: { text: string; id: number; x: number; y: number }[] = [];
-      const provider = (): string[] => {
-        entries = [...sim.state.stationManager.stations.values()].map((st) => {
-          const waiting = [...st.goods.values()].reduce((a, g) => a + g.waiting, 0);
-          return { text: `Station #${st.id}: ${waiting} waiting`, id: st.id, x: map.tileX(st.signTile), y: map.tileY(st.signTile) };
-        });
-        return entries.map((e) => e.text);
-      };
-      openOnce('stationlist', () => openListWindow(pixMgr, provider, {
-        title: 'Stations',
-        width: 260,
-        visibleRows: 12,
-        persistKey: 'stationlist',
-        onRowClick: (i): void => {
-          const e = entries[i];
-          if (e) { cam.centerOn(e.x, e.y); gwin['__openStationView']!(e.id); }
-        },
-      }));
-    },
-    // UI3: Station view (waiting cargo + rating per cargo). Defaults to first station.
-    __openStationView: (sid?: number): void => {
-      const stationOf = () => typeof sid === 'number'
-        ? sim.state.stationManager.stations.get(sid)
-        : [...sim.state.stationManager.stations.values()][0];
-      const st0 = stationOf();
-      const title = st0 ? `Station #${st0.id}` : 'Station';
-      const provider = (): string[] => {
-        const st = stationOf();
-        if (!st) return [];
-        return [...st.goods.entries()]
-          .filter(([, g]) => g.waiting > 0 || g.hasRating)
-          .map(([cargo, g]) => `${cargo}: ${g.waiting} waiting · rating ${Math.round((g.rating / 255) * 100)}%`);
-      };
-      // pU (GAP_SCREENS row 1): the catchment toggle. At most one station is
-      // highlighted at a time and re-clicking clears it (station_gui.cpp:1435).
-      const actions = st0
-        ? [{
-            text: 'Catchment',
-            onClick: (): void => {
-              const st = stationOf();
-              if (!st) return;
-              highlightStation = toggleCatchment(highlightStation, st.id);
-              if (highlightStation === null) { catchmentOverlay.clear(); return; }
-              catchmentOverlay.show(catchmentTiles(
-                { id: st.id, tiles: st.platformTiles, radius: st.catchmentRadius },
-                map.sizeX, map.sizeY,
-                (t) => map.tileX(t), (t) => map.tileY(t),
-                (x, y) => map.tileXY(x, y),
-              ));
-            },
-          }]
-        : [];
-      openOnce(`stationview:${st0?.id ?? '-'}`, () => openStationView(pixMgr, title, provider, actions));
-    },
-    // pW (GAP_SCREENS row 9): company infrastructure window — per-kind piece
-    // counts with upstream's monthly maintenance formulas (spec 36 §2). The
-    // counts are derived read-only from the map, so the hash is untouched.
-    __openInfrastructure: (): void => {
-      const provider = (): string[] => infrastructureLines(
-        infrastructureRows(
-          countInfrastructure(sim.state.map),
-          (base) => sim.state.prices.computeBase(base, 'running'),
-        ),
-      );
-      openOnce('infrastructure', () => openListWindow(pixMgr, provider, {
-        title: 'Company Infrastructure',
-        width: 300,
-        visibleRows: 14,
-        persistKey: 'infrastructure',
-      }));
-    },
-    // pW (GAP_SCREENS row 6): depot window — the vehicles a depot holds plus the
-    // sell / sell-all / start-all / stop-all / clone actions (WID_D_*, spec 36
-    // §1). Every action enqueues an existing command.
-    __openDepots: (tile?: number): void => {
-      const s = sim.state;
-      // Default to the first rail depot that holds something, else any depot.
-      const depotTile = tile ?? [...s.trainManager.trains.values()]
-        .find((t) => t.state === TrainState.InDepot)?.depotTile;
-      if (depotTile === undefined) {
-        openOnce('depot:none', () => openListWindow(pixMgr, () => ['(no depot with vehicles)'], {
-          title: 'Depot', width: 260, visibleRows: 3,
-        }));
-        return;
-      }
-      let selected: number | null = null;
-      const held = (): DepotVehicle[] => [...s.trainManager.trains.values()]
-        .filter((t) => t.depotTile === depotTile)
-        .map((t) => ({
-          id: t.id,
-          text: `Train #${t.id}${t.name ? ` "${t.name}"` : ''} · ${t.parts.length} cars`,
-          inDepot: t.state === TrainState.InDepot,
-          stopped: t.state === TrainState.InDepot || t.state === TrainState.Stopped,
-        }));
-      const sel = (): DepotVehicle | null =>
-        selected === null ? null : depotVehicleAt(held(), selected);
-      const btns = (): ReturnType<typeof depotButtons> => depotButtons(held(), selected);
-      const actions = [
-        { text: 'Sell', enabled: () => btns().sell,
-          onClick: (): void => { const v = sel(); if (v) submitCmd('sell_train', { train: v.id }); selected = null; } },
-        { text: 'Sell all', enabled: () => btns().sellAll,
-          onClick: (): void => { submitCmd('depot_sell_all', { kind: 'train', tile: depotTile }); selected = null; } },
-        { text: 'Clone', enabled: () => btns().clone,
-          onClick: (): void => { const v = sel(); if (v) submitCmd('vehicle_clone', { kind: 'train', id: v.id }); } },
-        { text: 'Start all', enabled: () => btns().startAll,
-          onClick: (): void => submitCmd('vehicle_mass_start_stop', { kind: 'train', start: 1, tile: depotTile }) },
-        { text: 'Stop all', enabled: () => btns().stopAll,
-          onClick: (): void => submitCmd('vehicle_mass_start_stop', { kind: 'train', start: 0, tile: depotTile }) },
-        { text: 'Refit', enabled: () => btns().sell,
-          onClick: (): void => { const v = sel(); if (v) gwin['__openRefit']!(v.id); } },
-      ];
-      openOnce(`depot:${depotTile}`, () => openDepotWindow(
-        pixMgr,
-        `Depot @ ${map.tileX(depotTile)},${map.tileY(depotTile)}`,
-        () => depotRows(held()),
-        actions,
-        (row) => { selected = selected === row ? null : row; },
-      ));
-    },
-    // pW (GAP_SCREENS row 10): vehicle refit pane — one row per cargo in the
-    // consist's refit mask with the query-cost capacity/price preview, and a
-    // REFIT button that posts the pV vehicle_refit command (spec 36 §3).
-    __openRefit: (id?: number): void => {
-      const s = sim.state;
-      const trainOf = () => typeof id === 'number'
-        ? s.trainManager.trains.get(id) : [...s.trainManager.trains.values()][0];
-      const t0 = trainOf();
-      if (!t0) return;
-      let selected = 0;
-      const options = (): ReturnType<typeof refitOptions> => {
-        const t = trainOf();
-        if (!t) return [];
-        // The consist's refittable part decides the mask + capacity.
-        const part = t.parts.find((p) => p.spec.capacity > 0);
-        if (!part) return [];
-        const isWagon = part.spec.vehType === RailVehType.Wagon;
-        const mask = refitMask(isWagon
-          ? { kind: 'wagonOrRoad', defaultCargo: part.spec.cargo ?? '' }
-          : { kind: 'trainEngine' });
-        const current = part.refitCargo ?? part.spec.cargo;
-        const base = s.prices.computeBase(
-          isWagon ? PR_BUILD_VEHICLE_WAGON : PR_BUILD_VEHICLE_TRAIN,
-        );
-        return refitOptions(
-          mask,
-          current,
-          () => t.parts.reduce((n, p) => n + p.spec.capacity, 0),
-          // refit_cost is 0 on the stock roster, so this previews 0 — but it is
-          // the same pipeline the command applies, so it can never disagree.
-          (cargo) => refitCost(base, refitCostFactor(0, current, cargo), true),
-        );
-      };
-      const provider = (): string[] => {
-        const opts = options();
-        if (opts.length === 0) return ['(nothing refittable in this consist)'];
-        if (selected >= opts.length) selected = 0;
-        return [
-          ...opts.map((o, i) => `${i === selected ? '>' : ' '}${refitOptionLine(o)}`),
-          '',
-          refitInfoLine(opts[selected] ?? null),
-        ];
-      };
-      const actions = [
-        { text: 'Refit', onClick: (): void => {
-          const o = options()[selected];
-          if (o) submitCmd('vehicle_refit', { kind: 'train', id: t0.id, cargo: o.cargo });
-        } },
-      ];
-      openOnce(`refit:${t0.id}`, () => openVehicleDetails(
-        pixMgr, `Refit — Train #${t0.id}`, provider, actions,
-      ));
-    },
-    // pZ (spec 37 §3): the group tree pane — the two pseudo-group entries, the
-    // real groups depth-first with indent + recursive counts, and the create /
-    // delete / rename / protection buttons over the pX commands.
-    __openGroups: (): void => {
-      const s = sim.state;
-      let selected: GroupLine | null = null;
-      let folded = new Set<number>();
-      let renameSeq = 1;
-
-      const rows = (): GroupRow[] => s.groups.listOf('train').map((g) => ({
-        id: g.id,
-        name: s.groups.displayName(g.id),
-        parent: g.parent,
-        vehicleCount: s.groups.numVehicles(g.id, 'train'),
-        protected: s.groups.hasFlag(g.id, GroupFlag.ReplaceProtection),
-        folded: folded.has(g.id),
-      }));
-      const lines = (): GroupLine[] => groupLines(rows(), {
-        all: s.groups.numVehicles(ALL_GROUP, 'train'),
-        ungrouped: s.groups.numVehicles(DEFAULT_GROUP, 'train'),
-      });
-      const selCount = (): number =>
-        selected === null ? 0 : s.groups.numVehicles(selected.id, 'train');
-      const btns = (): GroupButtons => groupButtons(selected, selCount());
-
-      const provider = (): string[] => {
-        const ls = lines();
-        // Keep the selection pointing at a group that still exists.
-        if (selected && !selected.pseudo && !s.groups.groups.has(selected.id)) selected = null;
-        return [
-          ...ls.map((l) => `${selected && l.id === selected.id ? '>' : ' '}${l.text}`),
-          '',
-          groupInfoLine(selected, selected === null ? null : {
-            vehicles: selCount(),
-            profitLastYear: s.groups.profitLastYearMinAge(selected.id, 'train'),
-          }),
-        ];
-      };
-      const actions = [
-        { text: 'New', enabled: () => btns().create,
-          onClick: (): void => submitCmd('group_create', { kind: 'train' }) },
-        { text: 'Delete', enabled: () => btns().delete,
-          onClick: (): void => { if (selected) submitCmd('group_delete', { group: selected.id }); selected = null; } },
-        { text: 'Rename', enabled: () => btns().rename,
-          onClick: (): void => {
-            if (selected) submitCmd('group_alter', { group: selected.id, mode: 'rename', name: `Group ${renameSeq++}` });
-          } },
-        { text: 'Protect', enabled: () => btns().protection,
-          onClick: (): void => {
-            if (!selected) return;
-            const on = s.groups.hasFlag(selected.id, GroupFlag.ReplaceProtection);
-            submitCmd('group_set_flag', { group: selected.id, flag: 'protection', value: on ? 0 : 1 });
-          } },
-        { text: 'Start all', enabled: () => btns().startAll,
-          onClick: (): void => submitCmd('vehicle_mass_start_stop', { kind: 'train', start: 1 }) },
-        { text: 'Stop all', enabled: () => btns().stopAll,
-          onClick: (): void => submitCmd('vehicle_mass_start_stop', { kind: 'train', start: 0 }) },
-      ];
-      openOnce('groups', () => openDepotWindow(
-        pixMgr, 'Vehicle Groups', provider, actions,
-        (row) => {
-          const l = groupLineAt(lines(), row);
-          if (!l) return;
-          // Ctrl-less re-click on a real group folds it, as upstream's tree does.
-          if (selected && selected.id === l.id && !l.pseudo) folded = toggleFolded(folded, l.id);
-          selected = l;
-        },
-      ));
-    },
-    // pZ (GAP_SCREENS row 18): the autoreplace window — the left matrix of
-    // engines in service, the right matrix of legal replacements, the info tab
-    // and START/STOP posting the pY `autoreplace_set` command (spec 38 §7).
-    __openAutoreplace: (): void => {
-      const s = sim.state;
-      const tm = s.trainManager;
-      let selLeft: ReplaceEngine | null = null;
-      let selRight: ReplaceEngine | null = null;
-      let sortBy = ReplaceSort.EngineName;
-      let descending = false;
-      let group = ALL_GROUP;
-
-      const nameOf = (id: number): string => tm.roster[id]?.name ?? `#${id}`;
-      const asEngine = (id: number): RenewEngine | null => {
-        const sp = tm.roster[id];
-        if (!sp) return null;
-        return {
-          id: sp.id, type: 'train', introDate: sp.introDate, railType: sp.railType,
-          isWagon: sp.vehType === RailVehType.Wagon,
-          refitMask: sp.cargo === null ? [] : [sp.cargo], defaultCargo: sp.cargo,
-        };
-      };
-      const ruleFor = (id: number): { to: number; whenOld: boolean } | null => {
-        const r = tm.renewList.replacementFor(
-          id, group,
-          (a, b) => s.groups.isInGroup(a, b),
-          (g, f) => s.groups.hasFlag(g, f),
-          (g) => s.groups.groups.has(g),
-        );
-        return r.to === null ? null : { to: r.to, whenOld: r.replaceWhenOld };
-      };
-
-      // WID_RV_LEFT_MATRIX: the engines the company actually operates.
-      const inService = (): ReplaceEngine[] => {
-        const counts = new Map<number, number>();
-        for (const t of tm.trains.values()) {
-          for (const p of t.parts) counts.set(p.spec.id, (counts.get(p.spec.id) ?? 0) + 1);
-        }
-        return [...counts.entries()].map(([id, count]) => ({
-          id, name: nameOf(id), count, replacedBy: ruleFor(id)?.to ?? null,
-        }));
-      };
-      const left = (): ReplaceEngine[] => sortReplaceEngines(
-        inService(), sortBy, descending, (id) => tm.roster[id]?.introDate ?? 0,
-      );
-      // WID_RV_RIGHT_MATRIX: only engines a rule could legally point at.
-      const right = (): ReplaceEngine[] => sortReplaceEngines(
-        replacementCandidates(
-          tm.roster.map((sp) => ({ id: sp.id, name: sp.name })),
-          selLeft,
-          (fromId, toId) => {
-            const a = asEngine(fromId); const b = asEngine(toId);
-            return a !== null && b !== null && checkAutoreplaceValidity(a, b, tm.dateDays);
-          },
-        ),
-        sortBy, descending, (id) => tm.roster[id]?.introDate ?? 0,
-      );
-
-      const provider = (): string[] => {
-        const l = left(); const r = right();
-        const btns = replaceButtons(
-          selLeft, selRight,
-          selLeft !== null && ruleFor(selLeft.id) !== null,
-          selRight !== null && ruleFor(selRight.id) !== null,
-        );
-        return [
-          'In service:',
-          ...leftMatrixRows(l, nameOf).map((t, i) =>
-            `${selLeft && l[i]?.id === selLeft.id ? '>' : ' '}${t}`),
-          '',
-          'Replace with:',
-          ...rightMatrixRows(r).map((t, i) =>
-            `${selRight && r[i]?.id === selRight.id ? '>' : ' '}${t}`),
-          '',
-          replaceInfoLine(selLeft, selLeft === null ? null : ruleFor(selLeft.id), nameOf),
-          `Sort: ${REPLACE_SORT_NAMES[sortBy]} ${descending ? '▼' : '▲'}` +
-            ` · ${btns.start ? 'START ready' : 'START off'} · ${btns.stop ? 'STOP ready' : 'STOP off'}`,
-        ];
-      };
-
-      const actions: DepotAction[] = [
-        { text: 'Start', enabled: () => replaceButtons(
-            selLeft, selRight, false, selRight !== null && ruleFor(selRight.id) !== null).start,
-          onClick: (): void => {
-            if (selLeft && selRight) {
-              submitCmd('autoreplace_set', { from: selLeft.id, to: selRight.id, group });
-            }
-          } },
-        { text: 'When old', enabled: () => replaceButtons(
-            selLeft, selRight, false, selRight !== null && ruleFor(selRight.id) !== null).start,
-          onClick: (): void => {
-            if (selLeft && selRight) {
-              submitCmd('autoreplace_set', { from: selLeft.id, to: selRight.id, group, when_old: 1 });
-            }
-          } },
-        { text: 'Stop', enabled: () => selLeft !== null && ruleFor(selLeft.id) !== null,
-          onClick: (): void => { if (selLeft) submitCmd('autoreplace_set', { from: selLeft.id, group }); } },
-        // U1 (spec 47 §4): sort + group are pulldowns, matching upstream's
-        // WID_RV_SORT_DROPDOWN / group selector rather than cycling buttons.
-        { text: `Sort: ${REPLACE_SORT_NAMES[sortBy]}`, enabled: () => true,
-          tooltip: 'Sort the engine lists',
-          items: () => REPLACE_SORT_NAMES.map((n, i) => ({ label: n, value: i })),
-          selected: () => sortBy,
-          onSelect: (v): void => { sortBy = Number(v); } },
-        { text: descending ? '▼ Desc' : '▲ Asc', enabled: () => true,
-          tooltip: 'Reverse the sort order',
-          onClick: (): void => { descending = !descending; } },
-        { text: 'Group', enabled: () => true,
-          tooltip: 'Apply the replacement to this group only',
-          items: (): Array<{ label: string; value: number }> => [
-            { label: 'All vehicles', value: ALL_GROUP },
-            { label: 'Ungrouped', value: DEFAULT_GROUP },
-            ...s.groups.listOf('train').map((g) => ({ label: g.name, value: g.id })),
-          ],
-          selected: (): number => {
-            const ids = [ALL_GROUP, DEFAULT_GROUP, ...s.groups.listOf('train').map((g) => g.id)];
-            return ids.indexOf(group);
-          },
-          onSelect: (v): void => { group = Number(v); } },
-      ];
-
-      openOnce('autoreplace', () => openDepotWindow(
-        pixMgr, 'Autoreplace Vehicles', provider, actions,
-        (row) => {
-          const l = left(); const r = right();
-          // Row 0 is the "In service:" header, then the left matrix.
-          if (row >= 1 && row <= l.length) { selLeft = l[row - 1]!; selRight = null; return; }
-          const rightStart = l.length + 3; // header + list + blank + header
-          if (row >= rightStart && row < rightStart + r.length) selRight = r[row - rightStart]!;
-        },
-      ));
-    },
-    // UI2: Fleet / vehicle list across all vehicle types.
-    // UI-I1: provider re-walks every manager (profits/states tick live).
-    // UI-I3: scrollable list; a row click opens that train's details pane.
-    __openFleet: (): void => {
-      // pU (GAP_SCREENS row 3): the list gains upstream's sort / sort-order /
-      // group-by / cargo-filter controls (vehicle_gui.cpp WID_VL_*). All pure
-      // presentation over a row snapshot — the sim is only read.
-      let sections: VehicleListSection[] = [];
-      let sortBy = VehicleSort.Number;
-      let descending = false;
-      let groupBy = VehicleGroupBy.None;
-      let cargoFilter: string | null = null;
-
-      const snapshot = (): VehicleRow[] => {
-        const s = sim.state;
-        const out: VehicleRow[] = [];
-        const base = {
-          age: 0, timeToLive: 0, profitLastYear: 0, reliability: 100,
-          value: 0, length: 1, lateness: 0, sharedOrderId: 0,
-        };
-        for (const t of s.trainManager.trains.values()) {
-          const cargo = t.parts.find((p) => p.spec.capacity > 0);
-          out.push({
-            ...base,
-            text: `Train #${t.id}${t.name ? ` "${t.name}"` : ''}: ${t.parts.length} cars · state ${t.state} · £${t.profitThisYear}`,
-            kind: 'train', id: t.id, name: t.name,
-            profitThisYear: t.profitThisYear, profitLastYear: t.profitLastYear,
-            capacity: t.parts.reduce((n, p) => n + p.spec.capacity, 0),
-            cargo: (cargo?.refitCargo ?? cargo?.spec.cargo) ?? '',
-            reliability: t.breakdown ? Math.trunc((t.breakdown.reliability * 100) / 0xffff) : 100,
-            maxSpeed: t.cache.maxSpeed, model: t.parts[0]?.spec.id ?? 0,
-            length: t.parts.length, lateness: t.latenessCounter,
-          });
-        }
-        for (const rv of s.roadVehicles.vehicles.values()) {
-          out.push({
-            ...base,
-            text: `Road #${rv.id}${rv.name ? ` "${rv.name}"` : ''}: ${rv.spec.name} · state ${rv.state}${rv.crashed ? ' · CRASHED' : ''}`,
-            kind: 'road', id: rv.id, name: rv.name,
-            profitThisYear: 0, capacity: rv.spec.capacity, cargo: rv.cargoType,
-            reliability: rv.breakdown ? Math.trunc((rv.breakdown.reliability * 100) / 0xffff) : 100,
-            maxSpeed: rv.spec.maxSpeed, model: rv.spec.id, lateness: rv.latenessCounter,
-          });
-        }
-        for (const sh of s.waterAir.ships.values()) {
-          out.push({
-            ...base,
-            text: `Ship #${sh.id}${sh.name ? ` "${sh.name}"` : ''}: ${sh.spec.name} · state ${sh.state}`,
-            kind: 'ship', id: sh.id, name: sh.name,
-            profitThisYear: 0, capacity: sh.spec.capacity, cargo: sh.cargoType,
-            maxSpeed: sh.spec.maxSpeed, model: sh.spec.id, lateness: sh.latenessCounter,
-          });
-        }
-        for (const ac of s.waterAir.aircraft.values()) {
-          out.push({
-            ...base,
-            text: `Aircraft #${ac.id}${ac.name ? ` "${ac.name}"` : ''}: ${ac.spec.name} · state ${ac.state}${ac.crashed ? ' · CRASHED' : ''}`,
-            kind: 'aircraft', id: ac.id, name: ac.name,
-            profitThisYear: 0,
-            capacity: ac.spec.passengerCapacity + ac.spec.mailCapacity,
-            cargo: 'passengers', maxSpeed: ac.spec.maxSpeedUnits,
-            model: ac.spec.id, lateness: ac.latenessCounter,
-          });
-        }
-        return out;
-      };
-
-      const provider = (): string[] => {
-        sections = buildVehicleList(snapshot(), { sortBy, descending, groupBy, cargo: cargoFilter });
-        return vehicleListLines(sections);
-      };
-
-      // U1 (spec 47 §4): the cargo filter is a dropdown over the cargoes actually
-      // present plus "all" — upstream's WID_VL_FILTER_BY_CARGO pulldown.
-      const cargoOptions = (): string[] =>
-        [...new Set(snapshot().map((v) => v.cargo).filter(Boolean))].sort();
-
-      openOnce('fleet', () => openListWindow(pixMgr, provider, {
-        title: 'Vehicle List',
-        width: 340,
-        visibleRows: 12,
-        persistKey: 'fleet',
-        controls: [
-          // WID_VL_SORT_BY_PULLDOWN
-          { text: () => `Sort: ${VEHICLE_SORT_NAMES[sortBy]}`, width: 132,
-            tooltip: 'Sort the vehicle list',
-            items: () => VEHICLE_SORT_NAMES.map((n, i) => ({ label: n, value: i })),
-            selected: () => sortBy,
-            onSelect: (v) => { sortBy = Number(v); } },
-          // WID_VL_SORT_ORDER (a button upstream too)
-          { text: () => (descending ? '▼ Desc' : '▲ Asc'), width: 56,
-            tooltip: 'Reverse the sort order',
-            onClick: () => { descending = !descending; } },
-          // WID_VL_GROUP_BY_PULLDOWN
-          { text: () => (groupBy === VehicleGroupBy.None ? 'No groups' : 'Shared'), width: 68,
-            tooltip: 'Group vehicles by shared orders',
-            items: () => [
-              { label: 'No groups', value: VehicleGroupBy.None },
-              { label: 'Shared orders', value: VehicleGroupBy.SharedOrders },
-            ],
-            selected: () => (groupBy === VehicleGroupBy.None ? 0 : 1),
-            onSelect: (v) => { groupBy = Number(v) as VehicleGroupBy; } },
-          // WID_VL_FILTER_BY_CARGO
-          { text: () => `Cargo: ${cargoFilter ?? 'all'}`, width: 96,
-            tooltip: 'Show only vehicles carrying this cargo',
-            items: () => [
-              { label: 'All cargoes', value: '' },
-              ...cargoOptions().map((c) => ({ label: c, value: c })),
-            ],
-            selected: () => (cargoFilter === null ? 0 : cargoOptions().indexOf(cargoFilter) + 1),
-            onSelect: (v) => { cargoFilter = v === '' ? null : String(v); } },
-        ],
-        onRowClick: (i): void => {
-          // pD2 + pU: resolve the flattened line to a vehicle (headers → null).
-          const v = vehicleAtLine(sections, i);
-          if (v) openVehDetails(v.kind as 'train' | 'road' | 'ship' | 'aircraft', v.id);
-        },
-      }));
-    },
-    // UI2: Vehicle orders window. Defaults to the first train.
-    __openOrders: (id?: number): void => {
-      const trainOf = () => typeof id === 'number'
-        ? sim.state.trainManager.trains.get(id)
-        : [...sim.state.trainManager.trains.values()][0];
-      const t0 = trainOf();
-      const title = t0 ? `Orders — Train #${t0.id}` : 'Orders';
-      const provider = (): string[] => {
-        const t = trainOf();
-        return t ? orderLines(t.orders) : [];
-      };
-      // UI-I2 cross-nav: jump to this train's details pane.
-      const actions = t0
-        ? [{ text: 'Details', onClick: (): void => gwin['__openVehicleDetails']!(t0.id) }]
-        : [];
-      // UI-I4 order editing: the buttons enqueue order_* commands for this train
-      // (command-stream only → determinism-safe). Edits appear on the next
-      // day-boundary live refresh.
-      const edit = t0
-        ? {
-            onDelete: (sel: number): void => submitCmd('order_delete', { train: t0.id, at: sel }),
-            onMoveUp: (sel: number): void => { if (sel > 0) submitCmd('order_move', { train: t0.id, from: sel, to: sel - 1 }); },
-            onMoveDown: (sel: number): void => submitCmd('order_move', { train: t0.id, from: sel, to: sel + 1 }),
-            onSkip: (sel: number): void => submitCmd('order_skip_to', { train: t0.id, at: sel }),
-            onToggle: (sel: number, flag: string): void => {
-              const t = sim.state.trainManager.trains.get(t0.id);
-              const o = t?.orders[sel] as Record<string, unknown> | undefined;
-              const cur = o?.[flag] === true ? 1 : 0;
-              submitCmd('order_set_flags', { train: t0.id, at: sel, flag, value: cur ? 0 : 1 });
-            },
-            // UI-I4 cont: arm a viewport station pick that inserts a stop here.
-            onInsertMode: (sel: number): void => { pendingInsert = { train: t0.id, at: sel }; },
-            onInsertCond: (sel: number): void => submitCmd('order_insert', { train: t0.id, at: sel, otype: 'c', tile: 0 }),
-          }
-        : undefined;
-      openOnce(`orders:${t0?.id ?? '-'}`, () => openOrders(pixMgr, title, provider, actions, edit));
-    },
-    // UI2/pD2: Vehicle details pane. Defaults to the first train; the fleet list
-    // dispatches per-kind via openVehDetails (train/road/ship/aircraft).
-    __openVehicleDetails: (id?: number): void => openVehDetails('train', id),
-    // UI3: Industry view (production + accepted cargo). Defaults to first industry.
-    __openIndustryView: (id?: number): void => {
-      const indOf = () => typeof id === 'number'
-        ? sim.state.industryManager.industries.get(id)
-        : [...sim.state.industryManager.industries.values()][0];
-      const ind0 = indOf();
-      const title = ind0 ? `Industry #${ind0.id}` : 'Industry';
-      const provider = (): string[] => {
-        const ind = indOf();
-        if (!ind) return [];
-        const prod = ind.spec.produces.map((p, i) => `produces ${p.cargo}: ${ind.waiting[i] ?? 0} waiting (rate ${ind.rates[i] ?? 0})`);
-        const acc = ind.spec.accepts.length ? [`accepts: ${ind.spec.accepts.join(', ')}`] : [];
-        return [`${ind.spec.name} ${ind.closed ? '(CLOSED)' : ''}`, ...prod, ...acc];
-      };
-      openOnce(`industryview:${ind0?.id ?? '-'}`, () => openIndustryView(pixMgr, title, provider));
-    },
-    // UI4: company league / graph figures (performance, value, quarter economy).
-    // UI-I1: provider rebuilds figures + chart series each refresh (graphs grow).
-    __openCompanyStats: (): void => {
-      const provider = () => {
-        const s = sim.state;
-        const perf = s.performanceRating();
-        const q = s.ledger.cur;
-        const delivered = Object.values(q.delivered).reduce((a, b) => a + b, 0);
-        const rows = [
-          `Performance: ${perf.total} / 1000`,
-          `Company value: £${s.companyValue()}`,
-          `Cash: £${s.money}  ·  Loan: £${s.loan}`,
-          `This quarter — income £${q.income}, expenses £${q.expenses}`,
-          `Delivered this quarter: ${delivered} units`,
-        ];
-        // UI4 chart: quarter-net (income+expenses) history, oldest→newest (old[0]
-        // is the most recent quarter, so reverse for a left-to-right timeline).
-        const net = s.ledger.old.map((e) => e.income + e.expenses).reverse();
-        const series = net.length > 0
-          ? [{ values: net, colour: '#5fd08a', label: 'Company net' }]
-          : [];
-        // X-axis date ticks (UI4d): the leftmost column is `net.length` quarters
-        // before the current game month; each column steps forward one quarter.
-        const startMonths = s.economy.year * 12 + s.economy.month - net.length * 3;
-        const startYear = Math.floor(startMonths / 12);
-        const xLabels = net.length > 0
-          ? { month: startMonths - startYear * 12, year: startYear, increment: 3 }
-          : undefined;
-        return { rows, series, ...(xLabels ? { xLabels } : {}) };
-      };
-      openOnce('companystats', () => openCompanyStats(pixMgr, provider));
-    },
-    // UI4: standalone economy graph windows (Operating Profit / Delivered Cargo)
-    // — the same chart widget over different ledger series (graph_gui.cpp menu).
-    __openProfitGraph: (): void => {
-      const provider = () => {
-        const s = sim.state;
-        const net = s.ledger.old.map((e) => e.income + e.expenses).reverse();
-        const series = net.length > 0
-          ? [{ values: net, colour: '#5fd08a', label: 'Operating profit' }]
-          : [];
-        const startMonths = s.economy.year * 12 + s.economy.month - net.length * 3;
-        const startYear = Math.floor(startMonths / 12);
-        const xLabels = net.length > 0
-          ? { month: startMonths - startYear * 12, year: startYear, increment: 3 }
-          : undefined;
-        return { series, ...(xLabels ? { xLabels } : {}) };
-      };
-      openOnce('profitgraph', () => openGraph(pixMgr, 'Operating Profit Graph', provider));
-    },
-    __openCargoGraph: (): void => {
-      const provider = () => {
-        const s = sim.state;
-        const cargo = s.ledger.old
-          .map((e) => Object.values(e.delivered).reduce((a, b) => a + b, 0))
-          .reverse();
-        const series = cargo.length > 0
-          ? [{ values: cargo, colour: '#e0b64a', label: 'Delivered cargo' }]
-          : [];
-        const startMonths = s.economy.year * 12 + s.economy.month - cargo.length * 3;
-        const startYear = Math.floor(startMonths / 12);
-        const xLabels = cargo.length > 0
-          ? { month: startMonths - startYear * 12, year: startYear, increment: 3 }
-          : undefined;
-        return { series, ...(xLabels ? { xLabels } : {}) };
-      };
-      openOnce('cargograph', () => openGraph(pixMgr, 'Delivered Cargo Graph', provider));
-    },
-    // UI4: income / company-value / performance-history graph windows (the rest
-    // of the graph_gui.cpp menu) over the quarter history rings.
-    __openIncomeGraph: (): void => {
-      const provider = () => {
-        const s = sim.state;
-        const vals = s.ledger.old.map((e) => e.income).reverse();
-        const series = vals.length > 0 ? [{ values: vals, colour: '#6fb7ff', label: 'Income' }] : [];
-        const startMonths = s.economy.year * 12 + s.economy.month - vals.length * 3;
-        const startYear = Math.floor(startMonths / 12);
-        const xLabels = vals.length > 0 ? { month: startMonths - startYear * 12, year: startYear, increment: 3 } : undefined;
-        return { series, ...(xLabels ? { xLabels } : {}) };
-      };
-      openOnce('incomegraph', () => openGraph(pixMgr, 'Income Graph', provider));
-    },
-    __openValueGraph: (): void => {
-      const provider = () => {
-        const s = sim.state;
-        const vals = s.ledger.valueHistory.slice().reverse();
-        const series = vals.length > 0 ? [{ values: vals, colour: '#c98af0', label: 'Company value' }] : [];
-        const startMonths = s.economy.year * 12 + s.economy.month - vals.length * 3;
-        const startYear = Math.floor(startMonths / 12);
-        const xLabels = vals.length > 0 ? { month: startMonths - startYear * 12, year: startYear, increment: 3 } : undefined;
-        return { series, ...(xLabels ? { xLabels } : {}) };
-      };
-      openOnce('valuegraph', () => openGraph(pixMgr, 'Company Value Graph', provider));
-    },
-    __openPerformanceGraph: (): void => {
-      const provider = () => {
-        const s = sim.state;
-        const vals = s.ledger.perfHistory.slice().reverse();
-        const series = vals.length > 0 ? [{ values: vals, colour: '#e88a5f', label: 'Performance' }] : [];
-        const startMonths = s.economy.year * 12 + s.economy.month - vals.length * 3;
-        const startYear = Math.floor(startMonths / 12);
-        const xLabels = vals.length > 0 ? { month: startMonths - startYear * 12, year: startYear, increment: 3 } : undefined;
-        return { series, ...(xLabels ? { xLabels } : {}) };
-      };
-      openOnce('perfgraph', () => openGraph(pixMgr, 'Performance History Graph', provider));
-    },
-  });
 
   // UI-I4 cont: armed order insert-stop — the next viewport station-tile click
   // inserts a goto_station order for that station at the recorded position.
-  let pendingInsert: { train: number; at: number } | null = null;
+  let pendingInsert: PendingInsert | null = null;
+
+  // H1: build the window registry and publish it. `gwin` reads it through the
+  // proxy above, so the openers can call each other in either declaration
+  // order — exactly the laziness the `window` globals used to provide.
+  const windowRegistry = createWindowRegistry(
+    {
+      sim, map, mapSize, cam, pixMgr, catchmentOverlay, openOnce, submitCmd, money,
+      highlightStation: () => highlightStation,
+      setHighlightStation: (id) => { highlightStation = id; },
+      setPendingInsert: (p) => { pendingInsert = p; },
+    },
+    { openLand, openSmallmapWindow, openRail, openRoad, openWater, openAir, openEditor },
+  );
+  Object.assign(window as unknown as Record<string, unknown>, windowRegistry);
 
   // QA hook: drive a tool programmatically over a tile (bypasses raycast).
   (window as unknown as Record<string, unknown>)['__toolTest'] = (
@@ -2838,7 +2040,6 @@ async function startGame(sim: Simulation, veil: HTMLElement, visualTier: VisualT
   });
 
   // ---- sim + render loop ----
-  let accumulator = 0;
   let lastSkyRefresh = 0;
   let lastMonth = -1;
   let retroOn = visualTier === 'retro'; // V1a: retro is the default tier (Roadmap v4 decision #1)
@@ -2846,35 +2047,42 @@ async function startGame(sim: Simulation, veil: HTMLElement, visualTier: VisualT
   // tier and `retro.updateVehicles` drains it, so no per-frame allocation.
   const retroVehicles: RetroVehicle[] = [];
   const seasonColor = new THREE.Color();
-  let last = performance.now();
-  let frames = 0;
-  let fpsTime = 0;
-  let fps = 0;
+  const clock = new FrameClock(performance.now());
+  const stepper = new SimStepper(MILLISECONDS_PER_TICK);
   let started = false;
 
+  // H1: the sim-event bus. Primed with the world as generated/loaded, so a
+  // loaded game does not raise an event per pre-existing station.
+  const simEvents = new SimEventBus();
+  simEvents.prime(sim.state);
+  // QA probe: the last few events the bus fanned out.
+  const eventLog: SimEvent[] = [];
+  simEvents.on((e) => {
+    eventLog.push(e);
+    if (eventLog.length > 64) eventLog.shift();
+  });
+  (window as unknown as Record<string, unknown>)['__simEvents'] = (): SimEvent[] => eventLog;
+
   function loop(now: number): void {
-    const dt = now - last;
-    last = now;
-    frames++;
-    fpsTime += dt;
-    if (fpsTime >= 500) { fps = Math.round((frames * 1000) / fpsTime); frames = 0; fpsTime = 0; }
+    // H1: the delta/fps average and the fixed-rate stepper (backlog cap and
+    // catch-up guard included) are `src/app/loop.ts` now — same arithmetic,
+    // testable without a DOM.
+    const dt = clock.tick(now);
+    const fps = clock.fps;
+
+    // H3 (spec 77 §1): the autosave timer is real-time, not game time — it
+    // fires every N wall-clock minutes whatever the speed, and a paused game
+    // still autosaves, so it is ticked before the pause check rather than
+    // inside it.
+    if (autosaveTimer.tick(now)) void autosaveNow();
 
     let simMs = 0;
     if (!toolbar.controls.paused) {
-      accumulator += dt * toolbar.controls.speed;
-      // R1.7: cap the backlog so a GC/tab-switch pause can't queue a huge tick
-      // burst (a single 512-tick stall). At most ~256 ticks catch up per frame.
-      const maxBacklog = MILLISECONDS_PER_TICK * 256;
-      if (accumulator > maxBacklog) accumulator = maxBacklog;
       const t0 = performance.now();
-      let guard = 0;
-      while (accumulator >= MILLISECONDS_PER_TICK && guard++ < 256) {
-        sim.tick();
-        accumulator -= MILLISECONDS_PER_TICK;
-      }
+      stepper.advance(dt, toolbar.controls.speed, () => sim.tick());
       simMs = performance.now() - t0;
     } else {
-      accumulator = 0;
+      stepper.reset();
     }
 
     if (pendingRebuilds.length > 0) {
@@ -2928,6 +2136,10 @@ async function startGame(sim: Simulation, veil: HTMLElement, visualTier: VisualT
     const curDay = Math.floor(sim.state.tick / DAY_TICKS);
     if (curDay !== lastDay) {
       lastDay = curDay;
+      // H1: the sim-event bus diffs the sim once per day boundary and fans the
+      // changes out. Nothing here consumes it yet beyond the QA probe — J1's
+      // sound bus is its first real subscriber (Roadmap v5).
+      simEvents.poll(sim.state);
       pixMgr.refresh(); // UI-I1: re-read sim state into open live windows.
       // U7 (spec 53): present anything raised since the last day boundary, and
       // re-evaluate the onboarding hint against the fresh state.
