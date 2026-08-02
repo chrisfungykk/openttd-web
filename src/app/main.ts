@@ -134,7 +134,7 @@ import {
 import type { OnboardingSnapshot, OnboardingHint } from '../ui/onboarding';
 import { TUTORIAL_STEPS, progressText } from '../sim/scripts/tutorial';
 import { tutorialWorld } from '../sim/scripts/tutorial_world';
-import { CARGO_SPECS } from '../sim/data/cargo';
+import { CARGO_SPECS, cargoesForClimate, resolveCargo } from '../sim/data/cargo';
 import { minimapColor, MinimapMode } from '../ui/minimap_modes';
 import { SC_BASIC, SC_ADVANCED, SC_EXPERT, type SettingEntry } from '../ui/settings_tree';
 import { openVehicleView } from '../ui/pix/window_vehicleview';
@@ -154,7 +154,7 @@ import {
 import { bridgeCandidates, SPEED_UNLIMITED, type BridgeSort } from '../ui/pickers/bridge_picker';
 import { fundCandidates } from '../ui/pickers/fund_picker';
 import { BRIDGE_SPECS, calcBridgeLenCostFactor } from '../sim/tunnelbridge';
-import { INDUSTRY_SPECS } from '../sim/data/industries';
+import { INDUSTRY_SPECS, industriesForClimate } from '../sim/data/industries';
 // H1 (Roadmap v5): boot, the loop's timing core and the window openers, lifted out.
 import { autostartConfig, buildSimulation } from './boot';
 import { FrameClock, SimStepper } from './loop';
@@ -768,6 +768,7 @@ async function startGame(sim: Simulation, veil: HTMLElement, visualTier: VisualT
         spec: INDUSTRY_SPECS.findIndex((s) => s.id === id),
       }),
       money,
+      climate: () => sim.state.landscape, // N1: resolve role-named cargo
     }));
   const openFoundTownWindow = (): void =>
     openOnce('foundtown', () => openFoundTown(pixMgr, {
@@ -1091,19 +1092,30 @@ async function startGame(sim: Simulation, veil: HTMLElement, visualTier: VisualT
 
   const openCargoChainWindow = (): void =>
     openOnce('cargochain', () => openCargoChain(pixMgr, {
-      industries: () => INDUSTRY_SPECS.map((sp) => ({
-        id: sp.id,
-        name: sp.name,
-        accepts: sp.accepts,
-        produces: sp.produces.map((p) => p.cargo),
-      })),
+      // N1 (spec 79): the chain is this *map's* chain — only the industries
+      // this climate places, with their role-named cargo resolved. A temperate
+      // map sees exactly what it saw before N1.
+      industries: () => {
+        const climate = sim.state.landscape;
+        const resolve = (ids: string[]): string[] =>
+          ids.flatMap((id) => {
+            const c = resolveCargo(id, climate);
+            return c === null ? [] : [c];
+          });
+        return industriesForClimate(climate).map((sp) => ({
+          id: sp.id,
+          name: sp.name,
+          accepts: resolve(sp.accepts),
+          produces: resolve(sp.produces.map((p) => p.cargo)),
+        }));
+      },
       // `HousesCanSupply` / `HousesCanAccept` (industry_gui.cpp:2805-2806) —
       // our house specs accept passengers/mail/goods and generate the first two.
       houses: () => ({
         produces: ['passengers', 'mail'],
         accepts: ['passengers', 'mail', 'goods'],
       }),
-      cargoes: () => Object.keys(CARGO_SPECS),
+      cargoes: () => cargoesForClimate(sim.state.landscape),
     }));
 
   const openLand = (): void =>

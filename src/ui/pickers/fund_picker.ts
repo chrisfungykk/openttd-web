@@ -7,6 +7,15 @@
  * size from `town_cmd.cpp:2090-2093` and the price from `:2232-2240`.
  */
 
+// N1 (spec 79 §1): a spec's cargo may be named by role and resolved per climate.
+import { resolveCargo, type Landscape } from '../../sim/data/cargo';
+
+/**
+ * The climate the info panel resolves against. Re-exported so `pix/` can name
+ * it without importing a sim internal (the pix layer is presentation-only).
+ */
+export type FundClimate = Landscape;
+
 // ---- fund industry (spec 49 §6) ----------------------------------------
 
 /** The industry facts the window needs (a projection of `INDUSTRY_SPECS`). */
@@ -60,17 +69,29 @@ export function fundCandidates(
     }));
 }
 
-/** Info-panel lines for the selected industry (industry_gui.cpp:555-575). */
+/**
+ * Info-panel lines for the selected industry (industry_gui.cpp:555-575).
+ *
+ * N1 (spec 79 §1): a spec may name a cargo by role (`mixed:grain`), so the
+ * lines resolve against the map's climate — the panel says "wheat" on an arctic
+ * map, not the placeholder. A cargo the climate does not carry drops out.
+ */
 export function fundInfoLines(
   spec: FundableSpec | undefined,
   cost: number,
   money = (n: number): string => `£${n.toLocaleString()}`,
+  climate: Landscape = 'temperate',
 ): string[] {
   if (!spec) return ['(select an industry)'];
-  const accepts = spec.accepts.length > 0 ? spec.accepts.join(', ') : 'Nothing';
-  const produces = spec.produces.length > 0
-    ? spec.produces.map((p) => p.cargo).join(', ')
-    : 'Nothing';
+  const resolve = (ids: readonly string[]): string[] =>
+    ids.flatMap((id) => {
+      const c = resolveCargo(id, climate);
+      return c === null ? [] : [c];
+    });
+  const acceptList = resolve(spec.accepts);
+  const produceList = resolve(spec.produces.map((p) => p.cargo));
+  const accepts = acceptList.length > 0 ? acceptList.join(', ') : 'Nothing';
+  const produces = produceList.length > 0 ? produceList.join(', ') : 'Nothing';
   return [
     spec.name,
     `Cost: ${money(cost)}`,

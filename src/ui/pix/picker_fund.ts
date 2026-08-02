@@ -14,6 +14,7 @@ import {
   fundInfoLines, defaultFoundTown, foundTownCost, sizeAvailable,
   TOWN_SIZE_LABELS, TOWN_LAYOUT_LABELS, TownSize, TownLayout,
   type FundCandidate, type FundableSpec, type FoundTownState,
+  type FundClimate,
 } from '../pickers/fund_picker';
 
 // ---- fund industry ------------------------------------------------------
@@ -34,6 +35,8 @@ export interface FundIndustryHooks {
   /** Arm the place-industry tool for the chosen spec. */
   onFund: (id: string) => void;
   money: (n: number) => string;
+  /** N1: the map's climate, so role-named cargo resolves for the info panel. */
+  climate?: () => FundClimate;
 }
 
 export function openFundIndustry(
@@ -123,7 +126,10 @@ export function openFundIndustry(
     const info = w.widgetRect(INFO_ID);
     if (info) {
       const r = rows[selected];
-      const lines = fundInfoLines(r ? hooks.specOf(r.id) : undefined, r?.cost ?? 0, hooks.money);
+      const lines = fundInfoLines(
+        r ? hooks.specOf(r.id) : undefined, r?.cost ?? 0, hooks.money,
+        hooks.climate?.() ?? 'temperate',
+      );
       lines.forEach((line, i) => {
         drawText(ctx, info.x + 2, info.y + i * ROW_H, info.w - 4, ROW_H, line, 'left');
       });

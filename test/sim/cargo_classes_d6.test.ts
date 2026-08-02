@@ -10,7 +10,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   CARGO_SPECS, CargoClass, isCargoInClass, isExpressCargo, cargoByLabel,
-  climateDependentCargoTable, climateIndependentCargoTable,
+  climateDependentCargoTable, climateIndependentCargoTable, cargoesForClimate,
 } from '../../src/sim/data/cargo';
 import {
   translateCargo, cargoTranslationTable, buildCargoMap,
@@ -48,8 +48,13 @@ describe('D6 cargo classes (cargo_const.h:58-76)', () => {
     }
   });
 
-  it('numbers the bitnums 0-10 in table order', () => {
-    expect(Object.values(CARGO_SPECS).map((c) => c.bitnum))
+  it('numbers the temperate bitnums 0-10 in roster order', () => {
+    // N1 (spec 79): the table now declares every climate's cargo, so this is
+    // the *temperate roster's* bitnums rather than the whole table's. The
+    // non-temperate entries continue from 11, and three of them deliberately
+    // share a slot with a temperate cargo (grain/wheat/maize at 6, and the
+    // valuables family at 10) — the bitnum is the translation slot, not an id.
+    expect(cargoesForClimate('temperate').map((id) => CARGO_SPECS[id]!.bitnum))
       .toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
   });
 
@@ -86,10 +91,19 @@ describe('D6 the express test (mcf.cpp:288-290)', () => {
     expect(!goods.freight).not.toBe(isExpressCargo('goods'));
   });
 
-  it('agrees with !freight on every other cargo', () => {
+  it('agrees with !freight on every other cargo, bar the Express ones', () => {
+    // N1: the non-temperate rosters add two more cargoes that are freight *and*
+    // Express — toyland's sweets (upstream `CT_CANDY`, the toyland "goods") and
+    // arctic/tropic food. Same disagreement as goods, same cause, so they are
+    // named here rather than widening the rule.
+    const expressFreight = new Set(['goods', 'sweets', 'food']);
     for (const spec of Object.values(CARGO_SPECS)) {
-      if (spec.id === 'goods') continue;
-      expect(isExpressCargo(spec.id)).toBe(!spec.freight);
+      if (expressFreight.has(spec.id)) continue;
+      expect(isExpressCargo(spec.id), spec.id).toBe(!spec.freight);
+    }
+    for (const id of expressFreight) {
+      expect(CARGO_SPECS[id]!.freight).toBe(true);
+      expect(isExpressCargo(id)).toBe(true);
     }
   });
 
@@ -131,10 +145,31 @@ describe('D6 default translation tables (cargotype.cpp:45-125)', () => {
   });
 
   it('agrees on content for the temperate set we carry', () => {
-    // The two differ only once the other climates land (spec 70 §3).
+    // Both tables are built from the *active climate's* roster
+    // (`SetupCargoForClimate`, cargotype.cpp:71-101), so they hold the same
+    // labels and differ only in how they are indexed.
     const dep = climateDependentCargoTable().filter((l) => l !== '');
     const ind = climateIndependentCargoTable().filter((l) => l !== '');
     expect(new Set(dep)).toEqual(new Set(ind));
+  });
+
+  it('gives each climate its own tables, in both indexings (N1, spec 79)', () => {
+    // Slot 6 is the grain family: the *dependent* index says which slot the
+    // climate put it in, the *independent* one says which cargo the shared
+    // bitnum resolves to. Both move with the climate.
+    expect(climateDependentCargoTable('arctic')[6]).toBe('WHEA');
+    expect(climateDependentCargoTable('tropic')[6]).toBe('MAIZ');
+    expect(climateDependentCargoTable('toyland')[6]).toBe('TOFF');
+    expect(climateIndependentCargoTable('arctic')[6]).toBe('WHEA');
+    expect(climateIndependentCargoTable('tropic')[6]).toBe('MAIZ');
+    expect(climateIndependentCargoTable('toyland')[21]).toBe('TOFF');
+  });
+
+  it('leaves a bitnum no active cargo claims empty', () => {
+    // Rubber is bitnum 16 and tropic-only, so a temperate GRF reading slot 16
+    // must get nothing rather than a cargo the map cannot carry.
+    expect(climateIndependentCargoTable('temperate')[16]).toBe('');
+    expect(climateIndependentCargoTable('tropic')[16]).toBe('RUBR');
   });
 });
 
@@ -195,6 +230,12 @@ describe('D6 TranslateCargo (newgrf_act3.cpp:36-65)', () => {
 
   it('rejects a slot this climate does not carry', () => {
     expect(translateCargo(20, table)).toEqual({ kind: 'invalid' });
+    // N1: the same index is a real cargo elsewhere — temperate has no slot 11,
+    // arctic's is food.
+    expect(translateCargo(11, climateDependentCargoTable('temperate')))
+      .toEqual({ kind: 'invalid' });
+    expect(translateCargo(11, climateDependentCargoTable('arctic')))
+      .toEqual({ kind: 'cargo', cargo: 'food' });
   });
 
   it('rejects a label we have no cargo for', () => {

@@ -5879,3 +5879,73 @@ produces, but a gendered pack would need the parameter to carry a gender;
 `{STRING.case}` case selection, for the same reason; `{DECIMAL}`/`{DATE_*}`/
 `{CARGO_*}`, which have no migrated call site yet; and a language picker in the
 settings tree — `loadPackText` exists and nothing calls it from the UI.
+
+
+## N1 — Non-temperate industry and cargo rosters (Roadmap v5, 2026-08-02)
+
+RUN N ports the remaining NewGRF features; N1 comes first because it is data,
+and because N5's NewGRF industries should be climate-general from their first
+line rather than retrofitted.
+
+We shipped 11 industries and 11 cargoes, all temperate. `landscape` already
+chose terrain art and climate transitions (spec 45) — what it did *not* choose
+was the economy: an arctic map generated coal mines and steel mills, a toyland
+map generated oil refineries. The tables are pure data upstream.
+
+**The trap is that two cargo labels are not unique.** `_default_climate_cargo`
+(`cargo_const.h:103-110`) holds either a label or an **integer index**, and the
+integers exist precisely where two entries share a label and differ in payment:
+subtropic oil pays 4892 against temperate 4437, and subtropic wood pays **7964
+against 5005** — 59% more. Key cargo by label alone and every tropic map
+silently under-rewards its whole economy.
+
+**Two mechanisms turned out to be one.** Upstream also has `MixedCargoType`
+(`cargo_type.h:81-86`): a table entry can name a cargo *by role*
+(`MCT_GRAIN_WHEAT_MAIZE`), resolved by `GetActiveCargoLabel` against the active
+climate. That is what lets one `farm` row produce grain in temperate, wheat in
+arctic and maize in tropic. The oil/wood case is the same operation reached a
+different way — look the label up in the climate that is running — so both go
+through one `resolveCargo`, rather than a placeholder mechanism plus a parallel
+label-disambiguation one.
+
+A test found this rather than the spec: the check that every industry names only
+cargoes its climate carries failed on `arctic/farm produces grain`, which is a
+cargo arctic does not have. Read as literals the table is wrong; read as roles
+it is right.
+
+**Three industry rows are variants, not overrides.** `factory2` accepts
+rubber/copper/wood where the temperate factory takes livestock/grain/steel;
+`farm2` produces one cargo at rate 11 where the temperate farm produces two at
+10; and `bank2` **accepts** the valuables family where the temperate bank
+**produces** it — the same building with its cargo direction inverted. Each is a
+separate `MI` row upstream, which is why they are separate rows here.
+
+**A data-only phase moved the hash, and that is the part worth recording.**
+`Station`'s constructor read `Object.keys(CARGO_SPECS)` — correct while the tree
+carried one climate, and wrong the moment it carried four: every station gained
+19 goods entries it could never receive, and the entries are hashed, so three
+determinism snapshots broke. Stations now carry their *climate's* roster, which
+is what upstream does and which restores the original eleven on a temperate map.
+The same coincidence had frozen into `climateIndependentCargoTable`, which
+walked every declared spec; `SetupCargoForClimate` (`cargotype.cpp:71-101`)
+fills **both** translation tables from the active roster, so "climate
+independent" names the *indexing* — a bitnum means the same thing everywhere —
+not the contents. A temperate GRF reading slot 16 must get nothing, not rubber.
+
+Non-temperate worldgen is behind `enableClimateRosters()`, and the flag is
+saved: a reloaded arctic game must rebuild its stations and industries under the
+climate they were built in, so the restore happens *before* both — each bakes
+its climate in at construction.
+
+Gate: typecheck · lint · **49 N1 tests** (every roster row, the shared-label
+payments, each mixed family, and the load-bearing check that a temperate map
+generates identically with the flag on and off) · determinism 3/3 · build.
+Spec `docs/spec/79-nontemperate-rosters.md`.
+
+**Deferred, documented:** per-climate *vehicle* rosters — `engines.h` carries a
+`LandscapeTypes` mask per engine and we offer the full list in every climate;
+the industry tile tables (our footprints are the `w×h` simplification P9 shipped,
+not upstream's per-tile layouts); `IndustryBehaviour` flags — `PlantFields`,
+`CutTrees` and the `CHECK_*` placement procedures, which is why the lumber mill
+carries weight 0 in every climate and cannot yet be founded; and the per-pair
+`input_cargo_multiplier` matrix, still the 1:1 default P9 documented.

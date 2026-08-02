@@ -881,8 +881,10 @@ export function createWindowRegistry(
       const provider = (): string[] => {
         const ind = indOf();
         if (!ind) return [];
-        const prod = ind.spec.produces.map((p, i) => `produces ${p.cargo}: ${ind.waiting[i] ?? 0} waiting (rate ${ind.rates[i] ?? 0})`);
-        const acc = ind.spec.accepts.length ? [`accepts: ${ind.spec.accepts.join(', ')}`] : [];
+        // N1: the climate-resolved lists — a `mixed:` placeholder is a table
+        // detail, not something to show a player.
+        const prod = ind.produces.map((p, i) => `produces ${p.cargo}: ${ind.waiting[i] ?? 0} waiting (rate ${ind.rates[i] ?? 0})`);
+        const acc = ind.accepts.length ? [`accepts: ${ind.accepts.join(', ')}`] : [];
         return [`${ind.spec.name} ${ind.closed ? '(CLOSED)' : ''}`, ...prod, ...acc];
       };
       openOnce(`industryview:${ind0?.id ?? '-'}`, () => openIndustryView(pixMgr, title, provider));

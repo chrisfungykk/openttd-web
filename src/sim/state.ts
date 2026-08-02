@@ -543,6 +543,24 @@ export class GameState {
     this.industryManager.enableDynamicOpen(this.seed);
   }
 
+  /**
+   * N1 (spec 79): draw worldgen and dynamic openings from this map's *climate*
+   * roster rather than the temperate one.
+   *
+   * Must be called before `industryManager.generate()` — it changes which specs
+   * the weighted list holds, and so the RNG sequence that lands an industry.
+   * Off by default: a temperate game is unaffected either way (the
+   * non-temperate rows all carry weight 0 there), but the flag is what keeps a
+   * *non*-temperate replay's hash accounted for.
+   */
+  enableClimateRosters(): void {
+    this.industryManager.enableClimateRosters(this.landscape);
+    // Stations carry their climate's cargo roster too — otherwise an arctic
+    // station would have a `grain` entry and no `wheat` one, and its farms
+    // could never deliver (spec 79 §1).
+    this.stationManager.climate = this.landscape;
+  }
+
   /** Turn aircraft crashes on (P4g) — opt-in, dedicated crash RNG. */
   enableAircraftCrashes(): void {
     this.waterAir.enableAircraftCrashes(this.seed);

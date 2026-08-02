@@ -364,8 +364,10 @@ export class Simulation {
         const inds = [...s.industryManager.industries.values()].map((i) => ({
           id: i.id,
           tile: i.tile,
-          produces: i.spec.produces.map((p) => p.cargo),
-          accepts: i.spec.accepts,
+          // N1: the climate-resolved lists, not the spec's — a subsidy must
+          // name the cargo this map actually carries (wheat, not `mixed:grain`).
+          produces: i.produces.map((p) => p.cargo),
+          accepts: [...i.accepts],
         }));
         s.subsidyManager.monthlyLoop(inds, (a, b) =>
           Math.abs(s.map.tileX(a) - s.map.tileX(b)) + Math.abs(s.map.tileY(a) - s.map.tileY(b)),

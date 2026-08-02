@@ -16,7 +16,7 @@ import { Prices } from './prices';
 import { clearTileClearCost } from './clear';
 import { RailType, RailTileType, getRailTileType } from './rail';
 import type { Randomizer } from './random';
-import { CARGO_SPECS } from './data/cargo';
+import { CARGO_SPECS, cargoesForClimate, type Landscape } from './data/cargo';
 
 export const INITIAL_STATION_RATING = 175;
 export const MAX_STATION_RATING = 255;
@@ -75,10 +75,21 @@ export class Station {
   goods = new Map<string, GoodsEntry>();
   ratingCounter = 0;
 
-  constructor(id: number, signTile: number) {
+  /**
+   * N1 (spec 79): a station carries its *climate's* cargoes, not every cargo
+   * the table declares.
+   *
+   * Before the non-temperate rosters existed these were the same set, so this
+   * read `Object.keys(CARGO_SPECS)`. With 30 cargoes declared they are not: a
+   * temperate station would gain 19 goods entries it can never receive, which
+   * both wastes the map and — because the entries are hashed — changes every
+   * replay. The climate roster is the correct set and restores the original
+   * eleven on a temperate map.
+   */
+  constructor(id: number, signTile: number, climate: Landscape = 'temperate') {
     this.id = id;
     this.signTile = signTile;
-    for (const key of Object.keys(CARGO_SPECS)) {
+    for (const key of cargoesForClimate(climate)) {
       this.goods.set(key, {
         waiting: 0,
         rating: INITIAL_STATION_RATING,
@@ -210,6 +221,12 @@ export class StationManager {
   perTypeCatchmentEnabled = false;
   enablePerTypeCatchment(): void { this.perTypeCatchmentEnabled = true; }
 
+  /**
+   * N1 (spec 79): the climate whose cargo roster new stations carry. Temperate
+   * unless the game sets it, which reproduces every pre-N1 station exactly.
+   */
+  climate: Landscape = 'temperate';
+
   constructor(
     private map: GameMap,
     private prices: Prices,
@@ -273,7 +290,7 @@ export class StationManager {
     }
 
     const sid = this.nextId++;
-    const station = new Station(sid, tiles[0]!);
+    const station = new Station(sid, tiles[0]!, this.climate);
     station.platformTiles = tiles;
     this.stations.set(sid, station);
     for (const t of tiles) {
@@ -341,7 +358,7 @@ export class StationManager {
   /** Register a station entity for externally-built tiles (bay stops etc.). */
   register(tiles: number[], catchmentRadius = CA_TRAIN): Station {
     const sid = this.nextId++;
-    const st = new Station(sid, tiles[0]!);
+    const st = new Station(sid, tiles[0]!, this.climate);
     st.platformTiles = tiles;
     st.catchmentRadius = catchmentRadius;
     this.stations.set(sid, st);

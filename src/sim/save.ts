@@ -163,6 +163,11 @@ interface SaveData {
   perTypeCatchmentEnabled?: boolean | undefined;
   /** Dynamic industry-open opt-in state; present only when on. */
   industryDynamicOpen?: { seed: number; rng: [number, number] | null } | undefined;
+  /**
+   * N1 (spec 79): the climate-roster opt-in; present only when on. The climate
+   * itself comes from `landscape`, so only the flag is stored.
+   */
+  climateRosters?: boolean | undefined;
   /** pX: the vehicle-group table; omitted while no group exists (spec 37 §7). */
   groups?: GroupManagerState | undefined;
   /** pY: the renew list + company autoreplace settings; omitted while inert. */
@@ -444,6 +449,10 @@ export function saveGame(sim: Simulation): Uint8Array {
     editorMode: s.editorMode || undefined,
     perTypeCatchmentEnabled: s.stationManager.perTypeCatchmentEnabled || undefined,
     industryDynamicOpen: s.industryManager.serializeDynamicOpen() ?? undefined,
+    // N1 (spec 79): the climate roster flag. Without it a reloaded arctic game
+    // would resolve its `mixed:` cargoes as temperate and its farms would start
+    // producing grain instead of wheat.
+    climateRosters: s.industryManager.climateRostersEnabled || undefined,
     trainMeta: s.trainManager.serializeState(),
     roadVehMeta: s.roadVehicles.serializeState(),
     waterAirMeta: s.waterAir.serializeState(),
@@ -727,9 +736,17 @@ export function loadGame(bytes: Uint8Array): Simulation {
   bumpRvIds(maxId(s.roadVehicles.vehicles.keys()) + 1);
   bumpWaterAirIds(maxId(s.waterAir.ships.keys()) + 1, maxId(s.waterAir.aircraft.keys()) + 1);
 
+  // N1 (spec 79): the climate-roster flag, restored *before* the stations and
+  // industries below — both bake their climate in at construction (a station's
+  // goods entries, an industry's resolved cargo), so restoring it later would
+  // rebuild an arctic game's entities as temperate ones.
+  if (data.climateRosters) s.enableClimateRosters();
+
   // Stations
   for (const sd of data.stations) {
-    const st = new Station(sd['id'] as number, sd['signTile'] as number);
+    const st = new Station(
+      sd['id'] as number, sd['signTile'] as number, s.stationManager.climate,
+    );
     st.platformTiles = sd['platformTiles'] as number[];
     st.catchmentRadius = (sd['catchmentRadius'] as number) ?? CA_TRAIN; // V6b (default pre-save)
     st.ratingCounter = sd['ratingCounter'] as number;
@@ -827,7 +844,9 @@ export function loadGame(bytes: Uint8Array): Simulation {
   for (const idd of data.industries) {
     const spec = INDUSTRY_SPECS.find((sp) => sp.id === idd['specId']);
     if (!spec) continue;
-    const ind = new Industry(idd['id'] as number, spec, idd['tile'] as number);
+    const ind = new Industry(
+      idd['id'] as number, spec, idd['tile'] as number, s.industryManager.climate,
+    );
     ind.counter = idd['counter'] as number;
     ind.rates = idd['rates'] as number[];
     ind.waiting = idd['waiting'] as number[];

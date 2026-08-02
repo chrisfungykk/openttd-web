@@ -7,6 +7,7 @@ import { Simulation } from '../../src/sim/simulation';
 import { ClearGround, makeClear } from '../../src/sim/clear';
 import { Economy, isIndustryTile } from '../../src/sim/industry';
 import { INDUSTRY_SPECS } from '../../src/sim/data/industries';
+import { resolveCargo, type Landscape } from '../../src/sim/data/cargo';
 import { RailType } from '../../src/sim/rail';
 import { resetTrainIds } from '../../src/sim/train';
 import { resetRvIds } from '../../src/sim/road';
@@ -140,10 +141,32 @@ describe('IndustryManager', () => {
   });
 
   it('all specs have valid produce/accept cargo ids', () => {
-    const validCargo = new Set(['passengers', 'coal', 'mail', 'oil', 'livestock', 'goods', 'grain', 'wood', 'iron_ore', 'steel', 'valuables']);
+    // N1 (spec 79 §1): a spec may name a cargo by *role* (`mixed:grain`) where
+    // which one it is depends on the climate, so validity is "resolves in some
+    // climate" rather than "is a literal temperate cargo". Every temperate
+    // industry still resolves to the original eleven, which the next case pins.
+    const climates: Landscape[] = ['temperate', 'arctic', 'tropic', 'toyland'];
+    const resolvesSomewhere = (id: string): boolean =>
+      climates.some((c) => resolveCargo(id, c) !== null);
     for (const spec of INDUSTRY_SPECS) {
-      for (const p of spec.produces) expect(validCargo.has(p.cargo), `${spec.id}:${p.cargo}`).toBe(true);
-      for (const a of spec.accepts) expect(validCargo.has(a), `${spec.id}:${a}`).toBe(true);
+      for (const p of spec.produces) expect(resolvesSomewhere(p.cargo), `${spec.id}:${p.cargo}`).toBe(true);
+      for (const a of spec.accepts) expect(resolvesSomewhere(a), `${spec.id}:${a}`).toBe(true);
+    }
+  });
+
+  it('every temperate industry still resolves to the original eleven cargoes', () => {
+    const validCargo = new Set(['passengers', 'coal', 'mail', 'oil', 'livestock',
+      'goods', 'grain', 'wood', 'iron_ore', 'steel', 'valuables']);
+    for (const spec of INDUSTRY_SPECS) {
+      if ((spec.appearCreation[0] ?? 0) === 0) continue; // not a temperate industry
+      for (const p of spec.produces) {
+        const c = resolveCargo(p.cargo, 'temperate');
+        expect(c !== null && validCargo.has(c), `${spec.id}:${p.cargo}`).toBe(true);
+      }
+      for (const a of spec.accepts) {
+        const c = resolveCargo(a, 'temperate');
+        expect(c !== null && validCargo.has(c), `${spec.id}:${a}`).toBe(true);
+      }
     }
   });
 });

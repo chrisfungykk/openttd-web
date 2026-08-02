@@ -208,9 +208,12 @@ describe('slot bookkeeping', () => {
   });
 
   it('reports slot age in the largest sensible unit', () => {
+    // H4: through the string table now, so the unit words are spelled out and
+    // the plural agrees with the count.
     expect(ageText(5_000)).toBe('just now');
-    expect(ageText(12 * MIN)).toBe('12 min ago');
-    expect(ageText(3 * 60 * MIN)).toBe('3 h ago');
-    expect(ageText(5 * 24 * 60 * MIN)).toBe('5 d ago');
+    expect(ageText(1 * MIN)).toBe('1 minute ago');
+    expect(ageText(12 * MIN)).toBe('12 minutes ago');
+    expect(ageText(3 * 60 * MIN)).toBe('3 hours ago');
+    expect(ageText(5 * 24 * 60 * MIN)).toBe('5 days ago');
   });
 });

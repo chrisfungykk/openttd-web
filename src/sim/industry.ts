@@ -16,7 +16,11 @@
 
 import { GameMap, Slope, TileType } from './map';
 import { Randomizer } from './random';
-import { INDUSTRY_SPECS, IndustrySpec } from './data/industries';
+import {
+  INDUSTRY_SPECS, IndustrySpec, CLIMATE_WEIGHT_INDEX, type IndustryLandscape,
+} from './data/industries';
+// N1 (spec 79 §1): `mixed:` cargo placeholders resolve against the climate.
+import { resolveCargo, type Landscape } from './data/cargo';
 import { StationManager } from './station';
 import { DAY_TICKS } from './tick';
 
@@ -46,12 +50,37 @@ export class Industry {
   waiting: number[];
   closed = false;
 
-  constructor(id: number, spec: IndustrySpec, tile: number) {
+  /**
+   * N1 (spec 79 §1): the spec's cargo lists with `mixed:` placeholders resolved
+   * against this game's climate.
+   *
+   * A spec may name a cargo by *role* (`MCT_GRAIN_WHEAT_MAIZE`) because which
+   * one it is depends on the climate — so one `farm` row produces grain in
+   * temperate, wheat in arctic and maize in tropic. Resolving once at
+   * construction keeps every reader (production, delivery, the cargo-chain
+   * window) looking at the same concrete cargo.
+   *
+   * A placeholder with no candidate in this climate resolves away entirely, so
+   * these arrays can be *shorter* than the spec's — `rates` and `waiting` are
+   * sized from them, not from `spec.produces`.
+   */
+  readonly produces: readonly { cargo: string; rate: number }[];
+  readonly accepts: readonly string[];
+
+  constructor(id: number, spec: IndustrySpec, tile: number, climate: Landscape = 'temperate') {
     this.id = id;
     this.spec = spec;
     this.tile = tile;
-    this.rates = spec.produces.map((p) => p.rate);
-    this.waiting = spec.produces.map(() => 0);
+    this.produces = spec.produces.flatMap((p) => {
+      const cargo = resolveCargo(p.cargo, climate);
+      return cargo === null ? [] : [{ cargo, rate: p.rate }];
+    });
+    this.accepts = spec.accepts.flatMap((a) => {
+      const cargo = resolveCargo(a, climate);
+      return cargo === null ? [] : [cargo];
+    });
+    this.rates = this.produces.map((p) => p.rate);
+    this.waiting = this.produces.map(() => 0);
   }
 
   /**
@@ -107,6 +136,42 @@ export class IndustryManager {
    */
   dynamicOpenEnabled = false;
   openSeed = 0;
+
+  /**
+   * N1 (spec 79): which climate's roster worldgen and dynamic opening draw
+   * from. Off by default — `'temperate'` reproduces every pre-N1 map exactly,
+   * since the temperate weights are unchanged and the non-temperate rows all
+   * carry weight 0 there. `enableClimateRosters` is the opt-in.
+   */
+  climate: IndustryLandscape = 'temperate';
+  climateRostersEnabled = false;
+
+  /**
+   * Draw worldgen and dynamic opening from `landscape`'s roster.
+   *
+   * Must be called before `generate()` — it changes which specs the weighted
+   * list contains, and so the sequence of RNG draws that lands an industry.
+   */
+  enableClimateRosters(landscape: IndustryLandscape): void {
+    this.climateRostersEnabled = true;
+    this.climate = landscape;
+  }
+
+  /**
+   * The weighted spec list for the active climate.
+   *
+   * One list builder for both callers (worldgen and the monthly open roll), so
+   * they cannot drift — before N1 each inlined `appearCreation[0]`.
+   */
+  private weightedSpecs(): IndustrySpec[] {
+    const idx = this.climateRostersEnabled ? CLIMATE_WEIGHT_INDEX[this.climate] : 0;
+    const weighted: IndustrySpec[] = [];
+    for (const spec of INDUSTRY_SPECS) {
+      for (let i = 0; i < spec.appearCreation[idx]; i++) weighted.push(spec);
+    }
+    return weighted;
+  }
+
   private _openRng: Randomizer | null = null;
   enableDynamicOpen(gameSeed: number): void {
     this.dynamicOpenEnabled = true;
@@ -136,10 +201,7 @@ export class IndustryManager {
     if (!this.dynamicOpenEnabled) return;
     const r = this.openRng();
     if ((r.next() & 0xf) !== 0) return; // ~1/16 months attempt an opening
-    const weighted: IndustrySpec[] = [];
-    for (const spec of INDUSTRY_SPECS) {
-      for (let i = 0; i < spec.appearCreation[0]; i++) weighted.push(spec);
-    }
+    const weighted = this.weightedSpecs();
     if (weighted.length === 0) return;
     const spec = weighted[r.next() % weighted.length]!;
     let attempts = 30;
@@ -172,7 +234,7 @@ export class IndustryManager {
       }
     }
 
-    const ind = new Industry(this.nextId++, spec, map.tileXY(x, y));
+    const ind = new Industry(this.nextId++, spec, map.tileXY(x, y), this.climate);
     this.industries.set(ind.id, ind);
     for (let dy = 0; dy < h; dy++) {
       for (let dx = 0; dx < w; dx++) {
@@ -182,13 +244,15 @@ export class IndustryManager {
     return ind;
   }
 
-  /** Worldgen: place industries by appearCreation weights (temperate). */
+  /**
+   * Worldgen: place industries by their `appearCreation` weights.
+   *
+   * N1: the weights come from the active climate (`enableClimateRosters`);
+   * without it this is the temperate column, exactly as before.
+   */
   generate(count: number): number {
     let placed = 0;
-    const weighted: IndustrySpec[] = [];
-    for (const spec of INDUSTRY_SPECS) {
-      for (let i = 0; i < spec.appearCreation[0]; i++) weighted.push(spec);
-    }
+    const weighted = this.weightedSpecs();
     if (weighted.length === 0) return 0;
 
     let attempts = count * 50;
@@ -214,7 +278,7 @@ export class IndustryManager {
       if (ind.closed) continue;
       ind.counter++;
 
-      for (let i = 0; i < ind.spec.produces.length; i++) {
+      for (let i = 0; i < ind.produces.length; i++) {
         if (ind.rates[i]! <= 0) continue;
         ind.waiting[i] = Math.min(ind.waiting[i]! + ind.rates[i]!, 0xffff);
       }
@@ -230,10 +294,10 @@ export class IndustryManager {
             if (this.map.isValidXY(ix + dx, iy + dy)) footprint.push(this.map.tileXY(ix + dx, iy + dy));
           }
         }
-        for (let i = 0; i < ind.spec.produces.length; i++) {
+        for (let i = 0; i < ind.produces.length; i++) {
           const amount = ind.waiting[i]!;
           if (amount === 0) continue;
-          const cargo = ind.spec.produces[i]!.cargo;
+          const cargo = ind.produces[i]!.cargo;
           let best = null;
           let bestRating = -1;
           for (const st of this.stations.stations.values()) {
@@ -288,7 +352,7 @@ export class IndustryManager {
     if (!st) return;
     for (const ind of this.industries.values()) {
       if (ind.closed) continue;
-      const cargoIdx = ind.spec.accepts.indexOf(cargo);
+      const cargoIdx = ind.accepts.indexOf(cargo);
       if (cargoIdx < 0) continue;
       if (!this.footprintTiles(ind).some((ft) => this.stations!.catchmentContains(st, ft))) continue;
       ind.acceptCargo(cargoIdx, amount);
@@ -310,7 +374,7 @@ export class IndustryManager {
       const r = this.rng.next();
       const roll = r % 3;
       for (let i = 0; i < ind.rates.length; i++) {
-        if (ind.spec.produces[i]!.rate === 0) continue;
+        if (ind.produces[i]!.rate === 0) continue;
         let rate = ind.rates[i]!;
         if (roll === 0) {
           rate = Math.min(255, rate + Math.max(1, rate >> 2));
@@ -321,7 +385,7 @@ export class IndustryManager {
       }
 
       // Closure: extractive with all rates at floor has 1/16 monthly chance
-      if (ind.spec.life === 'extractive' && ind.rates.every((rt, i) => ind.spec.produces[i]!.rate === 0 || rt <= 4)) {
+      if (ind.spec.life === 'extractive' && ind.rates.every((rt, i) => ind.produces[i]!.rate === 0 || rt <= 4)) {
         if (((r >>> 8) & 0xf) === 0) this.close(ind);
       }
     }
