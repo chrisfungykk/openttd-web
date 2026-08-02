@@ -13,6 +13,8 @@
  * Nothing here touches the sim: the bytes are whatever `saveGame()` produced.
  */
 
+import { str } from '../ui/lang/strings';
+
 export const DB_NAME = 'openttd-web-saves';
 export const DB_VERSION = 1;
 export const STORE = 'slots';
@@ -112,9 +114,11 @@ export function highestAutosaveNumber(slots: { id: string; kind: SlotKind }[]): 
   return best;
 }
 
-const MONTHS = [
-  'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
-  'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
+/** H4 (spec 78): month names resolve through the string table. */
+export const MONTH_STRING_IDS = [
+  'STR_MONTH_JAN', 'STR_MONTH_FEB', 'STR_MONTH_MAR', 'STR_MONTH_APR',
+  'STR_MONTH_MAY', 'STR_MONTH_JUN', 'STR_MONTH_JUL', 'STR_MONTH_AUG',
+  'STR_MONTH_SEP', 'STR_MONTH_OCT', 'STR_MONTH_NOV', 'STR_MONTH_DEC',
 ];
 
 /**
@@ -124,7 +128,8 @@ const MONTHS = [
  * in-game date and follows with when it was written (spec 77 §3).
  */
 export function describeSlot(slot: SlotInfo, now = Date.now()): string {
-  const month = MONTHS[slot.gameMonth] ?? '???';
+  const monthId = MONTH_STRING_IDS[slot.gameMonth];
+  const month = monthId === undefined ? '???' : str(monthId);
   const kb = Math.max(1, Math.round(slot.size / 1024));
   const age = ageText(now - slot.savedAt);
   const tag = slot.kind === 'crash' ? 'recovery' : slot.kind === 'manual' ? 'manual' : 'auto';
@@ -159,12 +164,18 @@ export function takeBootSlot(): string | null {
   }
 }
 
-/** "just now" / "12 min ago" / "3 h ago" / "5 d ago". */
+/**
+ * "just now" / "12 minutes ago" / "3 hours ago" / "5 days ago".
+ *
+ * H4 (spec 78): through the string table, so the plural agrees with the count
+ * in whatever pack is loaded — `{P minute minutes}` under a form-6 pack picks
+ * between three words, not two.
+ */
 export function ageText(ms: number): string {
-  if (ms < 60_000) return 'just now';
+  if (ms < 60_000) return str('STR_SAVELOAD_AGE_NOW');
   const minutes = Math.floor(ms / 60_000);
-  if (minutes < 60) return `${minutes} min ago`;
+  if (minutes < 60) return str('STR_SAVELOAD_AGE_MINUTES', minutes);
   const hours = Math.floor(minutes / 60);
-  if (hours < 24) return `${hours} h ago`;
-  return `${Math.floor(hours / 24)} d ago`;
+  if (hours < 24) return str('STR_SAVELOAD_AGE_HOURS', hours);
+  return str('STR_SAVELOAD_AGE_DAYS', Math.floor(hours / 24));
 }

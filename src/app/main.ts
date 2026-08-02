@@ -170,6 +170,14 @@ import {
 } from './slots';
 import { createWindowRegistry } from './windows/game_windows';
 import type { PendingInsert } from './windows/context';
+// H4 (spec 78): the string table.
+import { str } from '../ui/lang/strings';
+
+/** H4: per-`VehType` name ids, in `VehType` order (train/road/ship/aircraft). */
+const VEHICLE_NAME_IDS = [
+  'STR_VEHICLE_NAME_TRAIN', 'STR_VEHICLE_NAME_ROAD',
+  'STR_VEHICLE_NAME_SHIP', 'STR_VEHICLE_NAME_AIRCRAFT',
+];
 
 registerServiceWorker();
 installTheme();
@@ -475,27 +483,29 @@ async function startGame(sim: Simulation, veil: HTMLElement, visualTier: VisualT
       // previous poll fetched and asks for the next — the window refreshes on
       // every day boundary anyway (UI-I1).
       void listSlots().then((s) => { slotRows = s; }).catch(() => { slotRows = []; });
-      if (slotRows.length === 0) return ['(no saved games yet)'];
+      if (slotRows.length === 0) return [str('STR_SAVELOAD_NONE_YET')];
       return slotRows.map((s) => describeSlot(s));
     };
     openOnce('saveslots', () => openListWindow(pixMgr, provider, {
-      title: 'Saved Games',
+      title: str('STR_SAVELOAD_CAPTION'),
       width: 380,
       visibleRows: 10,
       persistKey: 'saveslots',
       controls: [
         {
-          text: () => 'Save now',
+          text: () => str('STR_SAVELOAD_SAVE_NOW'),
           onClick: (): void => {
             void writeSlot(`manual:${Date.now()}`, 'manual').then((ok) => {
-              if (!ok) void openErrorWindow(pixMgr, 'Could not write the save slot');
+              if (!ok) void openErrorWindow(pixMgr, str('STR_ERROR_SAVE_SLOT_FAILED'));
             });
           },
           tooltip: 'Write the current game to a new slot',
         },
         {
           // Cycles the offered intervals (settings_gui.cpp:1420-1424).
-          text: () => (autosaveTimer.enabled ? `Autosave: ${autosaveTimer.minutes} min` : 'Autosave: off'),
+          text: () => (autosaveTimer.enabled
+            ? str('STR_SAVELOAD_AUTOSAVE_EVERY', autosaveTimer.minutes)
+            : str('STR_SAVELOAD_AUTOSAVE_OFF')),
           width: 130,
           onClick: (): void => {
             const i = autosaveDropdownIndex(autosaveTimer.minutes);
@@ -820,7 +830,7 @@ async function startGame(sim: Simulation, veil: HTMLElement, visualTier: VisualT
         // a specific depot is chosen; this is the roster-first entry point.
         const depot = firstRailDepot();
         if (depot === null) {
-          void openErrorWindow(pixMgr, 'Build a rail depot first');
+          void openErrorWindow(pixMgr, str('STR_ERROR_BUILD_DEPOT_FIRST'));
           return;
         }
         submitCmd('buy_vehicle', { depot, engine: id });
@@ -868,15 +878,17 @@ async function startGame(sim: Simulation, veil: HTMLElement, visualTier: VisualT
         return {
           id: followCam.id ?? -1,
           type: followCam.type,
-          name: `${['Train', 'Road Vehicle', 'Ship', 'Aircraft'][followCam.type]} #${followCam.id}`,
+          // H4 (spec 78): the name and the status line come from the string
+          // table, so a pack can reorder them ("#3 Zug" rather than "Train #3").
+          name: str(VEHICLE_NAME_IDS[followCam.type] ?? 'STR_VEHICLE_NAME_TRAIN', followCam.id ?? -1),
           x: p.x,
           y: p.y,
           speed: t?.speed.curSpeed ?? 0,
-          status: t
-            ? (t.state === TrainState.InDepot ? 'In depot'
-              : t.crashCtr > 0 ? 'Crashed'
-              : t.breakdownFlag ? 'Broken down' : 'Running')
-            : 'Running',
+          status: str(t
+            ? (t.state === TrainState.InDepot ? 'STR_VEHICLE_STATUS_IN_DEPOT'
+              : t.crashCtr > 0 ? 'STR_VEHICLE_STATUS_CRASHED'
+              : t.breakdownFlag ? 'STR_VEHICLE_STATUS_BROKEN_DOWN' : 'STR_VEHICLE_STATUS_RUNNING')
+            : 'STR_VEHICLE_STATUS_RUNNING'),
           profitThisYear: t?.profitThisYear ?? 0,
           reliability: t?.breakdown?.reliability ?? 0x7ae0,
         };
@@ -1460,7 +1472,7 @@ async function startGame(sim: Simulation, veil: HTMLElement, visualTier: VisualT
   // reads legs, and every button routes through the command stream.
   const openTimetableWindow = (): void => {
     const t0 = [...sim.state.trainManager.trains.values()][0];
-    if (!t0) { void openErrorWindow(pixMgr, 'No vehicle to timetable'); return; }
+    if (!t0) { void openErrorWindow(pixMgr, str('STR_ERROR_NO_VEHICLE_TO_TIMETABLE')); return; }
     // The editor is meaningless with timetables off, so opening it is the opt-in.
     if (!sim.state.trainManager.timetablesEnabled) submitCmd('set_setting', { key: 'timetables', value: 1 });
     const id = t0.id;
@@ -1653,7 +1665,7 @@ async function startGame(sim: Simulation, veil: HTMLElement, visualTier: VisualT
       // Follow whichever train exists; the fleet list is where a specific one
       // is chosen (upstream opens this window from a vehicle row too).
       const t0 = [...sim.state.trainManager.trains.values()][0];
-      if (!t0) { void openErrorWindow(pixMgr, 'No vehicle to view'); return; }
+      if (!t0) { void openErrorWindow(pixMgr, str('STR_ERROR_NO_VEHICLE_TO_VIEW')); return; }
       openVehicleViewWindow(VehType.Train, t0.id);
     },
     'win.landinfo': () => gwin['__openLandInfo']!(),

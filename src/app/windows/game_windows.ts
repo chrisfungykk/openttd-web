@@ -60,6 +60,7 @@ import { openIndustryView } from '../../ui/pix/window_industryview';
 import { openCompanyStats } from '../../ui/pix/window_companystats';
 import { openGraph } from '../../ui/pix/window_graph';
 import { openTownAuthority } from '../../ui/pix/window_townauthority';
+import { str } from '../../ui/lang/strings'; // H4 (spec 78): the string table
 import type { WindowContext } from './context';
 
 /** Every opener in the registry takes an optional entity id. */
@@ -225,7 +226,7 @@ export function createWindowRegistry(
       return newsHistoryRows(items);
     };
     openOnce('news', () => openListWindow(pixMgr, provider, {
-      title: 'Message History',
+      title: str('STR_NEWS_HISTORY_CAPTION'),
       width: 340,
       visibleRows: 12,
       persistKey: 'news',
@@ -271,7 +272,11 @@ export function createWindowRegistry(
         entries = [...sim.state.townManager.towns.values()]
           .sort((a, b) => b.population - a.population)
           .map((t) => ({
-            text: `${t.isCity ? '★ ' : ''}${t.name}: pop ${t.population} · ${t.numHouses} houses · ${t.growing ? 'growing' : 'stable'}`,
+            text: (t.isCity ? '★ ' : '') + str(
+              'STR_TOWN_DIRECTORY_ROW',
+              t.name, t.population, t.numHouses,
+              str(t.growing ? 'STR_TOWN_GROWING' : 'STR_TOWN_STABLE'),
+            ),
             x: map.tileX(t.xy),
             y: map.tileY(t.xy),
             id: t.id,
@@ -279,7 +284,7 @@ export function createWindowRegistry(
         return entries.map((e) => e.text);
       };
       openOnce('townview', () => openListWindow(pixMgr, provider, {
-        title: 'Town Directory',
+        title: str('STR_TOWN_DIRECTORY_CAPTION'),
         width: 300,
         visibleRows: 12,
         persistKey: 'townview',
@@ -303,10 +308,12 @@ export function createWindowRegistry(
         if (!t) return [];
         const rating = sim.state.townManager.getRating(t, 1);
         const bars = Math.max(0, Math.min(10, Math.round(((rating + 1000) / 2000) * 10)));
+        // H4 (spec 78): "1 house" vs "2 houses" comes from the pack's plural
+        // form, not from an English `s`.
         return [
-          `Population: ${t.population} · ${t.numHouses} houses`,
-          `Local rating: ${rating}  [${'█'.repeat(bars)}${'·'.repeat(10 - bars)}]`,
-          t.growing ? 'Growing' : 'Stable',
+          str('STR_TOWN_VIEW_POPULATION', t.population, t.numHouses),
+          `${str('STR_TOWN_VIEW_LOCAL_AUTHORITY', rating)}  [${'█'.repeat(bars)}${'·'.repeat(10 - bars)}]`,
+          str(t.growing ? 'STR_TOWN_GROWING' : 'STR_TOWN_STABLE'),
         ];
       };
       // TownAction ids: AdvertiseSmall 0 / Medium 1 / Large 2 / FundBuildings 5 /
@@ -328,7 +335,12 @@ export function createWindowRegistry(
       const provider = (): string[] => {
         entries = [...sim.state.stationManager.stations.values()].map((st) => {
           const waiting = [...st.goods.values()].reduce((a, g) => a + g.waiting, 0);
-          return { text: `Station #${st.id}: ${waiting} waiting`, id: st.id, x: map.tileX(st.signTile), y: map.tileY(st.signTile) };
+          return {
+            text: str('STR_STATION_LIST_ROW', st.id, waiting),
+            id: st.id,
+            x: map.tileX(st.signTile),
+            y: map.tileY(st.signTile),
+          };
         });
         return entries.map((e) => e.text);
       };
@@ -349,19 +361,22 @@ export function createWindowRegistry(
         ? sim.state.stationManager.stations.get(sid)
         : [...sim.state.stationManager.stations.values()][0];
       const st0 = stationOf();
-      const title = st0 ? `Station #${st0.id}` : 'Station';
+      const title = st0 ? str('STR_STATION_VIEW_CAPTION', st0.id) : 'Station';
       const provider = (): string[] => {
         const st = stationOf();
         if (!st) return [];
         return [...st.goods.entries()]
           .filter(([, g]) => g.waiting > 0 || g.hasRating)
-          .map(([cargo, g]) => `${cargo}: ${g.waiting} waiting · rating ${Math.round((g.rating / 255) * 100)}%`);
+          .map(([cargo, g]) => str(
+            'STR_STATION_VIEW_WAITING',
+            cargo, g.waiting, Math.round((g.rating / 255) * 100),
+          ));
       };
       // pU (GAP_SCREENS row 1): the catchment toggle. At most one station is
       // highlighted at a time and re-clicking clears it (station_gui.cpp:1435).
       const actions = st0
         ? [{
-            text: 'Catchment',
+            text: str('STR_STATION_CATCHMENT'),
             onClick: (): void => {
               const st = stationOf();
               if (!st) return;

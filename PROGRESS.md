@@ -5811,3 +5811,71 @@ prototype per Roadmap v5); a settings-tree row for the interval, which is a
 header button on the slot window today; and quota-pressure eviction — a failed
 write is reported and the previous slot left intact, rather than deleting old
 slots to make room.
+
+
+## H4 — Localization framework (Roadmap v5, 2026-08-02)
+
+Every player-visible string in the tree was a TypeScript literal at its use
+site. That was an intentional substitution — ROADMAP records "we use TS strings,
+not `lang/`+string-ids" — and it was the last structural UI gap. H4 builds the
+framework and migrates the core windows; the remaining call sites are a
+checklist drained through later runs, so a half-migrated tree is this phase's
+expected end state rather than a defect.
+
+**We read `lang/*.txt` directly.** Upstream compiles them into a binary pack
+with `strgen`; a browser has no build step between the source file and the
+running game, so the binary encoding would buy nothing. Reading upstream's own
+grammar means `english.txt` can be lifted unmodified and a translator's file
+needs no conversion. What gets ported is the *semantics*: id resolution, the
+parameter commands, plural and gender selection, and the number formats.
+
+**Four things in the plural table are not what a general rule produces**, and
+each is the kind of detail a tidy reimplementation silently loses:
+
+- **Form 3 (Latvian) has its cases out of order** — `0` is *last*, not first.
+  Upstream's comment calls this "hysterical reasons" (`strings.cpp:685`). Sort
+  it into the obvious order and every Latvian zero is mistranslated.
+- **Form 11 is not plurality at all.** Korean has no plural; the mechanism is
+  reused to pick the right particle for how the *digit is pronounced*
+  (`:733-756`), so its two cases are consonant- and vowel-ending digits.
+- **The absolute value decides** (`:659`), so −1 items is singular.
+- **A wrong-length word list is not fatal.** Upstream pads or truncates to the
+  form's count and warns (`strgen_base.cpp:252-267`), because a partially
+  translated file must still compile. We do the same at format time — which is
+  exactly what makes an English `{P house houses}` render correctly under a
+  three-form Russian pack.
+
+**`{P}` reads the parameter last *consumed*, not the next one.** That is what
+makes `{NUM} {P item items}` agree with its own number instead of eating the
+following argument (`ParseRelNum`, `strgen_base.cpp:175-186`); an explicit index
+overrides it. Get this backwards and every argument after the first plural in a
+string is shifted by one — which renders as plausible-looking wrong text rather
+than as an error.
+
+**A missing id renders as `[STR_THE_ID]`.** Not an empty string, which looks
+like a layout bug and sends the report to the wrong place, and not a throw,
+which takes down a window over a cosmetic problem. Upstream's equivalent is
+`strgen` refusing to build the pack at all; we have no build step, so the check
+moves to render time and degrades instead.
+
+The number formatter takes its separator from the *pack*, not from the browser
+locale (`FormatCommaNumber`, `:512-514`) — an English pack groups the English
+way whatever the OS is set to, which is what keeps a screenshot reproducible.
+
+Migrated so far: the save-slot window and its ages (H3's, now pluralised
+properly), the town directory and local-authority pane, the station list and
+view, vehicle names and status lines, and the error dialogs a player actually
+meets. `src/sim` gains nothing — strings are presentation, the sim records typed
+events, and no formatter output re-enters the sim.
+
+Gate: typecheck · lint · **70 H4 tests** (every plural form's boundaries, the
+pack grammar, the formatter, `str()` fallback) · determinism 3/3 · build.
+Spec `docs/spec/78-localization.md`.
+
+**Deferred, documented:** the remaining ~90% of call sites, which is the
+checklist; `{G}` gender selection, which resolves to the first word because our
+English pack declares no `##gender` — the same thing upstream's English build
+produces, but a gendered pack would need the parameter to carry a gender;
+`{STRING.case}` case selection, for the same reason; `{DECIMAL}`/`{DATE_*}`/
+`{CARGO_*}`, which have no migrated call site yet; and a language picker in the
+settings tree — `loadPackText` exists and nothing calls it from the UI.
