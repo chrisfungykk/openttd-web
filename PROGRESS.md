@@ -6550,3 +6550,52 @@ against the stack cap, the denied nondeterministic surface, and two independent
 **Deferred, documented:** an aggregate session-wide CPU cap (the budget is
 per-call); argument-shape validation beyond what `GameScriptHost` already does;
 and process isolation, which a browser tab cannot offer a same-process guest.
+
+
+## N7 — Stations advanced (Roadmap v5, 2026-08-02) — RUN N closes
+
+The four deferrals D11 and D12 recorded, drained. RUN N is complete.
+
+**The registers finally carry values.** D11 built `prepareLayout` and
+`processRegisters`, D12 ran them, and they read zero the whole time because
+nothing supplied the Action 1/2/3 chain behind them.
+`resolveStationRelocation` is that chain: a fresh `Int32Array(0x110)` per
+var10, walked through the existing resolver, with the leaf fed to D12's
+unchanged `resolveStationReal`. Upstream is explicit that the registers are
+populated **whatever the resolve returned** (`newgrf_station.cpp:622-635`) —
+the register writes are the point, not a side effect of a successful lookup.
+
+**Rail continuation was hand-verified, not transcribed.** Variable 0x45's
+eight-neighbour scan depends on `_exitdir_reaches_trackdirs`, and the four
+direction constants (NE=25, SE=22, SW=37, NW=42) were checked against upstream
+individually rather than copied as a block — a transposed pair there produces a
+station that draws its rail joins on the wrong sides, which looks like an art
+bug rather than a table bug.
+
+**Animation: no counter built, and that is the considered answer.** N3 and N4
+both deferred animation for want of a per-tile frame counter. Rather than
+build one here, the phase grepped every sibling ported feature — houses,
+industries, industry tiles, airport tiles, objects — and found that *none* of
+them drive a counter or an RNG from inside `src/sim`; all expose pure
+caller-supplied fields. N7 matches that precedent exactly: variable 0x4A,
+`stationRandomBits`, `stationRandomTriggers` and the trigger-area tables are
+bound as reads over caller input. No new persisted or hashed state exists, so
+there is nothing to guard — an `enableDynamicOpen`-style flag would have been
+guarding nothing. Inventing a counter for one feature, when five siblings
+deliberately have none, would have been the wrong kind of initiative.
+
+**An oddity caught before it shipped:** `CBID_NO_CALLBACK` is **0**, not
+`0xFFFF`. Found by grepping rather than assuming symmetry with
+`CALLBACK_FAILED`; had it gone the other way, every "no callback" path would
+have taken the failure branch instead.
+
+Gate: typecheck · lint · **32 N7 tests** · D12's own suite still green ·
+determinism 3/3. Spec `docs/spec/86-stations-advanced.md`.
+
+**Deferred, documented:** the render-layer register wiring — `grf_stations.ts`
+still passes a zero-filled array, and `src/render/` was outside this phase; the
+real per-tile animation counter and RNG-driven triggers, per the reasoning
+above, which want `station.ts` and a decision that spans all six features rather
+than one; variable 0x67's purchase-list variant, which needs an axis and tile
+without a real station and so a different call shape; and station badges (0x7A),
+consistent with objects' own deferral.
