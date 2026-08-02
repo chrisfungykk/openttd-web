@@ -18,4 +18,22 @@ export function registerWaterCommands(): void {
     const res = state.water.buildLock(tile, dir, true);
     if (res.ok) state.spend(res.cost);
   });
+
+  // K1: CmdBuildBridge (TRANSPORT_WATER) — an aqueduct, carrying a canal over
+  // a valley. See TunnelBridgeBuilder.buildAqueduct for the water-specific
+  // divergences from a rail/road bridge (no bridge-type spec, flat land at
+  // either end rejected, flat PR_BUILD_AQUEDUCT pricing).
+  registerCommand('build_aqueduct', (state, cmd) => {
+    const res = state.tunnelBridge.buildAqueduct(
+      Number(cmd.payload['start']),
+      Number(cmd.payload['end']),
+      true,
+    );
+    if (res.ok) state.spend(res.cost);
+  });
+
+  registerCommand('remove_aqueduct', (state, cmd) => {
+    const res = state.tunnelBridge.removeAqueduct(Number(cmd.payload['tile']), true);
+    if (res.ok) state.spend(res.cost);
+  });
 }

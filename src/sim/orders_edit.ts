@@ -19,6 +19,11 @@ export interface OrderEditable {
   currentOrder: number;
 }
 
+/** An `OrderEditable` with an identity — what clone/backup need to find peers. */
+export interface OrderOwner extends OrderEditable {
+  readonly id: number;
+}
+
 /** Load/unload/transfer flags a goto_station order can carry. */
 export type OrderFlag = 'fullLoad' | 'noLoad' | 'noUnload' | 'transfer';
 
@@ -113,5 +118,65 @@ export function setOrderFlag(v: OrderEditable, at: number, flag: OrderFlag, valu
 export function skipToOrder(v: OrderEditable, at: number): boolean {
   if (v.orders.length === 0 || at < 0 || at >= v.orders.length) return false;
   v.currentOrder = at;
+  return true;
+}
+
+/** `share` links two vehicles to the *same* order-list object; `copy` makes an independent duplicate. */
+export type CloneOrderMode = 'share' | 'copy';
+
+/**
+ * CmdCloneOrder (order_cmd.cpp:1497-1624), `CO_SHARE`/`CO_COPY` only — `CO_UNSHARE`
+ * is out of K3's scope (it's a plain "delete all orders", CmdDeleteOrder's job).
+ *
+ * Sharing here *is* two `Train`s holding the exact same `orders` array by
+ * reference: mutating it through either vehicle (order_insert, order_refit, …)
+ * is instantly visible to every sharer, exactly like upstream's `OrderList`
+ * pointer — no separate list registry needed. `owners` is scanned linearly for
+ * `dstId`/`srcId` (fleets are small; matches the scan style `renameTrain` etc.
+ * already use over `trains.values()`).
+ */
+export function cloneOrder<T extends OrderOwner>(
+  owners: Iterable<T>,
+  dstId: number,
+  srcId: number,
+  mode: CloneOrderMode,
+): boolean {
+  let dst: T | undefined;
+  let src: T | undefined;
+  for (const o of owners) {
+    if (o.id === dstId) dst = o;
+    if (o.id === srcId) src = o;
+  }
+  // :1500,1510 — both must resolve, and to two distinct vehicles.
+  if (!dst || !src || dst === src) return false;
+  // :1521 `src->FirstShared() == dst->FirstShared()` — already in the same
+  // shared chain. Reference equality of the array stands in for that check:
+  // sharing *is* holding the same array object.
+  if (mode === 'share' && dst.orders === src.orders) return false;
+
+  // :1548 (share) / :1596 (copy) `DeleteVehicleOrders(dst, …, reset_order_indices)`
+  // — the cursor only resets to 0 when the order counts differ; otherwise it's
+  // left as-is, trusting it still points somewhere valid in the new list.
+  const oldLen = dst.orders.length;
+  dst.orders = mode === 'share' ? src.orders : src.orders.map((o) => ({ ...o }));
+  if (dst.orders.length !== oldLen) dst.currentOrder = 0;
+  return true;
+}
+
+/**
+ * CmdOrderRefit (order_cmd.cpp:1634-1673): stash a refit-cargo on one order.
+ * `cargo === ''` clears it (upstream `CARGO_NO_REFIT`). No central cargo-id
+ * registry exists in this sim (see `vehicle_refit`'s equally permissive
+ * `String(cmd.payload['cargo'])`), so unlike upstream we don't bounds-check
+ * the cargo id — any non-empty string is accepted.
+ *
+ * :1650 `order->GetLoadType() == OrderLoadType::NoLoad` rejects the order: a
+ * no-load stop never loads anything, so a refit there could never apply.
+ */
+export function setOrderRefit(v: OrderEditable, at: number, cargo: string): boolean {
+  const o = v.orders[at];
+  if (!o) return false;
+  if (o.noLoad) return false;
+  o.refitCargo = cargo === '' ? undefined : cargo;
   return true;
 }

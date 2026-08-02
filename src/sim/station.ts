@@ -76,6 +76,12 @@ export class Station {
   ratingCounter = 0;
   /** Custom name (CmdRenameStation, station_cmd.cpp:4468). '' = auto-generated. */
   name = '';
+  /**
+   * K1: CmdOpenCloseAirport (station_cmd.cpp:2836-2851) toggle. Only meaningful
+   * for stations with an airport (WaterAirManager.airportType); a closed airport
+   * refuses new aircraft orders but doesn't affect other facilities.
+   */
+  airportClosed = false;
 
   /**
    * N1 (spec 79): a station carries its *climate's* cargoes, not every cargo

@@ -38,4 +38,14 @@ export function registerWaterAirCommands(): void {
     const stops = String(cmd.payload['stops'] ?? '').split(';').filter(Boolean).map(Number);
     state.waterAir.setAircraftStops(Number(cmd.payload['plane']), stops);
   });
+
+  // K1: CmdOpenCloseAirport (station_cmd.cpp:2836-2851) — a free toggle; only
+  // valid for a station that actually has an airport built on it.
+  registerCommand('open_close_airport', (state, cmd) => {
+    const id = Number(cmd.payload['id']);
+    if (!state.waterAir.airportType.has(id)) return;
+    const st = state.stationManager.stations.get(id);
+    if (!st) return;
+    st.airportClosed = !st.airportClosed;
+  });
 }

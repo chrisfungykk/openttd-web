@@ -12,7 +12,7 @@
 import { GameMap, Slope, TileType } from './map';
 import { Prices } from './prices';
 import { RailType, railBuildCost } from './rail';
-import { clearTileClearCost } from './clear';
+import { clearTileClearCost, makeClear, ClearGround } from './clear';
 import { Terraformer } from './terraform';
 
 /** DiagDirection NE=0 SE=1 SW=2 NW=3; tile deltas. */
@@ -151,6 +151,23 @@ export function makeRoadBridgeRamp(
   map.m4[t] = 0;
   map.m5[t] = 0x80 | (TransportType.Road << 2) | dir;
   map.m6[t] = (bridgeType & 0xf) << 2;
+  map.m7[t] = 0;
+  map.m8[t] = 0;
+}
+
+/**
+ * K1: MakeAqueductBridgeRamp — bridge_map.h:182-185: `MakeBridgeRamp(t, o, 0,
+ * d, TRANSPORT_WATER)`. Aqueducts have no bridge-type table (BRIDGE_SPECS is
+ * rail/road only), so the stored bridgeType is always 0.
+ */
+export function makeAqueductBridgeRamp(map: GameMap, t: number, dir: number, owner = 1): void {
+  map.setTileType(t, TileType.TunnelBridge);
+  map.m1[t] = owner;
+  map.m2[t] = 0;
+  map.m3[t] = 0;
+  map.m4[t] = 0;
+  map.m5[t] = 0x80 | (TransportType.Water << 2) | dir;
+  map.m6[t] = 0;
   map.m7[t] = 0;
   map.m8[t] = 0;
 }
@@ -341,10 +358,13 @@ export class TunnelBridgeBuilder {
     rt: RailType,
     execute: boolean,
   ): TBResult {
+    const spec = BRIDGE_SPECS[bridgeType];
+    if (!spec) return { ok: false, cost: 0, error: 'invalid bridge type' };
     return this.bridgeCore(
       tileStart, tileEnd, bridgeType, execute,
       (len) => len * railBuildCost(this.prices, rt),
       (t, bt, dir) => makeRailBridgeRamp(this.map, t, bt, dir, rt),
+      spec, false,
     );
   }
 
@@ -352,10 +372,29 @@ export class TunnelBridgeBuilder {
   buildRoadBridge(
     tileStart: number, tileEnd: number, bridgeType: number, isTram: boolean, execute: boolean,
   ): TBResult {
+    const spec = BRIDGE_SPECS[bridgeType];
+    if (!spec) return { ok: false, cost: 0, error: 'invalid bridge type' };
     return this.bridgeCore(
       tileStart, tileEnd, bridgeType, execute,
       (len) => len * this.prices.get('buildRoad'),
       (t, bt, dir) => makeRoadBridgeRamp(this.map, t, bt, dir, isTram),
+      spec, false,
+    );
+  }
+
+  /**
+   * K1: CmdBuildBridge (TRANSPORT_WATER) — tunnelbridge_cmd.cpp:389 (no
+   * bridge-type spec for water, only capped by max_bridge_length: :372),
+   * :472 (flat land at either end is rejected, not just foundation-costed),
+   * :626-631 (flat PR_BUILD_AQUEDUCT per-tile price, no spec.price scaling).
+   * No carriageway (aqueducts carry no vehicles of their own).
+   */
+  buildAqueduct(tileStart: number, tileEnd: number, execute: boolean): TBResult {
+    return this.bridgeCore(
+      tileStart, tileEnd, 0, execute,
+      () => 0,
+      (t, _bt, dir) => makeAqueductBridgeRamp(this.map, t, dir),
+      null, true,
     );
   }
 
@@ -366,6 +405,8 @@ export class TunnelBridgeBuilder {
     execute: boolean,
     carriagewayCost: (bridgeLen: number) => number,
     makeRamp: (t: number, bridgeType: number, dir: number) => void,
+    spec: BridgeSpec | null,
+    requireNonFlatEnds: boolean,
   ): TBResult {
     const x0 = this.map.tileX(tileStart);
     const y0 = this.map.tileY(tileStart);
@@ -387,12 +428,13 @@ export class TunnelBridgeBuilder {
       end = tmp;
     }
 
-    const spec = BRIDGE_SPECS[bridgeType];
-    if (!spec) return { ok: false, cost: 0, error: 'invalid bridge type' };
-
     let bridgeLen = (axis === 0 ? Math.abs(x1 - x0) : Math.abs(y1 - y0)) - 1;
-    if (bridgeLen < spec.minLength || bridgeLen > Math.min(spec.maxLength, this.maxBridgeLength)) {
-      return { ok: false, cost: 0, error: 'bridge length out of range' };
+    if (spec) {
+      if (bridgeLen < spec.minLength || bridgeLen > Math.min(spec.maxLength, this.maxBridgeLength)) {
+        return { ok: false, cost: 0, error: 'bridge length out of range' };
+      }
+    } else if (bridgeLen > this.maxBridgeLength) {
+      return { ok: false, cost: 0, error: 'bridge too long' };
     }
     bridgeLen += 2; // heads
 
@@ -407,6 +449,11 @@ export class TunnelBridgeBuilder {
     const zTopStart = tilehStart === Slope.Flat ? zStartRaw : zStart;
     const zTopEnd = tilehEnd === Slope.Flat ? zEndRaw : zEnd;
     if (zTopStart !== zTopEnd) return { ok: false, cost: 0, error: 'bridgeheads not at same height' };
+
+    // K1: aqueducts can't be built on flat land at either end (tunnelbridge_cmd.cpp:472).
+    if (requireNonFlatEnds && (tilehStart === Slope.Flat || tilehEnd === Slope.Flat)) {
+      return { ok: false, cost: 0, error: 'land sloped in wrong direction' };
+    }
 
     let cost = 0;
 
@@ -448,7 +495,11 @@ export class TunnelBridgeBuilder {
     // Carriageway cost + length-factored bridge cost (tunnelbridge_cmd.cpp:620-628)
     cost += carriagewayCost(bridgeLen);
     const factor = calcBridgeLenCostFactor(bridgeLen);
-    cost += Math.floor((factor * this.prices.get('buildBridge') * spec.price) / 256);
+    cost += spec
+      ? Math.floor((factor * this.prices.get('buildBridge') * spec.price) / 256)
+      // K1: aqueducts use a flat per-tile PR_BUILD_AQUEDUCT price, not a
+      // bridge-type-scaled one (tunnelbridge_cmd.cpp:626-631).
+      : factor * this.prices.computeBase(10000);
 
     if (execute) {
       const dir = axis === 0 ? 2 : 1; // AxisToDiagDir: X→SW(2), Y→SE(1)
@@ -456,6 +507,44 @@ export class TunnelBridgeBuilder {
       makeRamp(end, bridgeType, (dir + 2) % 4);
     }
 
+    return { ok: true, cost };
+  }
+
+  /**
+   * K1: DoClearBridge (tunnelbridge_cmd.cpp:949-1029), water branch — cost is
+   * a flat `len * PR_CLEAR_AQUEDUCT` (tunnelbridge_cmd.cpp:978,1029; base
+   * cost is overridden to the aqueduct clear price rather than the transport-
+   * specific add-ons rail/road bridges get, per TunnelBridgeClearCost's
+   * `TRANSPORT_WATER` case). No generic bridge removal exists in this sim yet
+   * (rail/road bridges have none either), so this stays aqueduct-specific
+   * rather than a shared `removeBridge`. `head` may be either end.
+   */
+  removeAqueduct(head: number, execute: boolean): TBResult {
+    if (!isBridgeHead(this.map, head) || getTransportType(this.map, head) !== TransportType.Water) {
+      return { ok: false, cost: 0, error: 'not an aqueduct' };
+    }
+    const end = getOtherTunnelBridgeEnd(this.map, head);
+    if (end === null) return { ok: false, cost: 0, error: 'malformed aqueduct' };
+
+    const dx = Math.abs(this.map.tileX(end) - this.map.tileX(head));
+    const dy = Math.abs(this.map.tileY(end) - this.map.tileY(head));
+    const len = Math.max(dx, dy) + 1; // GetTunnelBridgeLength(head, end) + 2 heads
+
+    const cost = len * this.prices.computeBase(2000); // PR_CLEAR_AQUEDUCT
+
+    if (execute) {
+      const dir = getTunnelBridgeDirection(this.map, head);
+      const [ddx, ddy] = DIAGDIR_DELTA[dir]!;
+      makeClear(this.map, head, ClearGround.Grass, 0);
+      makeClear(this.map, end, ClearGround.Grass, 0);
+      let mx = this.map.tileX(head) + ddx;
+      let my = this.map.tileY(head) + ddy;
+      while (this.map.tileXY(mx, my) !== end) {
+        clearBridgeAbove(this.map, this.map.tileXY(mx, my));
+        mx += ddx;
+        my += ddy;
+      }
+    }
     return { ok: true, cost };
   }
 }

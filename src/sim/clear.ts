@@ -122,6 +122,80 @@ export function clearSnow(map: GameMap, t: number): void {
   setClearDensity(map, t, 3);
 }
 
+/**
+ * K1: fences on farmland (ClearGround.Fields only) — GetFence/SetFence
+ * (clear_map.h:195-238). Each of the 4 borders packs a 3-bit fence type into
+ * an existing byte: SE -> m4[2:5), SW -> m4[5:8), NE -> m3[5:8),
+ * NW -> m6[2:5). 0 = no fence. This doesn't collide with getFieldType/
+ * setFieldType (m3[0:4)) or the snow overlay (m3 bit 4), since NE's 3 bits
+ * start at m3 bit 5.
+ */
+export enum FenceSide {
+  NE = 0,
+  SE = 1,
+  SW = 2,
+  NW = 3,
+}
+
+/** GetFence — clear_map.h:203-212. Only meaningful on a Fields tile. */
+export function getFence(map: GameMap, t: number, side: FenceSide): number {
+  switch (side) {
+    case FenceSide.SE: return (map.m4[t]! >> 2) & 0x7;
+    case FenceSide.SW: return (map.m4[t]! >> 5) & 0x7;
+    case FenceSide.NE: return (map.m3[t]! >> 5) & 0x7;
+    case FenceSide.NW: return (map.m6[t]! >> 2) & 0x7;
+    default: return 0;
+  }
+}
+
+/** SetFence — clear_map.h:220-229. */
+export function setFence(map: GameMap, t: number, side: FenceSide, h: number): void {
+  switch (side) {
+    case FenceSide.SE: map.m4[t] = (map.m4[t]! & ~(0x7 << 2)) | ((h & 0x7) << 2); break;
+    case FenceSide.SW: map.m4[t] = (map.m4[t]! & ~(0x7 << 5)) | ((h & 0x7) << 5); break;
+    case FenceSide.NE: map.m3[t] = (map.m3[t]! & ~(0x7 << 5)) | ((h & 0x7) << 5); break;
+    case FenceSide.NW: map.m6[t] = (map.m6[t]! & ~(0x7 << 2)) | ((h & 0x7) << 2); break;
+    default: break;
+  }
+}
+
+/**
+ * DiagDirection tile deltas, indexed NE/SE/SW/NW. Duplicated (rather than
+ * imported from trackdir.ts) to avoid a clear.ts -> trackdir.ts -> rail.ts ->
+ * clear.ts import cycle (rail.ts already imports ClearGround/makeClear from
+ * this file).
+ */
+const FENCE_DIAGDIR_DELTA: ReadonlyArray<readonly [number, number]> = [
+  [-1, 0], // NE
+  [0, 1], // SE
+  [1, 0], // SW
+  [0, -1], // NW
+];
+
+/**
+ * UpdateFences — clear_cmd.cpp:170-184. Its only call site upstream is inside
+ * TileLoop_Clear's CLEAR_FIELDS case (clear_cmd.cpp:288) — a periodic tile-loop
+ * effect, never command-driven. A border grows a fence exactly when it doesn't
+ * already have one and the neighbour isn't itself a Fields tile (so adjoining
+ * fields share an open border, and the map edge / any non-field tile fences
+ * off). Gated by GameState.fencesEnabled at the call site (tileloop.ts).
+ */
+export function updateFences(map: GameMap, t: number): void {
+  const x = map.tileX(t);
+  const y = map.tileY(t);
+  for (let side: FenceSide = FenceSide.NE; side <= FenceSide.NW; side++) {
+    if (getFence(map, t, side) !== 0) continue;
+    const [dx, dy] = FENCE_DIAGDIR_DELTA[side]!;
+    const nx = x + dx;
+    const ny = y + dy;
+    if (map.isValidXY(nx, ny)) {
+      const nt = map.tileXY(nx, ny);
+      if (map.getTileType(nt) === TileType.Clear && getClearGround(map, nt) === ClearGround.Fields) continue;
+    }
+    setFence(map, t, side, 3);
+  }
+}
+
 const CLEAR_PRICE_TABLE: Record<ClearGround, 'clearGrass' | 'clearRough' | 'clearRocks' | 'clearFields'> = {
   [ClearGround.Grass]: 'clearGrass',
   [ClearGround.Rough]: 'clearRough',

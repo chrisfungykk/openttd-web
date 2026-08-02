@@ -4,9 +4,11 @@
 
 import { registerCommand } from '../command';
 import {
-  RoadBits, makeBayStop, makeRoadCrossing, makeDriveThroughStop,
+  RoadBits, makeBayStop, makeRoadCrossing, makeDriveThroughStop, makeRoadNormal,
   getDisallowedRoadDirections, setDisallowedRoadDirections, isRoadTile, getRoadBits,
+  isRoadStop, isDriveThroughStop, getDriveThroughAxis,
 } from '../road';
+import { makeClear, ClearGround } from '../clear';
 import {
   RATING_ROAD_DOWN_STEP_INNER, RATING_ROAD_DOWN_STEP_EDGE, RATING_ROAD_MINIMUM,
 } from '../town_authority';
@@ -107,6 +109,37 @@ export function registerRoadCommands(): void {
     const st = state.stationManager.register([tile]);
     makeDriveThroughStop(state.map, tile, st.id, isTruck, axis);
     state.spend(state.prices.computeBase(200));
+  });
+
+  /**
+   * K1: CmdRemoveRoadStop (station_cmd.cpp:2230-2330, RemoveRoadStop). Cost is
+   * flat PR_CLEAR_STATION_BUS/TRUCK (both base 50, table/pricebase.h:48-49,66)
+   * regardless of truck/bus. A drive-through stop restores a plain straight
+   * road tile along its stored axis; a bay stop reverts to plain grass, since
+   * a bay stop's road access comes from the surrounding tiles, not itself.
+   * This sim registers every road stop as its own 1-tile Station (no joining,
+   * see build_bay_stop/build_drive_through_stop), so the tile is simply
+   * dropped from platformTiles and the Station entry removed once empty —
+   * written this way (rather than assuming 1 tile) to not bake in that
+   * invariant where it isn't actually enforced anywhere.
+   */
+  registerCommand('remove_road_stop', (state, cmd) => {
+    const tile = Number(cmd.payload['tile']);
+    const map = state.map;
+    if (!isRoadStop(map, tile)) return;
+
+    const st = state.stationManager.stationAt(tile);
+    if (isDriveThroughStop(map, tile)) {
+      const axis = getDriveThroughAxis(map, tile);
+      makeRoadNormal(map, tile, axis === 1 ? RoadBits.X : RoadBits.Y);
+    } else {
+      makeClear(map, tile, ClearGround.Grass, 0);
+    }
+    if (st) {
+      st.platformTiles = st.platformTiles.filter((pt) => pt !== tile);
+      if (st.platformTiles.length === 0) state.stationManager.stations.delete(st.id);
+    }
+    state.spend(state.prices.computeBase(50));
   });
 
   // B3: one-way road — cycle DisallowedRoadDirections none→SB→NB→both→none.

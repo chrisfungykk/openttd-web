@@ -81,6 +81,10 @@ export function registerSettingsCommands(): void {
       case 'perTypeCatchment':
         state.stationManager.perTypeCatchmentEnabled = on;
         break;
+      // ---- K1: farmland/rail fences ----
+      case 'fences':
+        state.fencesEnabled = on;
+        break;
       default:
         break;
     }

@@ -11,7 +11,9 @@ import {
   RailType, RAIL_COST_MULT, hasPowerOnRail, isCompatibleRail,
   getRailType, getRailTileType, RailTileType, getTrackBits, TrackBits,
 } from './rail';
-import { RoadType } from './road';
+import {
+  RoadType, isRoadTile, getRoadBits, getTramBits, RoadBits,
+} from './road';
 import { getOtherTunnelBridgeEnd, getTransportType, TransportType } from './tunnelbridge';
 
 /** `RailBuildCost(rt)` — the build price scaled by the type's multiplier. */
@@ -252,6 +254,82 @@ export function convertRailArea(
       } else {
         tiles.push(t);
       }
+      cost += r.cost;
+    }
+  }
+  return { tiles, cost, ok: tiles.length > 0 };
+}
+
+/**
+ * `CmdConvertRoad` (road_cmd.cpp:2460-2620).
+ *
+ * K1 audit: docs/GAP_CODE.md was right that this command was never wired up
+ * (unlike its claim about CmdConvertRail, which — see convertRailArea above —
+ * is fully implemented). But this sim only ever models one implicit road type
+ * per RTT: `RoadType` here (road.ts:64-67) distinguishes road vs tram, not a
+ * NewGRF road-type table the way `RailType` distinguishes rail/electric/
+ * monorail/maglev. There is no per-tile "which road type" field to convert
+ * *from*, so a real drag always finds "from === to" and comes back
+ * skip:'same-type' — exactly the outcome CmdConvertRoad gives upstream when
+ * you select the type a tile already has. The walk (including the tunnel/
+ * bridge span case, mirroring convertTunnelBridgeTile's D5 handling) is wired
+ * faithfully so it starts doing real work the day a second road type exists.
+ */
+export function convertRoadTile(
+  ctx: ConvertContext, tile: number, rtt: RoadType,
+): ConvertTileResult {
+  const { map } = ctx;
+  if (map.getTileType(tile) === TileType.TunnelBridge) {
+    return convertRoadTunnelBridgeTile(ctx, tile, rtt);
+  }
+  if (!isRoadTile(map, tile)) return { converted: false, cost: 0, skip: 'no-track' };
+  const bits = rtt === RoadType.Tram ? getTramBits(map, tile) : getRoadBits(map, tile);
+  if (bits === RoadBits.None) return { converted: false, cost: 0, skip: 'no-track' };
+  if (ctx.ownerOf && ctx.ownerOf(tile) !== ctx.owner) {
+    return { converted: false, cost: 0, skip: 'not-yours' };
+  }
+  // Single implicit type per RTT (see doc comment above): "from" is always "to".
+  return { converted: false, cost: 0, skip: 'same-type' };
+}
+
+/** The MP_TUNNELBRIDGE case of CmdConvertRoad's walk (road_cmd.cpp:2500-2560). */
+function convertRoadTunnelBridgeTile(
+  ctx: ConvertContext, tile: number, rtt: RoadType,
+): ConvertTileResult {
+  const { map } = ctx;
+  if (getTransportType(map, tile) !== TransportType.Road) {
+    return { converted: false, cost: 0, skip: 'no-track' };
+  }
+  // m3[0] is the tram flag (tunnelbridge.ts makeRoadTunnel/makeRoadBridgeRamp) —
+  // a road tunnel/bridge span carries exactly one of road or tram, never both.
+  const isTram = (map.m3[tile]! & 1) !== 0;
+  if ((rtt === RoadType.Tram) !== isTram) return { converted: false, cost: 0, skip: 'no-track' };
+  if (getOtherTunnelBridgeEnd(map, tile) === null) return { converted: false, cost: 0, skip: 'no-track' };
+  if (ctx.ownerOf && ctx.ownerOf(tile) !== ctx.owner) {
+    return { converted: false, cost: 0, skip: 'not-yours' };
+  }
+  return { converted: false, cost: 0, skip: 'same-type' };
+}
+
+/** `CmdConvertRoad` over a rectangle — see convertRoadTile for why this never
+ *  actually converts anything today. */
+export function convertRoadArea(
+  ctx: ConvertContext, from: number, to: number, rtt: RoadType,
+): ConvertAreaResult {
+  const { map } = ctx;
+  const x0 = Math.min(map.tileX(from), map.tileX(to));
+  const x1 = Math.max(map.tileX(from), map.tileX(to));
+  const y0 = Math.min(map.tileY(from), map.tileY(to));
+  const y1 = Math.max(map.tileY(from), map.tileY(to));
+
+  const tiles: number[] = [];
+  let cost = 0;
+  for (let y = y0; y <= y1; y++) {
+    for (let x = x0; x <= x1; x++) {
+      const t = map.tileXY(x, y);
+      const r = convertRoadTile(ctx, t, rtt);
+      if (!r.converted) continue;
+      tiles.push(t);
       cost += r.cost;
     }
   }

@@ -98,6 +98,13 @@ export class GameState {
    */
   snowLineHeight: number = DEF_SNOWLINE_HEIGHT;
 
+  /**
+   * K1: opt-in gate for farmland UpdateFences + rail TileLoop_Track fences
+   * (see tileloop.ts). Off by default — new mechanic, must not alter existing
+   * replays/determinism fixtures. Toggled via `set_setting {key:'fences'}`.
+   */
+  fencesEnabled = false;
+
   readonly terraformer: Terraformer;
   readonly trees: TreeManager;
   readonly tileLoop: TileLoop;

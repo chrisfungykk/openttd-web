@@ -42,6 +42,7 @@ import { EngineClass } from './data/rail_engines';
 import { Randomizer } from './random';
 import { DAY_TICKS } from './tick';
 import { insertOrder } from './orders_edit';
+import { makeOrderBackup, restoreOrderBackup, type OrderBackupEntry } from './order_backup';
 import {
   changeServiceInterval, isValidVehicleName, refitCost, refitCostFactor, refitMask,
   type ServiceIntervalState,
@@ -120,6 +121,12 @@ export interface TrainOrder {
    * physics (spec 59 §10).
    */
   maxSpeed?: number;
+  /**
+   * K3 (CmdOrderRefit, order_cmd.cpp:1634-1673): cargo to refit to while
+   * loading at this order. Like `maxSpeed` above, stored and validated only —
+   * no automatic refit-at-load runs in the tick yet (documented deferral).
+   */
+  refitCargo?: string | undefined;
 }
 
 /**
@@ -345,6 +352,8 @@ export interface TrainManagerState {
   /** Autorenew (P11f): enabled flag + engine_renew_months. */
   autorenewEnabled: boolean;
   autorenewMonths: number;
+  /** K3 (order_backup.cpp): the one pending order backup, or null/absent if none. */
+  orderBackup?: OrderBackupEntry | null;
 }
 
 export interface TrainHooks {
@@ -409,6 +418,14 @@ export class TrainManager {
   };
   /** Days since 1920-01-01, for IsEngineBuildable. Set by Simulation. */
   dateDays = 0;
+
+  /**
+   * K3 (order_backup.cpp): the one pending order backup (this sim has a single
+   * implicit "user", so a single slot suffices — see order_backup.ts header).
+   * Opt-in: only `sellTrain(id, true)` ever sets it, so untouched sell/build
+   * command streams (the pinned determinism corpus) never see one.
+   */
+  orderBackup: OrderBackupEntry | null = null;
 
   /**
    * P11d compatibility: a bare engine→engine swap is an ALL_GROUP rule with no
@@ -491,6 +508,7 @@ export class TrainManager {
       crashRngState: this._crashRng ? [this._crashRng.state[0], this._crashRng.state[1]] : null,
       autorenewEnabled: this.autorenewEnabled,
       autorenewMonths: this.autorenewMonths,
+      orderBackup: this.orderBackup,
     };
   }
   restoreState(st: TrainManagerState): void {
@@ -515,6 +533,7 @@ export class TrainManager {
     }
     this.autorenewEnabled = st.autorenewEnabled ?? false;
     this.autorenewMonths = st.autorenewMonths ?? 0;
+    this.orderBackup = st.orderBackup ?? null;
   }
 
   /** Timetabled travel/wait ticks for an order (0 when untimetabled). */
@@ -709,18 +728,35 @@ export class TrainManager {
       train = new Train(depotTile);
       train.buildTick = this.hooks.currentTick?.() ?? 0;
       this.trains.set(train.id, train);
+      // K3 (order_backup.cpp:102-110 OrderBackup::Restore): a fresh primary
+      // vehicle built at the same depot as a pending backup picks it back up.
+      // Tile-only match (no per-command ownership exists here to also gate on
+      // "user" — see order_backup.ts header).
+      if (this.orderBackup && this.orderBackup.tile === depotTile) {
+        restoreOrderBackup(this.trains.values(), train, this.orderBackup);
+        this.orderBackup = null;
+      }
     }
     train.addPart(spec);
     if (this.breakdownsEnabled && train.breakdown === null) this.initBreakdown(train);
     return { ok: true, cost, trainId: train.id };
   }
 
-  sellTrain(trainId: number): { ok: boolean; refund: number } {
+  /**
+   * `backupOrders` mirrors upstream `CmdSellVehicle`'s `backup_order` param
+   * (vehicle_cmd.cpp:232,256 — `if (front->IsPrimaryVehicle() && backup_order)
+   * OrderBackup::Backup(front, client_id);`): opt-in, off by default, so a
+   * plain `sellTrain(id)` call is unaffected (K3).
+   */
+  sellTrain(trainId: number, backupOrders = false): { ok: boolean; refund: number } {
     const train = this.trains.get(trainId);
     if (!train || train.state !== TrainState.InDepot) return { ok: false, refund: 0 };
     let refund = 0;
     for (const p of train.parts) {
       refund += engineBuyCost(p.spec, (base) => this.prices.computeBase(base));
+    }
+    if (backupOrders && train.parts.length > 0) {
+      this.orderBackup = makeOrderBackup(this.trains.values(), train, train.depotTile);
     }
     this.trains.delete(trainId);
     return { ok: true, refund };

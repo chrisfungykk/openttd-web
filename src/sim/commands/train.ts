@@ -15,8 +15,10 @@ export function registerTrainCommands(): void {
     if (res.ok) state.spend(res.cost);
   });
 
+  // K3: `backup` (default 0) opts into order_backup.cpp's stash-on-sell.
   registerCommand('sell_train', (state, cmd) => {
-    const res = state.trainManager.sellTrain(Number(cmd.payload['train']));
+    const backup = Number(cmd.payload['backup'] ?? 0) !== 0;
+    const res = state.trainManager.sellTrain(Number(cmd.payload['train']), backup);
     if (res.ok) state.money += res.refund;
   });
 

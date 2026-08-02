@@ -6191,3 +6191,103 @@ string table; the house *override* registry (prop 0x15, variables 0x61/0x67),
 delegated to caller callbacks rather than resolved here; variable 0x64's station
 cargo-acceptance history; badges; and animation execution, which still has no
 per-tile frame counter to hang on — the same deferral N3 recorded.
+
+
+## K1 — Command orphans: build and infrastructure (Roadmap v5, 2026-08-02)
+
+A verify-first phase, and the audit split the docs' claim down the middle.
+
+**GAP_CODE.md was half right.** `CmdConvertRail` was already complete — the area
+walker, per-track-bit costing, tunnel and bridge span handling, and the
+occupied-train guard, wired as `convert_rail`. Not a gap, and the row claiming
+otherwise has been wrong since S6. `CmdConvertRoad` genuinely did not exist:
+no walker, no command, nothing.
+
+**But `CmdConvertRoad` lands as a real command that is a no-op today, and that
+distinction matters.** Our `RoadType` distinguishes only road from tram — the
+*transport family* — where upstream's is a NewGRF-extensible table the way
+`RailType` is (rail/electric/monorail/maglev). There is no per-tile "which road
+type" field to convert *from*, so every real drag finds `from === to` and
+returns `skip: 'same-type'` — structurally identical to what upstream does when
+you pick the type a tile already has. The command walks the box, checks
+ownership, checks for road or tram presence and handles tunnel and bridge spans
+faithfully; what it lacks is a road-type table to act on, which arrives with
+NewGRF road types. Shipping the walker now means that phase adds data rather
+than plumbing.
+
+**Aqueducts share the bridge core rather than copying it.** `bridgeCore` grew a
+`spec: BridgeSpec | null` and a `requireNonFlatEnds` flag, leaving the rail and
+road paths byte-for-byte identical. Aqueducts have no bridge-type spec at all
+(so `bridgeType` is always 0), reject flat land at *both* ends where a normal
+bridge wants a height difference at one, and price flat through
+`PR_BUILD_AQUEDUCT`/`PR_CLEAR_AQUEDUCT` with no length factor.
+
+**Fences are a new mechanic, so they are opt-in.** `TileLoop_Track` is ported in
+full — the farmland open-border rule, the rail-ground state machine
+(Barren → Grass → fenced), same-owner borders staying open, and houses always
+fencing — behind `fencesEnabled`, off by default. That is what keeps the
+determinism corpus byte-identical while adding something that changes what every
+grass tile looks like over time.
+
+**Save version 11 → 12, once, for the whole phase.** Two new fields: per-station
+`airportClosed` and top-level `fencesEnabled`. Both default on load when absent,
+and a test strips them from a saved blob to prove a v11-shaped save still
+restores.
+
+Gate: typecheck · lint · **19 K1 tests** · determinism 3/3 · save round-trip ·
+full suite 2828.
+
+**Deferred, documented:** NewGRF road types, which is what would give
+`convert_road` something to convert; and the UI for all five commands — no
+toolbar button opens an airport or removes a road stop today, which is window
+work.
+
+
+## K3 — Orders completion (Roadmap v5, 2026-08-02)
+
+Three gaps in the order system: cloning (share and copy), per-order refit, and
+order backup — the stash that lets a rebuilt vehicle inherit the orders of the
+one it replaced.
+
+**`sharedOrderId` existed and was a stub.** A field on the train, always zero,
+read only by `groupFleet()` and the autoreplace propagation in `groups.ts` — it
+had the shape of shared orders without the substance. Worth checking before
+building: the real mechanism turned out to need no id at all. Two trains sharing
+orders simply hold *the same array*, so the existing `insertOrder`/`deleteOrder`
+mutators propagate by construction and no registry, no id allocator and no
+invalidation pass is needed. The stub is now backed by something real rather
+than being paralleled by a second mechanism.
+
+**Backup is a single slot, and that is not a simplification.** Upstream's
+`OrderBackup::Backup()` deletes any existing backup belonging to the same user
+before storing — with one implicit user in single-player, the pool collapses to
+one slot exactly. Restoring is gated on the depot tile matching, which is what
+makes "sell and rebuy here" inherit orders while "sell here, build there" does
+not.
+
+**`CopyConsistPropertiesFrom` sets flags but never clears them.** Four of the
+five restored flags (`TimetableStarted`, `AutofillTimetable`,
+`AutofillPreserveWaitTime`, `ServiceIntervalIsCustom`) are OR-only: a restore
+can turn them on and cannot turn them off. `ServiceIntervalIsPercent` is the
+single exception and is fully synced. Porting all five the same way — either
+direction — would be wrong in four places or one.
+
+**`DoRestore`'s shared path has no fallback.** When the backed-up vehicle was
+sharing orders, restore issues a share against its mate; if that mate is gone,
+upstream does *not* fall back to a private copy — it simply does not restore.
+Mirrored exactly, because inventing the fallback would silently give a player
+orders upstream would not have.
+
+Order backup is opt-in on the sell command (`backup` payload flag), so a replay
+that never asks for it is byte-identical.
+
+Gate: typecheck · lint · **17 K3 tests** · determinism 3/3 · save round-trip.
+
+**Deferred, documented:** shared-order *identity* does not survive a save/load —
+each train serialises its own order array, so a reload turns one shared list into
+two structurally-identical independent ones. Pre-existing (the save format
+predates real sharing) and not introduced here; fixing it means giving order
+lists their own save section with trains referencing them by id, which is a save
+bump and its own phase. Also deferred: `CmdOrderRefit`'s cargo-id bounds check,
+which has no portable form here — there is no central cargo registry to validate
+against, and the existing `vehicle_refit` command is permissive in the same way.

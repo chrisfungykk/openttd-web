@@ -13,7 +13,10 @@ import {
   moveOrder,
   setOrderFlag,
   skipToOrder,
+  cloneOrder,
+  setOrderRefit,
   type OrderFlag,
+  type CloneOrderMode,
 } from '../orders_edit';
 
 export function registerOrderCommands(): void {
@@ -62,5 +65,17 @@ export function registerOrderCommands(): void {
   registerCommand('order_skip_to', (state, cmd) => {
     const t = state.trainManager.trains.get(Number(cmd.payload['train']));
     if (t) skipToOrder(t, Number(cmd.payload['at']));
+  });
+
+  // order_clone {dst, src, mode: 'share'|'copy'} — CmdCloneOrder (order_cmd.cpp:1497).
+  registerCommand('order_clone', (state, cmd) => {
+    const mode: CloneOrderMode = String(cmd.payload['mode'] ?? 'share') === 'copy' ? 'copy' : 'share';
+    cloneOrder(state.trainManager.trains.values(), Number(cmd.payload['dst']), Number(cmd.payload['src']), mode);
+  });
+
+  // order_refit {train, at, cargo} — CmdOrderRefit (order_cmd.cpp:1634). Empty cargo clears it.
+  registerCommand('order_refit', (state, cmd) => {
+    const t = state.trainManager.trains.get(Number(cmd.payload['train']));
+    if (t) setOrderRefit(t, Number(cmd.payload['at']), String(cmd.payload['cargo'] ?? ''));
   });
 }

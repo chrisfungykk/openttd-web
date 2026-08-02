@@ -55,7 +55,10 @@ import type { AutoreplaceSettings, EngineRenew } from './autoreplace';
 // v9 (S4): the company registry (money/loan/face/livery/bankruptcy state per
 // company), written only when `companiesEnabled`. Pre-v9 saves load with the
 // registry empty and the flag off, i.e. the single implicit company.
-export const SAVE_VERSION = 11;
+// v12 (K1): per-station `airportClosed` (CmdOpenCloseAirport) + the top-level
+// `fencesEnabled` opt-in flag (farmland UpdateFences / rail TileLoop_Track
+// fences). Pre-v12 saves load with every airport open and fences off.
+export const SAVE_VERSION = 12;
 /** Oldest save version this build can load. */
 const MIN_SAVE_VERSION = 4;
 
@@ -163,6 +166,8 @@ interface SaveData {
   editorMode?: boolean | undefined;
   /** V6b: per-type catchment opt-in flag; present only when on. */
   perTypeCatchmentEnabled?: boolean | undefined;
+  /** K1: farmland/rail fences opt-in flag; present only when on. */
+  fencesEnabled?: boolean | undefined;
   /** Dynamic industry-open opt-in state; present only when on. */
   industryDynamicOpen?: { seed: number; rng: [number, number] | null } | undefined;
   /**
@@ -398,6 +403,8 @@ export function saveGame(sim: Simulation): Uint8Array {
       platformTiles: st.platformTiles,
       catchmentRadius: st.catchmentRadius,
       ratingCounter: st.ratingCounter,
+      // K1: CmdOpenCloseAirport toggle; absent/false for saves < v12.
+      airportClosed: st.airportClosed || undefined,
       goods: [...st.goods.entries()].map(([cargo, ge]) => ({ cargo, ...ge })),
     })),
     waypoints: [...s.stationManager.waypoints.values()].map((w) => ({
@@ -459,6 +466,8 @@ export function saveGame(sim: Simulation): Uint8Array {
     hqTile: s.hqTile,
     editorMode: s.editorMode || undefined,
     perTypeCatchmentEnabled: s.stationManager.perTypeCatchmentEnabled || undefined,
+    // K1: farmland/rail fences opt-in flag; present only when on.
+    fencesEnabled: s.fencesEnabled || undefined,
     industryDynamicOpen: s.industryManager.serializeDynamicOpen() ?? undefined,
     // N1 (spec 79): the climate roster flag. Without it a reloaded arctic game
     // would resolve its `mixed:` cargoes as temperate and its farms would start
@@ -770,6 +779,7 @@ export function loadGame(bytes: Uint8Array): Simulation {
     st.name = (sd['name'] as string) ?? ''; // K2 (default pre-save: unnamed)
     st.catchmentRadius = (sd['catchmentRadius'] as number) ?? CA_TRAIN; // V6b (default pre-save)
     st.ratingCounter = sd['ratingCounter'] as number;
+    st.airportClosed = (sd['airportClosed'] as boolean) ?? false; // K1 (default pre-save)
     for (const g of sd['goods'] as Array<Record<string, unknown>>) {
       const ge = st.goods.get(g['cargo'] as string);
       if (ge) {
@@ -845,6 +855,7 @@ export function loadGame(bytes: Uint8Array): Simulation {
   if (data.newTownsEnabled) s.townManager.newTownsEnabled = true;
   if (data.townBuildsEnabled) s.townManager.townBuildsEnabled = true;
   if (data.perTypeCatchmentEnabled) s.stationManager.perTypeCatchmentEnabled = true;
+  if (data.fencesEnabled) s.fencesEnabled = true;
   if (data.industryDynamicOpen) s.industryManager.restoreDynamicOpen(data.industryDynamicOpen);
 
   // E1: signs + owned land + HQ tile (pre-v6 saves omit → empty/null defaults).

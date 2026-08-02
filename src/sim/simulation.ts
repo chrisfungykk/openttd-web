@@ -10,7 +10,7 @@ import { StateHasher } from './hash';
 import { GameState, GameStateOptions } from './state';
 import type { RefreshConsist, RefreshOrder } from './link_refresh';
 import { TileType } from './map';
-import { clearTileLoop } from './tileloop';
+import { clearTileLoop, trackFenceTileLoop } from './tileloop';
 import {
   calculateDesertLine,
   calculateSnowLine,
@@ -294,11 +294,12 @@ export class Simulation {
   /** One upstream `RunTileLoop()` — the tile-loop pass shared by tick + worldgen. */
   private runTileLoop(tick: number): void {
     const s = this.state;
-    const climate = { landscape: s.landscape, snowLine: s.snowLineHeight };
+    const climate = { landscape: s.landscape, snowLine: s.snowLineHeight, fencesEnabled: s.fencesEnabled };
     s.tileLoop.run(tick, {
       [TileType.Clear]: (t) => clearTileLoop(s.map, t, climate),
       [TileType.Trees]: (t, tk) => s.trees.tileLoop(t, tk),
       [TileType.House]: (t, tk) => s.townManager.houseTileLoop(t, tk),
+      [TileType.Railway]: (t) => { if (s.fencesEnabled) trackFenceTileLoop(s.map, t); },
     });
   }
 

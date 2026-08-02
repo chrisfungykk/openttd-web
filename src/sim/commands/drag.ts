@@ -160,4 +160,28 @@ export function registerDragCommands(): void {
     }
     if (had) state.spend(total);
   });
+
+  /**
+   * K1: CmdRemoveSignalTrack (rail_cmd.cpp:1500-1527) — thin wrapper around
+   * CmdSignalTrackHelper with remove=true, signal_density=1 (every tile, no
+   * skipping), so unlike build_signal_line there is no spacing parameter.
+   */
+  registerCommand('remove_signal_line', (state, cmd) => {
+    const { tiles, horizontal } = straightLineTiles(
+      state.map,
+      Number(cmd.payload['start']),
+      Number(cmd.payload['end']),
+    );
+    const track: Track = horizontal ? Track.X : Track.Y;
+    let total = 0;
+    let had = false;
+    for (const t of tiles) {
+      const r = state.signals.remove(t, track, true);
+      if (r.ok) {
+        total += r.cost;
+        had = true;
+      }
+    }
+    if (had) state.spend(total);
+  });
 }

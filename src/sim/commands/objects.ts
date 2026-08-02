@@ -10,8 +10,9 @@ import { registerCommand } from '../command';
 import {
   ObjectType, canBuildObject, objectSpec, PR_BUILD_OBJECT_BASE,
 } from '../objects';
-import { convertRailArea, setRailType } from '../convert';
+import { convertRailArea, convertRoadArea, setRailType } from '../convert';
 import { RailType } from '../rail';
+import { RoadType } from '../road';
 import type { GameState } from '../state';
 
 export function registerObjectCommands(): void {
@@ -86,6 +87,33 @@ export function registerObjectCommands(): void {
     }, from, to, toType as RailType);
     if (!r.ok) return;
     for (const t of r.tiles) setRailType(state.map, t, toType as RailType);
+    state.spend(r.cost);
+  });
+
+  /**
+   * K1: convert_road {from,to | x0,y0,x1,y1, rtt} — see convertRoadArea for
+   * why this always validates but never actually changes a tile today (this
+   * sim has no per-tile road-type field to convert, only the RTT itself).
+   * Still a real command (not a stub): it walks the box, checks ownership and
+   * road/tram presence, and will start converting for real once a second road
+   * type exists.
+   */
+  registerCommand('convert_road', (state, cmd) => {
+    const p = cmd.payload;
+    const from = p['from'] !== undefined
+      ? Number(p['from']) | 0
+      : state.map.tileXY(Number(p['x0']) | 0, Number(p['y0']) | 0);
+    const to = p['to'] !== undefined
+      ? Number(p['to']) | 0
+      : state.map.tileXY(Number(p['x1']) | 0, Number(p['y1']) | 0);
+    const rtt = Number(cmd.payload['rtt'] ?? 0) === 1 ? RoadType.Tram : RoadType.Road;
+    const r = convertRoadArea({
+      map: state.map,
+      buildRailPrice: 0, // unused by the road walk; ConvertContext is shared with convert_rail
+      clearRailPrice: 0,
+      owner: 1,
+    }, from, to, rtt);
+    if (!r.ok) return;
     state.spend(r.cost);
   });
 

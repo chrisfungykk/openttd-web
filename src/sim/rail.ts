@@ -195,6 +195,40 @@ export function getRailType(map: GameMap, t: number): RailType {
   return (map.m8[t]! & 0x3f) as RailType;
 }
 
+/**
+ * K1: RailGroundType (rail_map.h:484-499) — plain-rail ground/fence state,
+ * stored in m4 bits[0:4). `makeRailNormal`/`makeRailDepot` already zero m4,
+ * so Barren=0 is the correct as-built value; `TileLoop_Track` (tileloop.ts's
+ * `trackFenceTileLoop`) advances it to Grass and computes fences from there.
+ */
+export enum RailGroundType {
+  Barren = 0,
+  Grass = 1,
+  FenceNW = 2,
+  FenceSE = 3,
+  FenceSENW = 4,
+  FenceNE = 5,
+  FenceSW = 6,
+  FenceNESW = 7,
+  FenceVert1 = 8,
+  FenceVert2 = 9,
+  FenceHoriz1 = 10,
+  FenceHoriz2 = 11,
+  SnowOrDesert = 12,
+  HalfTileWater = 13,
+  HalfTileSnow = 14,
+}
+
+/** GetRailGroundType — rail_map.h:492-495. */
+export function getRailGroundType(map: GameMap, t: number): RailGroundType {
+  return (map.m4[t]! & 0xf) as RailGroundType;
+}
+
+/** SetRailGroundType — rail_map.h:497-500. */
+export function setRailGroundType(map: GameMap, t: number, rgt: RailGroundType): void {
+  map.m4[t] = (map.m4[t]! & 0xf0) | (rgt & 0xf);
+}
+
 /** MakeRailNormal — rail_map.h:518-530. */
 export function makeRailNormal(map: GameMap, t: number, bits: TrackBits, rt: RailType, owner = 1): void {
   map.setTileType(t, TileType.Railway);
