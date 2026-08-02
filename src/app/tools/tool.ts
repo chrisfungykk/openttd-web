@@ -11,6 +11,7 @@ import type { GameMap } from '../../sim/map';
 import { tilesForDrag, type PlaceMethod, type Tile } from './place';
 import { TOOL_ACTIONS, type Estimate, type ToolAction, type ToolOpts } from './actions';
 import type { BuildGhost } from './ghost';
+import { measurementText, styleForDrag } from '../../ui/highlight';
 
 export interface ToolHost {
   sim: Simulation;
@@ -32,6 +33,14 @@ export interface ToolHost {
    * actually being built (upstream opens that window *after* the drag).
    */
   onPreview?: (kind: string, tiles: Tile[]) => void;
+  /**
+   * J3 (spec 90 §5): upstream's drag measurement — length or area, plus the
+   * height difference across the drag — or null when there is nothing to show
+   * (a one-tile drag, or no drag in progress). Called on every preview and
+   * cleared on commit/cancel, mirroring `ShowMeasurementTooltips` /
+   * `HideMeasurementTooltips` (viewport.cpp:2786-2796).
+   */
+  onMeasure?: (text: string | null) => void;
 }
 
 interface ActiveTool {
@@ -78,6 +87,7 @@ export class ToolController {
     this.dragStart = null;
     this.host.ghost.hide();
     this.host.onCost(null);
+    this.host.onMeasure?.(null);
     this.host.onToolChanged?.(kind);
   }
 
@@ -86,6 +96,7 @@ export class ToolController {
     this.dragStart = null;
     this.host.ghost.hide();
     this.host.onCost(null);
+    this.host.onMeasure?.(null);
     this.host.onToolChanged?.(null);
   }
 
@@ -113,9 +124,28 @@ export class ToolController {
       this.dragStart = null;
       this.host.ghost.hide();
       this.host.onCost(null);
+      this.host.onMeasure?.(null);
     } else {
       this.clearTool();
     }
+  }
+
+  /**
+   * J3 (spec 90 §4): whether the hovered tile is a valid target for the active
+   * tool — upstream's `SetSelectionRed` (viewport.cpp:2256-2260), which each
+   * place-callback sets from its own dry-run so the square turns red *before*
+   * you commit. Null means "no tool, or no opinion": nothing to tint.
+   *
+   * This runs off the same `execute=false` estimate the drag preview uses, so
+   * hover and drag can't disagree about what is buildable. A tool with only a
+   * whole-rect estimator has no single-tile answer, and says so rather than
+   * inventing one from a 1x1 rectangle, which is a different query.
+   */
+  hoverValid(tile: Tile): boolean | null {
+    const a = this.active;
+    if (!a || this.dragStart) return null;
+    if (!a.action.estimate) return null;
+    return a.action.estimate(this.host.sim.state, this.host.map.tileXY(tile.x, tile.y), a.opts).ok;
   }
 
   private coveredTiles(start: Tile, cur: Tile): Tile[] {
@@ -152,6 +182,23 @@ export class ToolController {
     this.host.onPreview?.(this.active!.kind, tiles);
     this.host.ghost.show(tiles, est.ok);
     this.host.onCost(est.ok ? formatCost(est.cost) : (est.error ?? 'Invalid location'));
+    this.host.onMeasure?.(this.measure(start, cur));
+  }
+
+  /**
+   * J3: the drag measurement for the current span. The height lookup is
+   * clamped to the map, because `calcHeightdiff` reads *corner* tiles one past
+   * the drag's own end (viewport.cpp:2968-2977 adds a direction offset before
+   * sampling) and a drag against the map edge would otherwise read off-map.
+   */
+  private measure(start: Tile, cur: Tile): string | null {
+    const m = this.host.map;
+    const heightAt = (x: number, y: number): number =>
+      m.height[m.tileXY(
+        Math.min(Math.max(x, 0), m.sizeX - 1),
+        Math.min(Math.max(y, 0), m.sizeY - 1),
+      )]!;
+    return measurementText(styleForDrag(this.active!.method, start, cur), start, cur, heightAt);
   }
 
   private commit(start: Tile, cur: Tile): void {
@@ -159,6 +206,7 @@ export class ToolController {
     const est = this.estimate(start, cur);
     this.host.ghost.hide();
     this.host.onCost(null);
+    this.host.onMeasure?.(null);
     if (!est.ok) {
       this.host.onError(est.error ?? 'Cannot build here');
       return;

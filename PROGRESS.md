@@ -6768,3 +6768,63 @@ custom-playlist editing UI (model supports it, no window does); main-menu music
 mode and with it `ThemeOnly` selection and `ChangePlaylist`'s `GM_MENU` branch;
 custom-playlist persistence — `customSlots()` produces the saveable 1-based
 form (`SaveCustomPlaylist`, :428-446) but nothing stores it yet.
+
+
+## J3 — Tile highlight, drag measurement, hover validity (Roadmap v5, 2026-08-03)
+
+Spec 31 built the tool FSM and its green/red ghost. What it never ported was
+the rest of upstream's tile-highlight machinery: the hover marker had exactly
+one appearance, and a drag told you what it cost but never how big it was.
+
+**The height difference is the part that was actually missing, not the pretty
+part.** Upstream shows length or area *and* the height difference across the
+drag, and that second number is how a player decides whether a rail line needs
+terraforming before paying for it. Getting it right meant porting
+`CalcHeightdiff` including both of its corner-offset lookup tables, because
+"the height across a drag" depends on which corners the ends touch and that
+differs per direction — a horizontal autorail from a tile's bottom to another's
+top compares SW/S against SE/N. Only the *parity* of the drag length matters,
+which is what the second `flip_style_direction` application corrects.
+
+**Three measurement rules are ported rather than approximated, because each is
+counter-intuitive enough to be "fixed" by accident.** A length of 1 shows
+nothing. Diagonal lines halve their tile count rounding up, so two tiles read
+as length 1 — upstream's own comment is that counting 3 as 2 "feels more
+natural". And a rectangle one tile wide measures its height *as a line*,
+because the rect corner rules compare corners a single-column drag does not
+span. Each of these has a test naming the upstream line it comes from.
+
+**`TileHighlightData` is deliberately not ported.** It is upstream's mutable
+per-viewport global describing an in-progress selection; ours is already
+distributed across the tool FSM (drag start, active method) and the renderer,
+and adding a parallel global would give us two places that can disagree. What
+is ported is the derived state it feeds — style, measurement, tint.
+
+**`hoverValid` returns null, not false, in three cases.** No tool armed, a drag
+already in progress (the ghost owns feedback then), and a tool with only a
+whole-rect estimator. That last one is the one worth stating: asking a rect
+estimator about a 1×1 rectangle is a different question from asking whether a
+tile is a valid target, and answering it anyway would paint tiles red that
+build perfectly well. The red tint otherwise runs off the same `execute=false`
+estimate the drag preview uses, so hover and drag cannot disagree.
+
+The rect height path samples a tile one *past* the drag's own end, so the
+height lookup is clamped to the map — a test drags into the map corner rather
+than trusting that it doesn't matter.
+
+The autorail direction table is ported and tested, and nothing calls it yet:
+our rail tool builds whole tiles in a straight line, so there is no place to
+route a per-piece direction to. It ships now because it is the input that tool
+will need and getting the 16×16 table right is independent of building it.
+
+Gate: typecheck · lint · **38 J3 tests** · full suite 3207/3207 · determinism
+3/3 · main.ts at 2398 of its 2400 cap. Spec `docs/spec/90-tile-highlight.md`.
+
+**Deferred, documented:** `TileHighlightData` as a struct (above);
+`PALETTE_TILE_RED_PULSATING`, which needs palette animation the 3D tier does
+not have; the autorail *tool*, and with it `_AutorailTilehSprite` and
+`DrawAutorailSelection` — the per-slope sprite selection is only meaningful
+with sprites to select; `HT_DIAGONAL` ctrl-drags and their chess-board area
+count, since no place method produces one; the blue coverage tint, which exists
+on the picker but is unset because U3's station preview paints its own overlay;
+and `measure_tooltip` as a setting — ours is always on.

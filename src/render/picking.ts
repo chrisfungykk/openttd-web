@@ -1,11 +1,28 @@
 /**
  * Tile picking — raycast from screen position onto the terrain and
  * resolve to a tile coordinate, plus a highlight marker.
+ *
+ * J3 (spec 90 §4): the marker now carries upstream's three selection colours
+ * rather than always drawing white. Upstream swaps the *palette* of the same
+ * `SPR_SELECT_TILE` sprite (viewport.cpp:914-935): `PAL_NONE` normally,
+ * `PALETTE_SEL_TILE_RED` (772) when the operation is invalid, and
+ * `PALETTE_SEL_TILE_BLUE` (773) for a coverage area. We have no palette
+ * animation, so the line colour stands in for the palette swap — the
+ * *distinction* is what the player reads, and it was missing entirely.
  */
 
 import * as THREE from 'three/webgpu';
 import { GameMap } from '../sim/map';
 import { HEIGHT_STEP } from './terrain';
+
+/** The three selection states upstream's palettes encode. */
+export type HighlightTint = 'normal' | 'red' | 'blue';
+
+const TINT_COLOR: Record<HighlightTint, number> = {
+  normal: 0xffffff, // PAL_NONE — the sprite's own white
+  red: 0xff5c5c, // PALETTE_SEL_TILE_RED (sprites.h:1584)
+  blue: 0x66ccff, // PALETTE_SEL_TILE_BLUE (sprites.h:1585)
+};
 
 export class TilePicker {
   private raycaster = new THREE.Raycaster();
@@ -18,16 +35,27 @@ export class TilePicker {
    * spelled out, so the quad is 4 explicit edges = 8 vertices.
    */
   readonly highlight: THREE.LineSegments;
+  private material: THREE.LineBasicMaterial;
+  private tint: HighlightTint = 'normal';
 
   constructor(private map: GameMap) {
     const geo = new THREE.BufferGeometry();
     geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(8 * 3), 3));
-    this.highlight = new THREE.LineSegments(
-      geo,
-      new THREE.LineBasicMaterial({ color: 0xffffff, linewidth: 2 }),
-    );
+    this.material = new THREE.LineBasicMaterial({ color: TINT_COLOR.normal, linewidth: 2 });
+    this.highlight = new THREE.LineSegments(geo, this.material);
     this.highlight.visible = false;
     this.highlight.renderOrder = 10;
+  }
+
+  /**
+   * `SetSelectionRed` and the coverage path (viewport.cpp:2256-2260, :1186-1191)
+   * collapsed into one setter, since our marker has a single palette slot where
+   * upstream picks one per drawn tile.
+   */
+  setTint(tint: HighlightTint): void {
+    if (this.tint === tint) return;
+    this.tint = tint;
+    this.material.color.setHex(TINT_COLOR[tint]);
   }
 
   /**

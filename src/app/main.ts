@@ -610,6 +610,12 @@ async function startGame(sim: Simulation, veil: HTMLElement, visualTier: VisualT
     display: 'none',
   } as CSSStyleDeclaration);
   container!.appendChild(costLabel);
+  // J3: the drag measurement (`ShowMeasurementTooltips`, viewport.cpp:2786),
+  // same styling as the cost readout and sitting just below it.
+  const measureLabel = costLabel.cloneNode(false) as HTMLDivElement;
+  measureLabel.id = 'tool-measure';
+  measureLabel.style.whiteSpace = 'pre'; // the height-difference line
+  container!.appendChild(measureLabel);
 
   // V2 (spec 43): in-world name plates + floating cost text, HTML overlay.
   const labels = new LabelsOverlay(container!, sim, (x, z) => cam.centerOn(x, z));
@@ -691,6 +697,15 @@ async function startGame(sim: Simulation, veil: HTMLElement, visualTier: VisualT
     },
     onToolChanged: (kind) => {
       cam.panEnabled = kind === null; // a tool owns left-drag while active
+    },
+    // J3 (spec 90 §5): upstream's drag measurement, under the cost readout.
+    // Kept as a second line on the same label rather than a second element —
+    // upstream shows one tooltip at a time and so do we.
+    onMeasure: (text) => {
+      measureLabel.textContent = text ?? '';
+      measureLabel.style.display = text === null ? 'none' : 'block';
+      measureLabel.style.left = `${lastMouse.x + 14}px`;
+      measureLabel.style.top = `${lastMouse.y + 32}px`;
     },
     // U3 (spec 49 §3): a bridge drag re-sizes the open bridge list.
     onPreview: (kind, tiles) => {
@@ -2247,6 +2262,10 @@ async function startGame(sim: Simulation, veil: HTMLElement, visualTier: VisualT
       pendingPick = null;
       if (picked) {
         toolController.onPointerMove(picked);
+        // J3 (spec 90 §4): the hover square turns red over a tile the active
+        // tool cannot build on, from the same dry-run the drag preview uses.
+        const valid = toolController.hoverValid(picked);
+        picker.setTint(valid === false ? 'red' : 'normal');
         // U3 (spec 49 §1): with the station picker's coverage toggle on, the
         // catchment the station *would* have follows the cursor. It runs
         // through the same `plannedTiles` + `catchmentTiles` pair the built
