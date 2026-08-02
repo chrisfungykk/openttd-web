@@ -95,6 +95,14 @@ export class Company {
   bankruptValue = 0;
   bankruptTimeout = 0;
 
+  /**
+   * K4: quarters left before this company may hold another exclusive engine
+   * preview (company_base.h:91). Set to 20 when a preview lapses unbuilt
+   * (`NewVehicleAvailable`, engine.cpp:1093) and decremented once a quarter
+   * (`CompaniesGenStatistics`, economy.cpp:688) — see `decayBlockPreview`.
+   */
+  blockPreview = 0;
+
   constructor(readonly id: number) {}
 }
 
@@ -560,6 +568,48 @@ export function giveMoney(
   from.money -= capped;
   to.money += capped;
   return { ok: true, amount: capped };
+}
+
+/* ------------------------------------------------------------ K4: max loan */
+
+/**
+ * `COMPANY_MAX_LOAN_DEFAULT` (company_base.h:21) is upstream's `INT64_MIN`
+ * sentinel meaning "follow the difficulty setting". `-1` is never a valid
+ * loan cap (the real range is `[0, MAX_LOAN_LIMIT]`), so it is free to reuse
+ * as the sentinel here without a 64-bit type.
+ */
+export const COMPANY_MAX_LOAN_DEFAULT = -1;
+/** `MAX_LOAN_LIMIT` (economy_type.h:215). */
+export const MAX_LOAN_LIMIT = 2000000000;
+/** `LOAN_INTERVAL` (economy_type.h:211) — same value as `GameState.LOAN_INTERVAL`;
+ *  a company max loan is always rounded down to a multiple of it. */
+export const LOAN_ROUNDING_INTERVAL = 10000;
+
+export type SetMaxLoanError = 'no-such-company' | 'out-of-range';
+
+/**
+ * `CmdSetCompanyMaxLoan` (misc_cmd.cpp:125-143) — a Game Script command
+ * upstream (`_current_company != OWNER_DEITY` is rejected); this port has no
+ * separate deity actor, so the caller is responsible for gating who may issue
+ * it. `amount === COMPANY_MAX_LOAN_DEFAULT` resets to the difficulty default
+ * without the range check, exactly as the sentinel does upstream.
+ */
+export function setCompanyMaxLoan(
+  c: Company | null, amount: number, defaultMaxLoan: number,
+): { ok: true } | { ok: false; error: SetMaxLoanError } {
+  if (c === null) return { ok: false, error: 'no-such-company' };
+  if (amount !== COMPANY_MAX_LOAN_DEFAULT && (amount < 0 || amount > MAX_LOAN_LIMIT)) {
+    return { ok: false, error: 'out-of-range' };
+  }
+  c.maxLoan = amount === COMPANY_MAX_LOAN_DEFAULT
+    ? defaultMaxLoan
+    : amount - (amount % LOAN_ROUNDING_INTERVAL);
+  return { ok: true };
+}
+
+/** `CompaniesGenStatistics`'s quarterly `block_preview` decay (economy.cpp:688). */
+export function decayBlockPreview(c: Company): void {
+  if (c.blockPreview !== 0) c.blockPreview--;
 }
 
 /* ---------------------------------------------------------- town transfer */

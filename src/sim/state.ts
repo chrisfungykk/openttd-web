@@ -5,8 +5,10 @@
  * hash walks all of it.
  */
 
-import { SimRandom } from './random';
-import { GameMap } from './map';
+import { SimRandom, Randomizer } from './random';
+import { GameMap, TileType } from './map';
+import { ClearGround, makeClear } from './clear';
+import { DisasterManager, type DisasterHooks } from './disasters';
 import { Prices } from './prices';
 import { Terraformer } from './terraform';
 import { TreeManager } from './trees';
@@ -28,11 +30,12 @@ import { SignManager, LandManager } from './signs';
 import { ObjectManager } from './objects';
 import { GameScriptHost } from './gs_host';
 import { emptyTutorial, type TutorialState } from './scripts/tutorial';
-import { SubsidyManager } from './subsidy';
+import { SubsidyManager, type SubsidyTown } from './subsidy';
+import { EnginePreviewManager, type PreviewEngineInput, type PreviewCompanyInput } from './engine_preview';
 import { NewsManager, NewsType } from './news';
 import { CompanyLedger } from './ledger';
 import {
-  CompanyManager, MAX_COMPANIES, assetValue, companyValueOf, hostileTakeoverValue,
+  CompanyManager, MAX_COMPANIES, assetValue, companyValueOf, hostileTakeoverValue, decayBlockPreview,
   type Company, type CompanyAssets,
 } from './companies';
 import {
@@ -241,6 +244,26 @@ export class GameState {
   subsidyManager: SubsidyManager | null = null;
 
   /**
+   * Disasters (K6, spec 84). Opt-in — null until `enableDisasters()`, so a
+   * default run never constructs the manager at all (own dedicated, salted
+   * RNG; mirrors `IndustryManager.enableDynamicOpen`/`RoadVehicleManager.
+   * enableCrashes` — see disasters.ts's module doc).
+   */
+  disasterManager: DisasterManager | null = null;
+  /** Delegate object wired in `wireTrainHooks` — see disasters.ts's `DisasterHooks`. */
+  disasterHooks!: DisasterHooks;
+  /** Salt XORed into the game seed for the disaster RNG (K6, own stream). */
+  private static readonly DISASTER_SALT = 0x00d15a57;
+
+  /** Turn disasters on (K6) — dedicated RNG, guarded hash/save. */
+  enableDisasters(): void {
+    const rng = new Randomizer();
+    rng.setSeed((this.seed ^ GameState.DISASTER_SALT) >>> 0);
+    this.disasterManager = new DisasterManager(rng);
+    this.disasterManager.enabled = true;
+  }
+
+  /**
    * Turn on vanilla-town completeness (T1): cities, growth-speed setting, house
    * modernization. Must be called before generateTowns so cities exist at
    * worldgen. Off by default → determinism fixtures byte-identical.
@@ -361,6 +384,81 @@ export class GameState {
     this.subsidyManager.onEvent = (kind, s) => {
       this.news.add(NewsType.Subsidies, this.tick, s.srcIndustry, `subsidy_${kind}`);
     };
+  }
+
+  /**
+   * K4: turn on the town/passenger subsidy variants. Requires `enableSubsidies()`
+   * first (same manager, extra offer shapes) — a no-op otherwise, matching the
+   * defensive style of `enableNewTowns()` composing with `enableVanillaTowns()`.
+   */
+  enableSubsidyVariants(): void {
+    this.subsidyManager?.enableSubsidyVariants();
+  }
+
+  /**
+   * K4: town roster for the passenger/town-cargo subsidy variants. Population
+   * and tile are real town.ts state; `produces`/`accepts` are empty because
+   * this sim has no per-house cargo production/acceptance scan (subsidy.cpp:
+   * 279-290/379-389, the `SUBSIDY_TOWN_CARGO_RADIUS` house walk) — so passenger
+   * routes (population + distance only) work fully, town-cargo routes are a
+   * documented no-op until that scan exists.
+   */
+  previewSubsidyTowns(): SubsidyTown[] {
+    return [...this.townManager.towns.values()].map((t) => ({
+      id: t.id, tile: t.xy, population: t.population, produces: [], accepts: [],
+    }));
+  }
+
+  /** Subsidies (K4): opt-in engine previews (own manager, no RNG — see engine_preview.ts). */
+  enginePreviewManager: EnginePreviewManager | null = null;
+
+  enableEnginePreviews(): void {
+    this.enginePreviewManager = new EnginePreviewManager();
+    this.enginePreviewManager.enable();
+    this.enginePreviewManager.onEvent = (o) => {
+      this.news.add(NewsType.NewVehicles, this.tick, 0, `engine_preview_${o.kind}`);
+    };
+  }
+
+  /** Every roster's engines as `EnginePreviewManager` inputs, kind-qualified like `engineNames`. */
+  private previewEngineRoster(): PreviewEngineInput[] {
+    const out: PreviewEngineInput[] = [];
+    for (const e of RAIL_ENGINES) {
+      out.push({ id: `rail:${e.id}`, introDate: e.introDate, isWagon: e.vehType === RailVehType.Wagon });
+    }
+    for (const e of ROAD_ENGINES) out.push({ id: `road:${e.id}`, introDate: e.introDate });
+    for (const e of SHIP_ENGINES) out.push({ id: `ship:${e.id}`, introDate: e.introDate });
+    for (const e of AIRCRAFT_ENGINES) out.push({ id: `air:${e.id}`, introDate: e.introDate });
+    return out;
+  }
+
+  /**
+   * Registry companies as `GetPreviewCompany` candidates (engine.cpp:909-939).
+   * `usesType` has no per-company vehicle-type ledger to consult yet, so every
+   * company qualifies — a documented simplification (see engine_preview.ts).
+   */
+  private previewCompanyRoster(): PreviewCompanyInput[] {
+    return this.companies.all().map((c) => ({
+      id: c.id, performanceHistory: c.ledger.perfHistory[0] ?? 0,
+      usesType: true, blocked: c.blockPreview !== 0,
+    }));
+  }
+
+  /** `EnginesDailyLoop` (engine.cpp:960-998) — advance any open preview offers. */
+  enginePreviewDailyTick(): void {
+    if (!this.enginePreviewManager) return;
+    this.enginePreviewManager.dailyLoop(this.previewEngineRoster(), this.previewCompanyRoster());
+  }
+
+  /** `CalendarEnginesMonthlyLoop` (engine.cpp:1138-1184) — schedule + general release. */
+  enginePreviewMonthlyTick(dateDays: number): void {
+    if (!this.enginePreviewManager) return;
+    this.enginePreviewManager.monthlyLoop(dateDays, this.previewEngineRoster());
+  }
+
+  /** `CompaniesGenStatistics`'s quarterly `block_preview` decay (economy.cpp:688). */
+  enginePreviewQuarterlyDecay(): void {
+    for (const c of this.companies.all()) decayBlockPreview(c);
   }
 
   /**
@@ -609,11 +707,93 @@ export class GameState {
     this.industryManager.onOpen = (ind) => {
       this.news.add(NewsType.IndustryOpen, this.tick, ind.id, `industry_open:${ind.spec.id}`);
     };
+
+    // K6 (spec 84): the delegate object disasters.ts calls into so it never
+    // needs to import industry/road/train/town/watervehicles itself. Built
+    // unconditionally (cheap closures) — only ever *called* by simulation.ts
+    // when `disasterManager` exists, so a disaster-less run pays nothing.
+    this.disasterHooks = {
+      findAirportTile: () => {
+        for (const stationId of this.waterAir.airportType.keys()) {
+          const st = sm.stations.get(stationId);
+          if (st) return st.signTile;
+        }
+        return undefined;
+      },
+      isWaterTile: (tile) => this.map.getTileType(tile) === TileType.Water,
+      isClearOrTreesTile: (tile) => {
+        const tt = this.map.getTileType(tile);
+        return tt === TileType.Clear || tt === TileType.Trees;
+      },
+      clearTile: (tile) => makeClear(this.map, tile, ClearGround.Grass, 0),
+      listRoadVehicles: () => [...this.roadVehicles.vehicles.values()]
+        .filter((rv) => !rv.crashed)
+        .map((rv) => ({ id: rv.id, tile: rv.path[rv.pathIdx] ?? rv.depotTile })),
+      roadVehicleTile: (id) => {
+        const rv = this.roadVehicles.vehicles.get(id);
+        if (!rv || rv.crashed) return undefined;
+        return rv.path[rv.pathIdx] ?? rv.depotTile;
+      },
+      crashRoadVehicle: (id, randomDraw) => this.roadVehicles.crashByDisaster(id, randomDraw),
+      breakdownRoadVehiclesNear: (tile, radiusTiles) =>
+        this.roadVehicles.breakdownRoadVehiclesNear(this.map, tile, radiusTiles),
+      pickBehaviourIndustry: (behaviour, chanceHalf) => {
+        // industrytype.h:59-79 / build_industry.h:1130-1265 — only these two
+        // temperate specs carry AirplaneAttacks/ChopperAttacks (spec 84 top).
+        const specId = behaviour === 'airplane' ? 'oil_refinery' : 'factory';
+        let found: { id: number; tile: number } | undefined;
+        for (const ind of this.industryManager.industries.values()) {
+          if (ind.closed || ind.spec.id !== specId) continue;
+          if (found === undefined || chanceHalf()) found = { id: ind.id, tile: ind.tile };
+        }
+        return found;
+      },
+      industryAtTile: (tile, behaviour) => {
+        if (this.map.getTileType(tile) !== TileType.Industry) return undefined;
+        const ind = this.industryManager.industries.get(this.map.m2[tile]!);
+        if (!ind || ind.closed) return undefined;
+        const specId = behaviour === 'airplane' ? 'oil_refinery' : 'factory';
+        return ind.spec.id === specId ? ind.id : undefined;
+      },
+      industryTownId: (industryId) => {
+        const ind = this.industryManager.industries.get(industryId);
+        if (!ind || ind.closed) return undefined;
+        return this.closestTownIdFor(ind.tile);
+      },
+      // Big-UFO target filter (spec 84 §6, is_valid_target :591-596): front
+      // engine, on a plain rail tile, not crashed. This sim has no distinct
+      // "human-owned-equivalent" ownership tier to exclude (single-company-
+      // oriented commands, same simplification train.ts itself documents) —
+      // a documented scope cut, not an oversight.
+      listBigUfoTargets: () => [...this.trainManager.trains.values()]
+        .filter((t) => t.parts.length > 0 && t.crashCtr === 0 &&
+          this.map.getTileType(t.frontTile) === TileType.Railway)
+        .map((t) => t.frontTile),
+      closestTownId: (tile) => this.closestTownIdFor(tile),
+      listSubsidenceCandidates: () => [...this.industryManager.industries.values()]
+        .filter((ind) => !ind.closed && ind.spec.id === 'coal_mine')
+        .map((ind) => ({ industryId: ind.id, tile: ind.tile })),
+      raiseNews: (ref, text) => this.news.add(NewsType.Accident, this.tick, ref, text),
+    };
   }
 
   /** Turn dynamic industry openings on (opt-in) — dedicated RNG, guarded hash. */
   enableDynamicIndustries(): void {
     this.industryManager.enableDynamicOpen(this.seed);
+  }
+
+  /** `ClosestTownFromTile` (Manhattan, no radius cap — the same distance shape
+   *  town.ts itself uses internally). Used by disasters (K6, spec 84 §6/§8)
+   *  for landing/subsidence news and as the industry existence probe. */
+  private closestTownIdFor(tile: number): number | undefined {
+    let best: number | undefined;
+    let bestDist = Infinity;
+    for (const t of this.townManager.towns.values()) {
+      const d = Math.abs(this.map.tileX(tile) - this.map.tileX(t.xy)) +
+        Math.abs(this.map.tileY(tile) - this.map.tileY(t.xy));
+      if (d < bestDist) { bestDist = d; best = t.id; }
+    }
+    return best;
   }
 
   /**

@@ -6349,3 +6349,48 @@ N4 deferred town growth; cross-GRF new-tile-id resolution (layout gfx 0xFE and
 prop 0x0A's borrow marker); badge storage, consumed for width only; string-table
 resolution for the raw text ids; and the `IndustryLifeType` bitmask
 reconciliation above.
+
+
+## K4 — Economy extras (Roadmap v5, 2026-08-02)
+
+Engine previews, the two missing subsidy variants, max-loan and give-money —
+plus one item that ends by *not* being implemented.
+
+**Company shares are intentionally absent, and now provably so.** Roadmap v5
+asserted upstream removed them in 14.0; this phase verified it rather than
+trusting the claim — zero grep hits for `BuyShareInCompany`,
+`SellShareInCompany`, `CMD_BUY_SHARE` or `CMD_SELL_SHARE` anywhere in the pinned
+15.3 tree. Recorded in five places in `GAP_CODE.md` so a future audit closes the
+row instead of reopening it. A gap that upstream deleted is not a gap.
+
+**Engine previews are deterministic, which was the surprise.** The obvious
+assumption is that the manufacturer picks a company at random. It does not:
+`GetPreviewCompany` selects by best performance history, so the whole cycle —
+pending → preview at `introDate` → available 365 days later, with a 20-day
+accept window — needs no RNG stream and no serialised RNG state, just a boolean
+guard. A phase that had assumed randomness would have added a stream, saved it,
+and been wrong in a way nothing would catch.
+
+**There is no upstream "decline" command.** The preview window's *No* button is a
+local no-op with no networked effect (`engine_gui.cpp:129`) — declining is
+simply not accepting until the 20 days elapse. Ours exposes `decline()` as a
+convenience that is semantically identical to letting the timeout fire, which is
+worth stating because a reader will otherwise look for the command upstream and
+not find it.
+
+**The subsidy variants change the roll, so they are guarded.** With the flag off
+the original `% 8` roll is untouched; with it on, upstream's real
+`RandomRange(16)` three-way split chooses between industry→industry,
+town↔town passengers (population ≥ 400) and town-source cargo (population ≥ 900,
+destination 50/50 town or industry). Both paths are exercised.
+
+Gate: typecheck · lint · **33 K4 tests** · determinism 3/3 · save round-trip ·
+no `SAVE_VERSION` bump (optional fields only; absent when off, so a pre-K4 save
+is byte-identical).
+
+**Deferred, documented:** live per-tick wiring. `simulation.ts` is the only call
+site for the daily and monthly loops and was owned by another in-flight phase, so
+`EnginePreviewManager` and the extended `monthlyLoop` are implemented, guarded
+and reachable from `state.ts` but not yet ticked. A determinism test pins that
+the flags stay inert until whichever phase next edits `simulation.ts` connects
+them — the deferral is therefore visible rather than silent.

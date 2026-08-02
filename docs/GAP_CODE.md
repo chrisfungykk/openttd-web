@@ -190,9 +190,9 @@ Retained from v1; ported-% adjusted where command evidence differs. **Bold** = c
 | Aircraft | aircraft_cmd, airport_movement | watervehicles.ts, data/airport_fta.ts | 75 | **aircraft-tick FTA integration** (7/7 tables transcribed, not driving live movement) | FSM graphs done; tick wiring deferred. |
 | Vehicles: shared/mgmt | vehicle_cmd, order_cmd, timetable_cmd, group_cmd, articulated | orders_edit.ts, timetable.ts, commands/orders.ts | 50 | **rename/refit/service-int/mass-actions ✗, clone-order/order-refit ✗, groups ✗, order_backup ✗** | Order editing (UI-I4) + timetables (V1/V1b). |
 | Autoreplace | autoreplace_cmd | — | none | **whole subsystem ✗** (3 cmds) | Deferred; needs reliability + group rules. |
-| Engines / reliability | engine | data/*_engines.ts | 75 | reliability curve in sim, preview offers (4 engine cmds ✗) | Rosters ported; NewGRF overrides (P14h). |
-| Economy / prices | economy, prices | prices.ts, state.ts, industry.ts, companies.ts | 90 | shares only | Exact prices/inflation/income; S4 added the valuations + bankruptcy clock + CmdBuyCompany. |
-| Subsidies | subsidy | industry/economy | 50 | award/expiry lifecycle detail, CmdCreateSubsidy (GS) | List window exists. |
+| Engines / reliability | engine | data/*_engines.ts | 85 | CmdEngineCtrl (deity allow/forbid, no deity actor in this port) | Rosters ported; NewGRF overrides (P14h). K4: exclusive-preview offer/accept/timeout state machine (EnginePreviewManager) + CmdWantEnginePreview, opt-in. |
+| Economy / prices | economy, prices | prices.ts, state.ts, industry.ts, companies.ts | 95 | — (shares n/a, removed upstream 14.0) | Exact prices/inflation/income; S4 added the valuations + bankruptcy clock + CmdBuyCompany; K4 added CmdSetCompanyMaxLoan + engine previews. |
+| Subsidies | subsidy | subsidy.ts | 70 | CmdCreateSubsidy (GS), town-cargo house-scan + percent-transported throttle | List window exists. K4: town↔town passenger + town-source cargo variants (opt-in, `subsidyVariantsEnabled`), matching upstream's 1/8+1/16+1/16 monthly roll. |
 | Cargo distribution | linkgraph/ (8), cargomonitor | linkgraph.ts, link_refresh.ts, station.ts | 90 | MCF tuning depth, cargomonitor | **S1** demand/MCF/flow solver, **D2** link refresher (predicted links, per-edge travel time); UI S2 + D4. |
 | Towns | town_cmd, townname | town.ts, town_tiers.ts | 75 | **CmdRenameTown/Expand/Delete/PlaceHouse ✗**, growth bridges (T7) | Cities/layouts/multi-tile (T5-6); spec 10. |
 | Industries | industry_cmd | industry.ts, data/industries.ts | 75 | non-temperate rosters, SetProduction (editor/GS) | Temperate + dynamic; production model. |
@@ -200,7 +200,7 @@ Retained from v1; ported-% adjusted where command evidence differs. **Bold** = c
 | Disasters | disaster_vehicle | disasters.ts | 75 | some sub-type choreography | Scheduler + subsidence (P17c); spec 21. |
 | Signs / land | signs_cmd, misc_cmd | signs.ts, commands/signs.ts | 75 | **CmdMoveSign ✗** | Signs + owned-land (B6). |
 | Cheats / console | cheat, console_cmds | cheats.ts, console.ts | 75 | some console cmds, cheat-window cheats | Money cheat + console (P17b); spec 20. |
-| Company | company_cmd | state.ts, companies.ts | 85 | allowlist/network ctrl actions, shares, HQ relocate | S4: registry, bankruptcy clock, takeover rotation, buyout, face/colour/rename/give-money. |
+| Company | company_cmd | state.ts, companies.ts | 90 | allowlist/network ctrl actions, HQ relocate (shares n/a, removed upstream 14.0) | S4: registry, bankruptcy clock, takeover rotation, buyout, face/colour/rename/give-money. K4: CmdSetCompanyMaxLoan, engine previews. |
 | Groups | group_cmd | — | none | **whole subsystem ✗** (8 cmds) | Fleet grouping absent. |
 | Timetable (player edit) | timetable_cmd | timetable.ts, timetable_edit.ts, commands/timetable.ts | 90 | per-leg speed *enforcement*, unbunching | S5: 5 edit commands, timetabled/measured split, autofill, WC_VEHICLE_TIMETABLE. |
 
@@ -238,13 +238,13 @@ All other v1 subsystem assessments held under function-level scrutiny. The v1 *s
 **Sim-core parity high** (most subsystems 50–full). Corrected whole-subsystem absences (canals removed) — **status re-checked 2026-08-02 at v0.79.0-d12**:
 - ~~`linkgraph/` — **cargodist absent** (biggest sim-feel gap)~~ — **shipped S1** (solver) + **D2** (link refresher); UI S2 + D4.
 - ~~**autoreplace** (3 cmds), **vehicle groups** (8 cmds)~~ — shipped v0.41.1 / v0.41.0.
-- **company shares** (CmdBuyShareInCompany / CmdSellShareInCompany) — **still absent**. Bankruptcy, buyout and the face/colour/rename/give-money commands shipped in S4 (v0.61.0-s4).
+- ~~**company shares** (CmdBuyShareInCompany / CmdSellShareInCompany)~~ — **intentionally absent, not a gap**: upstream deleted the whole share mechanic in 14.0 (`CMD_BUY_SHARE_IN_COMPANY`/`CMD_SELL_SHARE_IN_COMPANY` and both handlers are gone; grepping `BuyShareInCompany|SellShareInCompany|CMD_BUY_SHARE|CMD_SELL_SHARE` across `ref/openttd/src` at the pinned 15.3 commit `14ec60f2` returns zero matches). There is no upstream source to port at the pinned version, so this row does not need re-opening. Bankruptcy, buyout and the face/colour/rename/give-money commands shipped in S4 (v0.61.0-s4); max-loan and give-money's remaining validation gaps closed in K4.
 - ~~**generic objects** (2 cmds)~~ — shipped S6.
 - ~~**vehicle-management commands**~~ — shipped v0.40.0; only **CmdConvertRoad** remains of that cluster (convert-rail shipped S6, and D5 extended it over tunnels/bridges).
 - ~~`.sav` import **slice 2**~~ — shipped S6; **OTTX (lzma) still unsupported**, and imported vehicles/orders are counted but not placed.
 - ~~**aircraft-tick FTA integration**~~ — shipped S3.
 
-**Genuinely open, in scope**: company shares (2), `CmdConvertRoad`, the rename family (station/town/depot/engine), `CmdRemoveRoadStop`, `CmdOpenCloseAirport`, `CmdMoveRailVehicle`, `CmdForceTrainProceed`, `.sav` OTTX.
+**Genuinely open, in scope**: `CmdConvertRoad`, the rename family (station/town/depot/engine), `CmdRemoveRoadStop`, `CmdOpenCloseAirport`, `CmdMoveRailVehicle`, `CmdForceTrainProceed`, `.sav` OTTX. (Company shares are **not** in this list — upstream removed the mechanic in 14.0; see §2's Company/Economy rows.)
 
 **Intentional substitutions** (not missing): Three.js vs blitters; QuickJS+JS vs Squirrel; own save vs SlXvXX; A* vs YAPF; TS strings vs lang/string-id.
 
@@ -303,5 +303,5 @@ Whole-subsystem absences remaining, in descending density:
    feature needs its own property table and variable scope.
 2. **Script sandbox** — the QuickJS host runs trusted scripts only; untrusted GS
    execution is the recorded deferral from P3.
-3. **Company shares** (2 commands) and the rename family (4 commands).
+3. The rename family (4 commands). (Company shares dropped from this list — upstream removed `CmdBuyShareInCompany`/`CmdSellShareInCompany` in 14.0; nothing to port at the pinned 15.3 commit.)
 4. `.sav` **OTTX/lzma** and placing imported vehicles/orders.

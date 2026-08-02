@@ -2,7 +2,10 @@
  * Company lifecycle commands (S4, spec 58) — `CmdBuyCompany`
  * (economy.cpp:2013-2060), `CmdSetCompanyManagerFace` (company_cmd.cpp:1057),
  * `CmdSetCompanyColour` (:1094), `CmdRenameCompany` (:1193) and `CmdGiveMoney`
- * (:1316).
+ * (:1316). K4 adds `CmdSetCompanyMaxLoan` (misc_cmd.cpp:125-143) and the
+ * engine-preview accept/decline commands (`CmdWantEnginePreview`,
+ * engine.cpp:1039-1047; decline is a non-upstream convenience, see
+ * `EnginePreviewManager.decline`).
  *
  * All of them no-op unless `state.companiesEnabled`, so the corpus is untouched
  * and a replay that predates S4 behaves identically.
@@ -11,7 +14,7 @@
 import { registerCommand } from '../command';
 import {
   buyCompany, checkTakeoverVehicleLimit, setCompanyColour, renameCompany, renamePresident,
-  giveMoney, isValidFace, transferTownRatings, RemoveReason, type Company,
+  giveMoney, isValidFace, transferTownRatings, RemoveReason, setCompanyMaxLoan, type Company,
 } from '../companies';
 import { faceVarsFor } from '../data/company_faces';
 import type { GameState } from '../state';
@@ -120,5 +123,37 @@ export function registerCompanyCommands(): void {
     const to = state.companies.get(Number(cmd.payload['dest']));
     const r = giveMoney(from, to, Number(cmd.payload['amount']) | 0);
     if (r.ok && from.id === 0) state.money = from.money;
+  });
+
+  // K4: set_company_max_loan {company, amount}. Upstream is Game-Script-only
+  // (`_current_company != OWNER_DEITY` rejected, misc_cmd.cpp:129); this port
+  // has no separate deity actor, so any caller may target any company id — the
+  // same "no per-command ownership gate" precedent as commands/gs.ts.
+  registerCommand('set_company_max_loan', (state, cmd) => {
+    if (!state.companiesEnabled) return;
+    const target = state.companies.get(Number(cmd.payload['company']));
+    const r = setCompanyMaxLoan(target, Number(cmd.payload['amount']) | 0, state.maxLoan);
+    if (r.ok && target && target.id === 0) state.maxLoan = target.maxLoan;
+  });
+
+  // K4: want_engine_preview {kind, id}. `CmdWantEnginePreview` (engine.cpp:1039-1047):
+  // only the company currently holding the exclusive offer may accept it.
+  registerCommand('want_engine_preview', (state, cmd) => {
+    if (!state.companiesEnabled || !state.enginePreviewManager) return;
+    const c = state.localCompany;
+    if (!c) return;
+    const engineKey = `${String(cmd.payload['kind'] ?? 'rail')}:${Number(cmd.payload['id']) | 0}`;
+    state.enginePreviewManager.accept(engineKey, c.id);
+  });
+
+  // K4: decline_engine_preview {kind, id}. Non-upstream — see
+  // `EnginePreviewManager.decline`'s doc comment for why there is no real
+  // `CmdDecline*` to port and what this stands in for.
+  registerCommand('decline_engine_preview', (state, cmd) => {
+    if (!state.companiesEnabled || !state.enginePreviewManager) return;
+    const c = state.localCompany;
+    if (!c) return;
+    const engineKey = `${String(cmd.payload['kind'] ?? 'rail')}:${Number(cmd.payload['id']) | 0}`;
+    state.enginePreviewManager.decline(engineKey, c.id);
   });
 }

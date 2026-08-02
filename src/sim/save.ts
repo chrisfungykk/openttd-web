@@ -19,6 +19,7 @@ import { applyGrfToState } from './newgrf_apply';
 import type { VehicleBreakdown } from './breakdown';
 import type { EconomyEntry } from './ledger';
 import type { Subsidy } from './subsidy';
+import type { EngineState } from './engine_preview';
 import { RoadVehicle, bumpRvIds, type RoadVehManagerState } from './road';
 import { Ship, Aircraft, bumpWaterAirIds, type WaterAirManagerState } from './watervehicles';
 import { ROAD_ENGINES } from './data/road_engines';
@@ -26,6 +27,7 @@ import { SHIP_ENGINES, AIRCRAFT_ENGINES } from './data/water_air_engines';
 import { DEFAULT_GROUP, type GroupManagerState } from './groups';
 import { Company } from './companies';
 import type { AutoreplaceSettings, EngineRenew } from './autoreplace';
+import type { DisasterManagerSave } from './disasters';
 
 // Version 4 (P13c) persists road vehicles / ships / aircraft, which were hashed
 // but not saved (save→load previously lost every non-train vehicle).
@@ -58,6 +60,11 @@ import type { AutoreplaceSettings, EngineRenew } from './autoreplace';
 // v12 (K1): per-station `airportClosed` (CmdOpenCloseAirport) + the top-level
 // `fencesEnabled` opt-in flag (farmland UpdateFences / rail TileLoop_Track
 // fences). Pre-v12 saves load with every airport open and fences off.
+// K4 rides along inside v12 as optional fields (no version bump needed): the
+// engine-preview manager state (`enginePreview`, absent = feature off), each
+// company's `blockPreview` counter (absent = 0), and the subsidy manager's
+// `variantsEnabled` flag + each `Subsidy`'s optional `srcIsTown`/`dstIsTown`
+// (absent = the pre-K4 industry-only shape). A v12 save simply lacks them.
 export const SAVE_VERSION = 12;
 /** Oldest save version this build can load. */
 const MIN_SAVE_VERSION = 4;
@@ -142,8 +149,18 @@ interface SaveData {
   waterAirMeta?: WaterAirManagerState;
   /** Quarterly company economy ledger (P12c) — observational, restored verbatim. */
   ledger: { cur: EconomyEntry; old: EconomyEntry[]; numValid: number; valueHistory?: number[]; perfHistory?: number[] };
-  /** Subsidy offers/awards + dedicated RNG state (P9c); present only when enabled. */
-  subsidies?: { subsidies: Subsidy[]; rngState: [number, number] } | undefined;
+  /**
+   * Subsidy offers/awards + dedicated RNG state (P9c); present only when enabled.
+   * K4: `variantsEnabled` + each `Subsidy`'s optional `srcIsTown`/`dstIsTown` are
+   * absent in a pre-K4 save, which restores with the town/passenger variants off.
+   */
+  subsidies?: { subsidies: Subsidy[]; rngState: [number, number]; variantsEnabled?: boolean | undefined } | undefined;
+  /**
+   * K4: engine-preview manager state; present only once `enableEnginePreviews()`
+   * has been called. No dedicated RNG (the manager is deterministic — see
+   * engine_preview.ts), so only the per-engine offer state needs persisting.
+   */
+  enginePreview?: { enabled: boolean; engines: [string, EngineState][] } | undefined;
   /** Vanilla-towns manager state (T1); present only when the flag is on. */
   townMeta?: { growthSpeed: number; extRngState: [number, number] } | undefined;
   /** New Towns (T2) opt-in flag; present only when the flag is on. */
@@ -194,9 +211,17 @@ interface SaveData {
       livery: import('./companies').Livery[];
       monthsOfBankruptcy: number; bankruptAsked: number;
       bankruptValue: number; bankruptTimeout: number;
+      /** K4: quarters left before another exclusive engine preview (absent = 0). */
+      blockPreview?: number | undefined;
       ledger: { cur: EconomyEntry; old: EconomyEntry[]; numValid: number; valueHistory: number[]; perfHistory: number[] };
     }[];
   } | undefined;
+  /**
+   * K6 (spec 84): disaster-manager state (schedule delay, dedicated RNG, live
+   * vehicles); present only once `enableDisasters()` has been called. A v12
+   * save simply lacks it, which restores to "off, no disasters in flight".
+   */
+  disasters?: DisasterManagerSave | undefined;
 }
 
 export function saveGame(sim: Simulation): Uint8Array {
@@ -498,6 +523,7 @@ export function saveGame(sim: Simulation): Uint8Array {
           livery: c.livery.map((l) => ({ ...l })),
           monthsOfBankruptcy: c.monthsOfBankruptcy, bankruptAsked: c.bankruptAsked,
           bankruptValue: c.bankruptValue, bankruptTimeout: c.bankruptTimeout,
+          blockPreview: c.blockPreview || undefined,
           ledger: {
             cur: c.ledger.cur, old: c.ledger.old, numValid: c.ledger.numValid,
             valueHistory: c.ledger.valueHistory, perfHistory: c.ledger.perfHistory,
@@ -505,6 +531,12 @@ export function saveGame(sim: Simulation): Uint8Array {
         })),
       }
       : undefined,
+    // K4: only written once `enableEnginePreviews()` has run.
+    enginePreview: s.enginePreviewManager ? s.enginePreviewManager.serialize() : undefined,
+    // K6: only written once `enableDisasters()` has run (or a disaster is
+    // mid-flight from before it was disabled again — serialize() itself
+    // decides, see disasters.ts).
+    disasters: s.disasterManager ? s.disasterManager.serialize() : undefined,
   };
 
   return deflateSync(strToU8(JSON.stringify(data)));
@@ -880,6 +912,7 @@ export function loadGame(bytes: Uint8Array): Simulation {
       c.bankruptAsked = cd.bankruptAsked;
       c.bankruptValue = cd.bankruptValue;
       c.bankruptTimeout = cd.bankruptTimeout;
+      c.blockPreview = cd.blockPreview ?? 0;
       c.ledger.cur = cd.ledger.cur;
       c.ledger.old = cd.ledger.old;
       c.ledger.numValid = cd.ledger.numValid;
@@ -915,6 +948,19 @@ export function loadGame(bytes: Uint8Array): Simulation {
   if (data.subsidies) {
     s.enableSubsidies();
     s.subsidyManager!.restore(data.subsidies);
+  }
+
+  // K4: engine previews — deterministic, no RNG to seed, just the offer state.
+  if (data.enginePreview) {
+    s.enableEnginePreviews();
+    s.enginePreviewManager!.restore(data.enginePreview);
+  }
+
+  // K6 (spec 84): disasters — recreate the manager (own RNG) then restore
+  // schedule + live vehicles.
+  if (data.disasters) {
+    s.enableDisasters();
+    s.disasterManager!.restore(data.disasters);
   }
 
   s.trainManager.signalsDirty = true;
