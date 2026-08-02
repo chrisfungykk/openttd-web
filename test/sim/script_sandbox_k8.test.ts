@@ -151,7 +151,13 @@ describe('script sandbox (K8)', () => {
       expect((caught as ScriptTerminatedError).reason).toBe('memory');
       expect(sandbox.isDead).toBe(true);
       sandbox.dispose();
-    });
+      // Filling the heap to its limit costs seconds, not milliseconds: QuickJS
+      // runs a full GC each time an allocation would cross the cap, and only
+      // reports `out of memory` once collection fails to free anything. The
+      // wall time scales with the host machine, so this needs a budget well
+      // above vitest's 5s default — the other budget tests trip an interrupt
+      // counter instead and finish in under a second.
+    }, 30_000);
 
     it('terminates unbounded recursion instead of a native stack overflow', async () => {
       const host = new GameScriptHost();

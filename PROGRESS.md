@@ -6644,3 +6644,67 @@ yet — there is no ingestion pipeline, which spec 15 already recorded as deferr
 — so `AudioBus.loadCatalogue` is a ready hook and nothing is audible in the
 running game. The bus subscription, the pan/volume path and the gesture-unlock
 are complete and tested; what is missing is the asset, not the wiring.
+
+
+## K7 — `.sav` import completion: OTTX, version gate, vehicles + orders (Roadmap v5, 2026-08-03)
+
+Spec 34 (E4) got the container, the map and towns; S6 added stations,
+industries and companies. This closes the three things both left open, and two
+of them turned out to be correctness bugs rather than missing features.
+
+**The importer had no version floor or ceiling, and that was the quiet one.**
+The chunk reader has no compiled struct descriptors at all — it reads whatever
+the self-describing table header declares. That design only works from
+`SLV_TABLE_CHUNKS` (295) onward; feed it a pre-295 save and there is no header
+to read, so it parses garbage into a plausible-looking world instead of
+failing. The ceiling matters for the same reason in the other direction: every
+field-offset citation in `sav_import.ts` is pinned to 15.3 (`14ec60f2`), whose
+`SAVEGAME_VERSION` is 362, and a newer save may have moved fields underneath
+those offsets. Both bounds are now hard errors naming the range.
+
+**The order chunk was the wrong one.** Slice 1 counted `ORDR`. Since
+`SLV_105`, orders are owned by an `OrderList` and `ORDR` survives only as a
+`CH_READONLY` chunk that no save in our supported range ever writes — so
+reading it would have found an empty chunk in every real file and reported "0
+orders" as though that were the file's content, indistinguishable from a save
+that genuinely has none. The source is `ORDL`, a plain `CH_TABLE` whose record
+position *is* the `OrderListID`, matching the index-is-the-join convention
+`STNS`/`INDY` already use.
+
+**`src/sim/lzma.ts` is not a port, and the header says so in the first
+paragraph.** OpenTTD contains no lzma codec — it links liblzma and calls
+`lzma_easy_encoder`. So there is nothing upstream to be faithful *to*, and the
+decoder instead follows the public xz file-format spec (Collin) and the LZMA
+SDK range coder (Pavlov, public domain). Scope is narrowed to exactly the shape
+that one API call emits: one Stream, one Block, one LZMA2 filter, no filter
+chains — Index and Footer unparsed, CRC32 read but not verified. Anything else
+fails with a specific error rather than decoding partially. Fixtures are real
+`xz -2 -C crc32` bytes, not round-trips through an encoder we don't have, which
+is the only way a wrong bit-tree offset could have been caught by a test that
+is otherwise self-consistent with its own mistake.
+
+**Vehicles are placed conservatively on purpose.** Upstream stores a train as a
+chain of per-unit `Vehicle` records; our `Train` is a whole consist. Only the
+chain's front engine (`GVSF_FRONT`) becomes a `Train`, only if its
+`engine_type` joins a roster entry and only if its tile is a rail depot tile —
+a train reconstructed mid-track with no path state is a broken train, and a
+broken train is worse than a skipped one. The wagon chain is not rebuilt. All
+of that is visible rather than silent: `seen` counts what the file contained,
+`imported` counts what was placed, and the gap between them is exactly the set
+of records these rules skipped.
+
+The one gap worth naming: dropping an unmodelled order type does **not**
+renumber a conditional order's `skipTo` elsewhere in the same list, so a mixed
+list can end up jumping to the wrong index. The fix is a remap pass over the
+surviving indices, which is worth writing when the unmodelled types get
+modelled and not before.
+
+Also fixed while gating: K8's memory-budget test had no explicit timeout and
+took ~9s against vitest's 5s default, because filling a 2 MiB QuickJS heap runs
+a full GC per near-limit allocation and only reports `out of memory` once
+collection frees nothing. The other budget tests trip an interrupt counter and
+finish in under a second; this one now carries a 30s budget and a comment
+saying why it is the odd one out.
+
+Gate: typecheck · lint · **11 K7 tests** · full suite 3169/3169 · determinism
+3/3. Spec `docs/spec/88-sav-import-lzma.md`.

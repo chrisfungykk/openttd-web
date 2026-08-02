@@ -1,7 +1,9 @@
 /**
  * Upstream OpenTTD `.sav` importer — slice 1 (E4): container + chunk framing +
- * map import + towns/industries/companies (scalar fields). Vehicles, orders,
- * stations and full struct fidelity are slice 2.
+ * map import + towns/industries/companies (scalar fields). Slice 2 (S6, spec
+ * 60 §5) added stations + industries + companies. K7 (spec 88) closes the
+ * remaining gaps: OTTX (lzma) decompression, a supported-version statement,
+ * and best-effort vehicle/order placement.
  *
  * Faithful to ref/openttd @ 15.3 (14ec60f2) `src/saveload/*`:
  *  - container header + compression tags: saveload.cpp:2809-2811, 3095-3113
@@ -12,9 +14,13 @@
  *  - map chunks (MAPS dims + MAPT/H/O/2/M3LO/M3HI/5/E/7/8): map_sl.cpp (whole)
  *  - CITY/INDY/PLYR chunk ids + fields: town_sl.cpp:332, industry_sl.cpp:152,
  *    company_sl.cpp:552
+ *  - VEHS (front-engine trains only) + ORDL (order lists): vehicle_sl.cpp:
+ *    645-810, 1095-1100; order_sl.cpp:161-294; order_type.h, order_base.h
+ *    (bit-packed type/flags/dest fields)
  *
- * Pure + DOM-free: zlib (OTTZ) via fflate. lzma (OTTX) is deferred (slice 2).
- * Spec: docs/spec/34-sav-import.md.
+ * Pure + DOM-free: zlib (OTTZ) via fflate; lzma (OTTX) via the vendored
+ * pure-TS decoder in ./lzma (not OpenTTD source — see its header).
+ * Spec: docs/spec/34-sav-import.md (slice 1), docs/spec/88-sav-import-lzma.md (K7).
  */
 
 import { inflateSync } from 'fflate';
@@ -23,6 +29,14 @@ import { Town } from './town';
 import { Station } from './station';
 import { Industry } from './industry';
 import { INDUSTRY_SPECS } from './data/industries';
+import { xzDecode } from './lzma';
+import { Train, type TrainOrder, type OrderCondVariable, type OrderCondOp } from './train';
+import { RAIL_ENGINES } from './data/rail_engines';
+import { getRailTileType, RailTileType } from './rail';
+
+/** SAVEGAME_VERSION range this importer accepts (spec 88 §1). */
+const MIN_SAVEGAME_VERSION = 295; // SLV_TABLE_CHUNKS — self-describing table headers, which the parser above requires.
+const MAX_SAVEGAME_VERSION = 362; // SAVEGAME_VERSION pinned at ref/openttd @ 15.3 (14ec60f2).
 
 // SLE_FILE_* (saveload.h:640-655).
 const F_END = 0, F_I8 = 1, F_U8 = 2, F_I16 = 3, F_U16 = 4, F_I32 = 5,
@@ -145,8 +159,12 @@ const tag = (n: number): string =>
   String.fromCharCode((n >>> 24) & 0xff, (n >>> 16) & 0xff, (n >>> 8) & 0xff, n & 0xff);
 
 /**
- * Parse a `.sav` container into decoded chunks. Throws on OTTX (lzma) — that
- * decompressor is slice 2.
+ * Parse a `.sav` container into decoded chunks. Decodes all three container
+ * tags (OTTN/OTTZ/OTTX — none/zlib/lzma). Rejects versions outside
+ * [MIN_SAVEGAME_VERSION, MAX_SAVEGAME_VERSION]: below that, the save predates
+ * the self-describing table-header format the chunk reader above requires;
+ * above it, it postdates the upstream commit this importer (and every
+ * field-offset citation in this file) is pinned to (spec 88 §1).
  */
 export function parseSav(file: Uint8Array): SavContainer {
   // Header: 4-char tag + u32 (version<<16 | minor<<8). saveload.cpp:3095-3113.
@@ -155,12 +173,19 @@ export function parseSav(file: Uint8Array): SavContainer {
   const raw = hdr.u32();
   const version = (raw >>> 16) & 0xffff;
   const minor = (raw >>> 8) & 0xff;
+  if (version < MIN_SAVEGAME_VERSION || version > MAX_SAVEGAME_VERSION) {
+    throw new Error(
+      `unsupported savegame version ${version} (this importer supports ` +
+      `${MIN_SAVEGAME_VERSION}-${MAX_SAVEGAME_VERSION}, i.e. SLV_TABLE_CHUNKS ` +
+      'through the SAVEGAME_VERSION pinned at ref/openttd 15.3 14ec60f2)',
+    );
+  }
   let compression: SavContainer['compression'];
   let body: Uint8Array;
   const rest = file.subarray(8);
   if (tagStr === 'OTTN') { compression = 'none'; body = rest; }
   else if (tagStr === 'OTTZ') { compression = 'zlib'; body = inflateSync(rest); }
-  else if (tagStr === 'OTTX') { throw new Error('OTTX (lzma) savegames are slice 2 — not yet supported'); }
+  else if (tagStr === 'OTTX') { compression = 'lzma'; body = xzDecode(rest); }
   else throw new Error(`not an OpenTTD savegame (tag ${JSON.stringify(tagStr)})`);
 
   const r = new Reader(body);
@@ -227,11 +252,76 @@ export interface SavImportResult {
     companies: number;
   };
   /**
-   * Records present in the file but deliberately not placed \u2014 vehicles and
-   * orders, whose upstream structs are keyed to a map layout and roster that
-   * are not ours (spec 60 \u00a76).
+   * Records present in the file but not placed \u2014 wagons/articulated parts
+   * (only front engines become a `Train`), trains whose engine id doesn't
+   * join a roster entry, trains not resting on a rail depot tile, and orders
+   * of a type this importer doesn't model (spec 88 \u00a74).
    */
   seen: { vehicles: number; orders: number };
+}
+
+/** GB(x, offset, bits) \u2014 bitfield extraction (order_base.h accessor macro). */
+function gb(x: number, offset: number, bits: number): number {
+  return (x >>> offset) & ((1 << bits) - 1);
+}
+
+/**
+ * Decode one upstream Order record (order_sl.cpp:220-228 field list) into our
+ * `TrainOrder` shape, or null if this importer doesn't model that order type.
+ * Bit layouts: order_type.h (OrderType/OrderLoadType/OrderUnloadType/
+ * OrderConditionVariable/OrderConditionComparator), order_base.h:85-190
+ * (GetType/GetLoadType/GetUnloadType/GetConditionVariable/GetConditionValue/
+ * GetConditionComparator/GetConditionSkipToOrder accessors).
+ */
+function decodeOrder(o: Record<string, unknown>): TrainOrder | null {
+  const type = Number(o['type'] ?? 0);
+  const flags = Number(o['flags'] ?? 0);
+  const dest = Number(o['dest'] ?? 0);
+  const otype = gb(type, 0, 4);
+
+  if (otype === 1) { // OT_GOTO_STATION
+    const loadType = gb(flags, 4, 3);
+    const unloadType = gb(flags, 0, 3);
+    const order: TrainOrder = { type: 'goto_station', tile: dest };
+    if (loadType === 2 || loadType === 3) order.fullLoad = true; // FullLoad / FullLoadAny
+    if (loadType === 4) order.noLoad = true; // NoLoad
+    if (unloadType === 4) order.noUnload = true; // NoUnload
+    if (unloadType === 2) order.transfer = true; // Transfer
+    const waitTime = Number(o['wait_time'] ?? 0);
+    const travelTime = Number(o['travel_time'] ?? 0);
+    if (waitTime > 0) order.waitTime = waitTime;
+    if (travelTime > 0) order.travelTime = travelTime;
+    const maxSpeed = Number(o['max_speed'] ?? 0xffff);
+    if (maxSpeed !== 0xffff) order.maxSpeed = maxSpeed;
+    // refit_cargo (a raw upstream CargoID byte) has no join to our string cargo
+    // ids \u2014 dropped, matching K3's own "no central cargo-id registry" note
+    // in orders_edit.ts.
+    return order;
+  }
+
+  if (otype === 7) { // OT_CONDITIONAL
+    const condVarRaw = gb(dest, 11, 5);
+    const condValue = gb(dest, 0, 11);
+    const comparator = gb(type, 5, 3);
+    const condVars: OrderCondVariable[] = ['load_percentage', 'reliability', 'max_speed'];
+    const condVariable: OrderCondVariable = condVars[condVarRaw] ?? 'unconditionally';
+    const condOps: OrderCondOp[] = ['eq', 'ne', 'lt', 'le', 'gt', 'ge', 'is_true', 'is_false'];
+    const condOp: OrderCondOp = condOps[comparator] ?? 'is_true';
+    return {
+      type: 'conditional',
+      tile: 0,
+      condVariable,
+      condOp,
+      condValue,
+      skipTo: flags, // GetConditionSkipToOrder(): the whole flags byte.
+    };
+  }
+
+  // OT_GOTO_DEPOT / OT_LOADING / OT_LEAVESTATION / OT_DUMMY / OT_GOTO_WAYPOINT /
+  // OT_IMPLICIT / OT_NOTHING: not modelled by TrainOrder. Dropping an order
+  // here does not renumber any conditional order's skipTo elsewhere in the
+  // same list \u2014 a documented gap (spec 88 \u00a74).
+  return null;
 }
 
 /**
@@ -347,11 +437,73 @@ export function importSav(file: Uint8Array): SavImportResult {
     if (c0) { sim.state.money = c0.money; sim.state.loan = c0.loan; }
   }
 
-  // Vehicles + orders (VEHS / ORDR) are counted but not placed: our vehicle
-  // classes are keyed to our own map layout and roster, and a half-placed train
-  // is worse than none. Documented in spec 60 6.
-  const vehCount = (c.chunks.get('VEHS')?.records ?? []).length;
-  const ordCount = (c.chunks.get('ORDR')?.records ?? []).length;
+  // Order lists (ORDL, order_sl.cpp:251-294). Modern (SLV_105+) saves own
+  // orders on the OrderList, not the vehicle, so this — not the deprecated
+  // CH_READONLY ORDR chunk our version range never writes — is the source.
+  // ORDL is a plain (non-sparse) CH_TABLE, so record position === OrderListID,
+  // exactly like STNS/INDY's index-is-the-join convention above.
+  const ordlRecs = c.chunks.get('ORDL')?.records ?? [];
+  let ordSeenCount = 0;
+  const orderLists: TrainOrder[][] = ordlRecs.map((rec) => {
+    const raw = (rec['orders'] as Record<string, unknown>[] | undefined) ?? [];
+    ordSeenCount += raw.length;
+    const out: TrainOrder[] = [];
+    for (const o of raw) {
+      const decoded = decodeOrder(o);
+      if (decoded) out.push(decoded);
+    }
+    return out;
+  });
+
+  // Vehicles (VEHS, vehicle_sl.cpp:645-810,1095-1100). Upstream stores a train
+  // as a chain of per-unit Vehicle records linked by `next`; our Train is a
+  // whole consist, so only the chain's front engine (subtype bit GVSF_FRONT =
+  // vehicle_base.h:82-83,913-915) becomes a `Train`, with a single roster part
+  // for its `engine_type` — the wagon chain itself is not reconstructed
+  // (documented gap, spec 88 §4).
+  const vehRecs = c.chunks.get('VEHS')?.records ?? [];
+  let vehiclesPlaced = 0;
+  let ordersPlaced = 0;
+  const GVSF_FRONT = 1; // HasBit(subtype, 0)
+  const VEH_TRAIN = 0;
+  vehRecs.forEach((rec) => {
+    if (Number(rec['type'] ?? -1) !== VEH_TRAIN) return;
+    const trainList = rec['train'] as Record<string, unknown>[] | undefined;
+    const common = trainList?.[0]?.['common'] as Record<string, unknown>[] | undefined;
+    const cv = common?.[0];
+    if (!cv) return;
+    if ((Number(cv['subtype'] ?? 0) & GVSF_FRONT) === 0) return; // wagon/articulated part, not a front engine
+
+    const tile = Number(cv['tile'] ?? 0);
+    if (tile <= 0 || tile >= size || getRailTileType(m, tile) !== RailTileType.Depot) return;
+
+    const engineType = Number(cv['engine_type'] ?? -1);
+    const spec = RAIL_ENGINES.find((e) => e.id === engineType);
+    if (!spec) return;
+
+    const train = new Train(tile);
+    train.addPart(spec);
+    train.speed.curSpeed = Number(cv['cur_speed'] ?? 0);
+
+    const ordersRef = Number(cv['orders'] ?? 0); // REF_ORDERLIST: 1-based, 0 = null.
+    if (ordersRef > 0) {
+      const list = orderLists[ordersRef - 1];
+      if (list && list.length > 0) {
+        train.orders = list;
+        const cur = Number(cv['cur_real_order_index'] ?? 0);
+        train.currentOrder = Math.min(Math.max(cur, 0), list.length - 1);
+        ordersPlaced += list.length;
+      }
+    }
+
+    sim.state.trainManager.trains.set(train.id, train);
+    vehiclesPlaced++;
+  });
+  if (orderLists.some((l) => l.some((o) => o.waitTime !== undefined || o.travelTime !== undefined))) {
+    sim.state.trainManager.enableTimetables();
+  }
+
+  const vehCount = vehRecs.length;
 
   return {
     sim,
@@ -361,11 +513,11 @@ export function importSav(file: Uint8Array): SavImportResult {
     companyCount,
     imported: {
       stations: stationCount,
-      vehicles: 0,
-      orders: 0,
+      vehicles: vehiclesPlaced,
+      orders: ordersPlaced,
       industries: industryCount,
       companies: companyCount,
     },
-    seen: { vehicles: vehCount, orders: ordCount },
+    seen: { vehicles: vehCount, orders: ordSeenCount },
   };
 }

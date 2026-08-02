@@ -92,9 +92,11 @@ describe('E4 sav importer — container + framing', () => {
     expect(maps['dim_y']).toBe(64);
   });
 
-  it('rejects lzma (OTTX) as slice 2', () => {
-    const w = new W(); w.tag('OTTX').u32(296 << 16);
-    expect(() => parseSav(w.out())).toThrow(/lzma|slice 2/i);
+  it('rejects a savegame version outside the supported range (K7, spec 88 §1)', () => {
+    const tooOld = new W(); tooOld.tag('OTTN').u32(294 << 16);
+    expect(() => parseSav(tooOld.out())).toThrow(/unsupported savegame version/i);
+    const tooNew = new W(); tooNew.tag('OTTN').u32(363 << 16);
+    expect(() => parseSav(tooNew.out())).toThrow(/unsupported savegame version/i);
   });
 });
 
