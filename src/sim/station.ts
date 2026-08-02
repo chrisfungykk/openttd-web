@@ -16,7 +16,7 @@ import { Prices } from './prices';
 import { clearTileClearCost } from './clear';
 import { RailType, RailTileType, getRailTileType } from './rail';
 import type { Randomizer } from './random';
-import { CARGO_SPECS, cargoesForClimate, type Landscape } from './data/cargo';
+import { cargoesForClimate, type Landscape } from './data/cargo';
 
 export const INITIAL_STATION_RATING = 175;
 export const MAX_STATION_RATING = 255;

@@ -67,7 +67,8 @@ describe('ship + aircraft breakdowns (P4f)', () => {
     const plane = [...sim.state.waterAir.aircraft.values()][0]!;
     expect(ship.breakdown).not.toBeNull();
     expect(plane.breakdown).not.toBeNull();
-    // Ship reliability carries the +0x6666 bonus → hardier than a raw engine.
+    // K5: the +0x6666 ship bonus applies only to the breakdown-roll comparison
+    // (vehicle.cpp:1313), not the stored/displayed reliability — see breakdown_k5.
     expect(ship.breakdown!.reliability).toBeGreaterThan(0x6000);
   });
 

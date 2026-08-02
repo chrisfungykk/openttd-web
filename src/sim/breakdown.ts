@@ -212,6 +212,42 @@ function countdownDelay(v: VehicleBreakdown, tickCounter: number, isTrain: boole
 }
 
 /**
+ * Vehicle::HandleBreakdown, aircraft branch (vehicle.cpp:1339-1391): "This
+ * function always returns false for aircraft, since these never stop for
+ * breakdowns" (vehicle.cpp:1330). Case 2 just flags the vehicle broken — no
+ * speed zero, no smoke-vs-countdown split, since there's nothing headless to
+ * animate. Case 1 short-circuits *before* the delay countdown runs
+ * (vehicle.cpp:1376), so `breakdownDelay` is never consulted for aircraft; the
+ * broken flag instead clears on landing — see `clearAircraftBreakdown`.
+ */
+export function handleAircraftBreakdown(v: VehicleBreakdown, loading = false): boolean {
+  switch (v.breakdownCtr) {
+    case 0:
+      return false;
+    case 2:
+      v.breakdownCtr = 1;
+      if (v.breakdownsSinceService !== 255) v.breakdownsSinceService++;
+      return true;
+    case 1:
+      return true;
+    default:
+      // >2: counting down to the breakdown; the OT_LOADING freeze (:1389) maps
+      // to the caller's "at the gate" state.
+      if (!loading) v.breakdownCtr--;
+      return false;
+  }
+}
+
+/**
+ * HandleAircraftSmoke's "stop smoking when landed" clear (aircraft_cmd.cpp:
+ * 1265-1271): once cur_speed < 10, VehState::AircraftBroken and breakdown_ctr
+ * are reset directly — not via the delay countdown other vehicle types use.
+ */
+export function clearAircraftBreakdown(v: VehicleBreakdown): void {
+  v.breakdownCtr = 0;
+}
+
+/**
  * VehicleServiceInDepot (vehicle.cpp:178-193): reset reliability to the engine's
  * current value and clear the breakdown accumulators. `engineReliabilityNow` is the
  * engine's reliability at the current game date.

@@ -5949,3 +5949,93 @@ not upstream's per-tile layouts); `IndustryBehaviour` flags — `PlantFields`,
 `CutTrees` and the `CHECK_*` placement procedures, which is why the lumber mill
 carries weight 0 in every climate and cannot yet be founded; and the per-pair
 `input_cargo_multiplier` matrix, still the 1:1 default P9 documented.
+
+
+## N2 — NewGRF canals, feature 0x05 (Roadmap v5, 2026-08-02)
+
+The Action 0/1/2/3 machinery has been general since D7-D12; each *feature*
+still needs its property table and variable scope. Canals are the smallest —
+two properties, four variables, one callback — which is why they go first: the
+point is the per-feature template that N3-N6 follow, at a size where the
+template is visible rather than buried.
+
+**Nine "canal features" are drawing roles, not canal types.** `CanalFeature`
+(`newgrf.h:25-36`) lists water slopes, locks, dikes, the toolbar icon, docks,
+river slopes, river edges, the river icon and buoys. A GRF that only wants
+prettier rivers touches 5 and 6 and leaves canals alone, which is why the table
+is indexed per feature rather than being one group with a sub-selector.
+
+**The dike map is the part a reimplementation gets wrong.** Variable 0x82
+(`newgrf_canal.cpp:85-96`) packs eight neighbour bits, and two things about it
+are counter-intuitive. The sense is **inverted** — a bit is set when the
+neighbour is *not* watered, so it is a "needs a dike here" map; read it the
+natural way and canal edging appears on exactly the tiles that should have none.
+And the bit order is four edges then four corners in a layout upstream gives as
+an ASCII diagram rather than a compass order, with each check passing the
+direction *from the neighbour back toward this tile* — the NE neighbour is asked
+about its SW side. Every bit gets its own test for that reason.
+
+**Two bounds read as bugs and are not.** The id check is `last > CF_END` while
+the loop is `id < last` (`newgrf_act0_canals.cpp:29,34`), so a GRF declaring
+"features 0 through 9" is accepted and writes 0-8. Tightening the check to `>=`
+would reject a GRF upstream loads.
+
+**A discrepancy found between spec and upstream, worth recording.** Spec 80 §2
+says an unknown property is skipped and the GRF kept. Upstream's *generic*
+dispatcher (`newgrf_act0.cpp:112-139`) actually treats `CIR_UNKNOWN` as grounds
+to disable the whole GRF. Our tree already contains both readings — the train
+path in `newgrf.ts` disables, the station path in `newgrf_stations.ts` skips —
+and canals follow the station precedent, since that is what the spec pinned and
+what the neighbouring feature does. Left as-is deliberately; reconciling the two
+readings is a Z1 audit item, not something to change under one feature.
+
+Gate: typecheck · lint · **39 N2 tests** · determinism 3/3 · build.
+Spec `docs/spec/80-newgrf-canals.md`.
+
+**Deferred, documented:** the Action 1/2/3 group graph for canals — the sprite
+offset and flat-sprite functions are pure and take an already-resolved callback
+value, because building a canal-specific group registry is the *renderer's* loop
+and has no consumer until the retro tier draws from it; and the retro-tier canal
+draw itself, for the same reason.
+
+
+## K5 — Breakdown parity audit (Roadmap v5, 2026-08-02)
+
+A verify-first phase: PROGRESS.md recorded RV/ship/aircraft breakdowns as
+shipped in P4e/P4f, while a later survey called breakdowns train-only. One had
+to be wrong.
+
+**PROGRESS was right.** RV breakdowns are in `road.ts`, ship and aircraft in
+`watervehicles.ts`, each with its own opt-in flag, its own salted RNG stream and
+its own serialize/restore pair; `save.ts` hashes breakdown state for all four
+vehicle types. The survey appears to have read the *settings* surface, where
+only the train and RV toggles are exposed — a real UI gap, but not a sim one.
+
+So the delta was fidelity, not absence, and re-reading upstream found two:
+
+**The ship bonus was baked into the wrong place.** `vehicle.cpp:1313` adds
+`+0x6666` to the value a ship's breakdown roll is *compared against* — it makes
+ships hardier without changing what they are. Ours added it to the **stored**
+reliability, which inflated the number the vehicle-details pane shows and gave
+daily decay a wrong starting point. The giveaway was that
+`checkVehicleBreakdown`'s `isShip` parameter existed and was never passed `true`
+by anything: the bonus had been moved to the wrong side of the comparison and
+the parameter left stranded.
+
+**Aircraft froze mid-air.** Upstream is explicit at `vehicle.cpp:1330` that
+aircraft never stop for a breakdown; a broken plane is speed-capped
+(`SPEED_LIMIT_BROKEN`, `aircraft_cmd.cpp:633`) and its flag clears **on
+landing** (`:1265-1271`) rather than by the per-tick delay countdown every other
+vehicle type uses. Ours ran planes through the shared countdown, so a breakdown
+stopped them in the sky. Now a broken plane keeps advancing its cruise, capped,
+and clears on arrival.
+
+Both live behind `breakdownsEnabled`, so the determinism corpus is untouched.
+
+Gate: typecheck · lint · **14 K5 tests** (39 across the whole breakdown family) ·
+determinism 3/3 · build.
+
+**Deferred, documented:** a settings-tree toggle for ship/aircraft breakdowns —
+the sim mechanism is complete and directly testable, but `waterAir.enableBreakdowns`
+has no settings key, so today it is reachable only from code; that is UI wiring,
+which K2's run is not the place for either.

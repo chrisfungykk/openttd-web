@@ -19,8 +19,8 @@ import { Randomizer } from './random';
 import { DAY_TICKS } from './tick';
 import { ttUpdate, ttWaitRemaining, ttSetStart } from './timetable';
 import {
-  checkVehicleBreakdown, engineReliability, handleBreakdown, newBreakdownState,
-  serviceVehicle as serviceBreakdown, startupEngineReliability,
+  checkVehicleBreakdown, clearAircraftBreakdown, engineReliability, handleAircraftBreakdown,
+  handleBreakdown, newBreakdownState, serviceVehicle as serviceBreakdown, startupEngineReliability,
   type EngineReliability, type VehicleBreakdown,
 } from './breakdown';
 import {
@@ -240,8 +240,11 @@ export interface WaterAirManagerState {
 const DEFAULT_WA_BASE_LIFE = 8; // years — ShipSpec/AircraftSpec carry no lifelength
 const DEFAULT_WA_DECAY_SPEED = 20;
 const WA_BREAKDOWN_SALT = 0x0057a1e2;
-/** Ships are hardier: +0x6666 reliability (vehicle.cpp ship breakdown bonus). */
-const SHIP_RELIABILITY_BONUS = 0x6666;
+/**
+ * K5: aircraft never stop for a breakdown (vehicle.cpp:1330) — SPEED_LIMIT_BROKEN
+ * (aircraft_cmd.cpp:633) caps their display speed instead of zeroing it.
+ */
+const SPEED_LIMIT_BROKEN = 320;
 
 // Aircraft crashes (P4g). MaybeCrashAirplane (aircraft_cmd.cpp:1384): default
 // plane_crashes=2 → prob = (0x4000 << 2) / 1500; crash iff GB(Random(),0,22) ≤ prob.
@@ -382,8 +385,12 @@ export class WaterAirManager {
     return p;
   }
 
+  // K5: the ship's +0x6666 reliability bonus (vehicle.cpp:1313) only shifts the
+  // breakdown-*roll* comparison inside checkVehicleBreakdown(..., isShip=true) —
+  // it must not be baked into the stored reliability, or the vehicle-details
+  // pane (vehicle_gui.cpp:2633) would display an inflated, wrong percentage.
   private shipReliabilityNow(spec: ShipSpec): number {
-    return Math.min(0xffff, engineReliability(this.engParams('s', spec.id), this.gameMonths) + SHIP_RELIABILITY_BONUS);
+    return engineReliability(this.engParams('s', spec.id), this.gameMonths);
   }
   private aircraftReliabilityNow(spec: AircraftSpec): number {
     return engineReliability(this.engParams('a', spec.id), this.gameMonths);
@@ -395,9 +402,10 @@ export class WaterAirManager {
     plane.breakdown = newBreakdownState(this.aircraftReliabilityNow(plane.spec), this.engParams('a', plane.spec.id).spdDec);
   }
 
-  /** Advance a vehicle's breakdown machine; true = broken (skip movement). */
+  /** Advance a ship's reliability/breakdown machine; true = broken (skip movement). */
   private stepBreakdown(bd: VehicleBreakdown, curSpeed: number, newDay: boolean): boolean {
-    if (newDay) checkVehicleBreakdown(bd, this.breakdownRng(), curSpeed, false);
+    // isShip=true (vehicle.cpp:1313): ships get the +0x6666 comparison-only bonus.
+    if (newDay) checkVehicleBreakdown(bd, this.breakdownRng(), curSpeed, false, true);
     return handleBreakdown(bd, this.bdTick, false).stopped;
   }
 
@@ -936,14 +944,17 @@ export class WaterAirManager {
         return;
       }
       case VState.Cruising: {
-        // P4f: engine trouble mid-air freezes cruise until the delay expires.
-        if (this.breakdownsEnabled && plane.breakdown && this.stepBreakdown(plane.breakdown, plane.spec.maxSpeedUnits, newDay)) {
-          plane.breakdownFlag = true;
-          return;
+        // K5: aircraft never stop for a breakdown (vehicle.cpp:1330) — the flag
+        // only caps their speed (SPEED_LIMIT_BROKEN) until it clears on landing.
+        if (this.breakdownsEnabled && plane.breakdown) {
+          if (newDay) checkVehicleBreakdown(plane.breakdown, this.breakdownRng(), plane.spec.maxSpeedUnits, false);
+          plane.breakdownFlag = handleAircraftBreakdown(plane.breakdown);
         }
-        plane.breakdownFlag = false;
-        // speed: maxSpeedUnits × ~1 progress/tick scale
-        plane.cruiseProgress += Math.max(1, plane.spec.maxSpeedUnits >> 3);
+        // speed: maxSpeedUnits × ~1 progress/tick scale, capped while broken.
+        const speedUnits = plane.breakdownFlag
+          ? Math.min(plane.spec.maxSpeedUnits, SPEED_LIMIT_BROKEN)
+          : plane.spec.maxSpeedUnits;
+        plane.cruiseProgress += Math.max(1, speedUnits >> 3);
         if (plane.cruiseProgress >= plane.cruiseLength) {
           plane.state = VState.Landing;
           plane.cruiseProgress = 0;
@@ -988,6 +999,10 @@ export class WaterAirManager {
           plane.state = VState.AtStop;
           plane.loadCycle = 0;
           plane.cruiseProgress = 0;
+          // K5: "stop smoking when landed" (aircraft_cmd.cpp:1265-1271) clears the
+          // broken flag directly on arrival — aircraft never use the delay countdown.
+          if (plane.breakdown) clearAircraftBreakdown(plane.breakdown);
+          plane.breakdownFlag = false;
           // Arrival: the travel (flight) leg just finished.
           if (this.timetablesEnabled) ttUpdate(plane, true, tick);
         }
