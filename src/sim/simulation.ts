@@ -345,6 +345,10 @@ export class Simulation {
     // K6 (spec 84): daily schedule roll + spawn. No-op (no RNG draws) unless
     // `enableDisasters()` was called — see DisasterManager.advanceDay.
     if (cal.newDay) s.disasterManager?.advanceDay(s.economy.year, s.map, s.disasterHooks);
+    // J1 carried debt: K4's engine-preview daily rotation was built (state.ts
+    // `enginePreviewDailyTick`) but never called from the live loop. No-op
+    // unless `enableEnginePreviews()` was called (guarded on `enginePreviewManager`).
+    if (cal.newDay) s.enginePreviewDailyTick();
     if (cal.newMonth) {
       s.economy.addInflation();
       s.prices.inflationPrices = s.economy.inflationPrices;
@@ -363,6 +367,10 @@ export class Simulation {
       s.waterAir.gameMonths = s.trainManager.gameMonths;
       // Group statistics track the renew rules (GroupStatistics::UpdateAutoreplace).
       if (s.trainManager.renewList.size > 0) s.groups.updateAutoreplace();
+      // J1 carried debt: K4's engine-preview schedule/general-release tick
+      // (state.ts `enginePreviewMonthlyTick`), same never-called gap as the
+      // daily one above. `dateDays` was just refreshed for this same day above.
+      s.enginePreviewMonthlyTick(s.trainManager.dateDays);
       // Subsidy offers/awards tick monthly (P9c).
       if (s.subsidyManager) {
         const inds = [...s.industryManager.industries.values()].map((i) => ({
@@ -373,14 +381,27 @@ export class Simulation {
           produces: i.produces.map((p) => p.cargo),
           accepts: [...i.accepts],
         }));
+        // J1 carried debt: K4 built the town/passenger variant (subsidy.ts
+        // `monthlyLoop`'s 3rd/4th args) but the live tick only ever called the
+        // 2-arg legacy shape, leaving `subsidyVariantsEnabled` inert. The extra
+        // args are themselves a no-op unless that flag is set (subsidy.ts:136),
+        // so passing them unconditionally does not touch the flag-off cadence.
         s.subsidyManager.monthlyLoop(inds, (a, b) =>
           Math.abs(s.map.tileX(a) - s.map.tileX(b)) + Math.abs(s.map.tileY(a) - s.map.tileY(b)),
+          s.previewSubsidyTowns(), ['passengers'],
         );
       }
       // Company economy ledger: rotate on the 1st of each quarter — months
       // 0/3/6/9 (P12c; CompaniesGenStatistics, economy.cpp:677). Year-end rolls
       // per-vehicle profit to profit_last_year (vehicle.cpp:3025).
-      if (s.economy.month % 3 === 0) s.ledger.newQuarter(s.companyValue(), s.performanceRating().total);
+      if (s.economy.month % 3 === 0) {
+        s.ledger.newQuarter(s.companyValue(), s.performanceRating().total);
+        // J1 carried debt: K4's `block_preview` quarterly decay (state.ts
+        // `enginePreviewQuarterlyDecay`, CompaniesGenStatistics — economy.cpp:688),
+        // same never-called gap. A no-op company-by-company loop when no
+        // company ever held (and lapsed on) a preview.
+        s.enginePreviewQuarterlyDecay();
+      }
       // S4: the monthly bankruptcy clock (CompanyCheckBankrupt, economy.cpp:641-646).
       if (s.companiesEnabled) this.companiesMonthly();
       // P4: the built-in tutorial advances on the same monthly boundary.

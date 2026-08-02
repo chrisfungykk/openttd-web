@@ -1,7 +1,9 @@
 /**
- * WebAudio sound player — P17d. Browser-tier wiring on top of the pure PCM decode
- * (pcm.ts). Not unit-tested (needs a real AudioContext); the conversion it relies on
- * is tested in test/audio.
+ * WebAudio sound player — P17d, wired to the sim-event bus by J1. Browser-tier
+ * wiring on top of the pure PCM decode (pcm.ts). Not unit-tested itself (needs a
+ * real AudioContext); the conversion it relies on is tested in test/audio, and
+ * the J1 bus (audio/bus.ts) that drives it is tested against a fake in
+ * test/app/audio_j1.test.ts.
  */
 
 import type { SoundEntry } from '../sim/sound';
@@ -25,16 +27,24 @@ export class SoundPlayer {
     return buf;
   }
 
-  /** Play a prepared slot at the given volume (0..1). */
-  play(slot: number, volume = 1): void {
+  /**
+   * Play a prepared slot at the given volume (0..1) and stereo pan (-1..1,
+   * 0 = center). J1: pan is the browser-tier stand-in for `MxSetChannelVolume`'s
+   * panning argument (sound.cpp:119) — upstream's mixer takes pan and volume
+   * together; WebAudio wants them as separate nodes, gain feeding a panner.
+   */
+  play(slot: number, volume = 1, pan = 0): void {
     const buffer = this.cache.get(slot);
     if (!buffer) return;
     const source = this.ctx.createBufferSource();
     source.buffer = buffer;
     const gain = this.ctx.createGain();
     gain.gain.value = volume;
+    const panner = this.ctx.createStereoPanner();
+    panner.pan.value = pan;
     source.connect(gain);
-    gain.connect(this.ctx.destination);
+    gain.connect(panner);
+    panner.connect(this.ctx.destination);
     source.start();
   }
 

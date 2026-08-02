@@ -164,6 +164,17 @@ import {
   AutosaveTimer, NumberedSaveName, DEFAULT_MAX_AUTOSAVES, AUTOSAVE_INTERVALS,
   autosaveDropdownIndex, loadAutosaveMinutes, saveAutosaveMinutes,
 } from './autosave';
+// J1: the sim-event -> sound bus, and the effects-volume setting (storage
+// pattern lifted straight from the autosave one above).
+import { AudioBus } from '../audio/bus';
+import {
+  MAX_EFFECTS_VOLUME, loadEffectsVolume, saveEffectsVolume, effectsVolumeGain,
+} from '../audio/settings';
+// J2: the jukebox — playlist model + inert player + its own persisted volume.
+import { MusicPlaylistModel } from '../audio/music_playlist';
+import { MusicPlayer } from '../audio/music_player';
+import { MAX_MUSIC_VOLUME, loadMusicVolume, saveMusicVolume } from '../audio/music_settings';
+import { openMusicWindow } from '../ui/pix/window_music';
 import {
   listSlots, putSlot, getSlot, deleteSlot, highestAutosaveNumber, describeSlot,
   requestSlotOnBoot, takeBootSlot, CRASH_SLOT, type SlotKind, type SlotInfo,
@@ -514,6 +525,18 @@ async function startGame(sim: Simulation, veil: HTMLElement, visualTier: VisualT
             saveAutosaveMinutes(next);
           },
           tooltip: 'How often the game autosaves (real time, even when paused)',
+        },
+        {
+          // J1: cycles the effects volume in quarter steps of the upstream
+          // 0-127 setting range (multimedia_settings.ini:121-129).
+          text: () => `SFX ${Math.round((effectsVolume / MAX_EFFECTS_VOLUME) * 100)}%`,
+          width: 90,
+          onClick: (): void => {
+            const step = Math.round(MAX_EFFECTS_VOLUME / 4);
+            effectsVolume = (effectsVolume + step > MAX_EFFECTS_VOLUME) ? 0 : effectsVolume + step;
+            saveEffectsVolume(effectsVolume);
+          },
+          tooltip: 'Sound effects volume',
         },
         {
           text: () => 'Delete',
@@ -1294,6 +1317,20 @@ async function startGame(sim: Simulation, veil: HTMLElement, visualTier: VisualT
       answer: (uniqueId, button) => submitCmd('gs_goal_answer', { id: uniqueId, button }),
     }));
 
+  // J2: the jukebox window. Volume cycles in quarter steps, mirroring J1's
+  // SFX control (saveslots window, above).
+  const openMusicPlayerWindow = (): void =>
+    openOnce('music', () => openMusicWindow(pixMgr, {
+      model: musicModel,
+      player: musicPlayer,
+      volumeText: () => `Vol ${Math.round((musicVolume / MAX_MUSIC_VOLUME) * 100)}%`,
+      cycleVolume: (): void => {
+        const step = Math.round(MAX_MUSIC_VOLUME / 4);
+        musicVolume = (musicVolume + step > MAX_MUSIC_VOLUME) ? 0 : musicVolume + step;
+        saveMusicVolume(musicVolume);
+      },
+    }));
+
   const openStoryBookWindow = (): void =>
     openOnce('storybook', () => openStoryBook(pixMgr, {
       pages: () => storyPages(gsHost(), localCompanyId()),
@@ -1667,6 +1704,7 @@ async function startGame(sim: Simulation, veil: HTMLElement, visualTier: VisualT
       if (!on) openGoalsWindow();
     },
     'win.goals': openGoalsWindow,
+    'win.music': openMusicPlayerWindow,
     'win.storybook': openStoryBookWindow,
     'win.league': openLeagueWindow,
     'win.companycolour': openCompanyColourWindow,
@@ -2086,6 +2124,34 @@ async function startGame(sim: Simulation, veil: HTMLElement, visualTier: VisualT
     if (eventLog.length > 64) eventLog.shift();
   });
   (window as unknown as Record<string, unknown>)['__simEvents'] = (): SimEvent[] => eventLog;
+
+  // J1: the sound bus H1 built `simEvents` for. `getListener`/`getAzimuth` read
+  // the camera fresh per sound (it moves every frame); `tileToWorld` is the
+  // same tile -> world mapping the renderers use (terrain.ts: 1 tile = 1 world
+  // unit, height * HEIGHT_STEP). A missing/refused AudioContext or an unloaded
+  // sample catalogue both make `audioBus` a no-op rather than a throw.
+  let effectsVolume = loadEffectsVolume();
+  const audioBus = new AudioBus({
+    getListener: () => cam.camera.position,
+    getAzimuth: () => cam.azimuth,
+    getVolume: () => effectsVolumeGain(effectsVolume),
+    tileToWorld: (t) => ({
+      x: map.tileX(t) + 0.5,
+      y: map.tileSlope(t).minH * HEIGHT_STEP,
+      z: map.tileY(t) + 0.5,
+    }),
+  });
+  simEvents.on(audioBus.handle);
+  // Browsers autosuspend a fresh AudioContext until a user gesture unlocks it.
+  renderer.domElement.addEventListener('pointerdown', () => audioBus.resume(), { once: true });
+
+  // J2: the jukebox. No soundfont ships with this repo (gated bucket, Roadmap
+  // v5), so `musicPlayer` never gets a `setSource(...)` call yet and every
+  // play attempt reports "not installed" — window + playlist model are ready
+  // for the day one does.
+  const musicModel = new MusicPlaylistModel();
+  const musicPlayer = new MusicPlayer();
+  let musicVolume = loadMusicVolume();
 
   function loop(now: number): void {
     // H1: the delta/fps average and the fixed-rate stepper (backlog cap and

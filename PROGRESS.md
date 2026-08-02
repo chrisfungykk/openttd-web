@@ -6599,3 +6599,48 @@ above, which want `station.ts` and a decision that spans all six features rather
 than one; variable 0x67's purchase-list variant, which needs an axis and tile
 without a real station and so a different call shape; and station badges (0x7A),
 consistent with objects' own deferral.
+
+
+## J1 — Audio bus and sound effects (Roadmap v5, 2026-08-02)
+
+H1 built the `SimEventBus` and named J1 as its intended consumer; this is that
+consumer. `src/audio/player.ts` had been dead code since P17 — a `SoundPlayer`
+nothing called.
+
+**Three of the seven event kinds are deliberately silent, and that was
+verified rather than assumed.** `town-built`, `industry-opened` and
+`industry-closed` map to no sound because upstream has no `SndPlay*` call at the
+moment those things happen — only ambient per-tile production loops, which are a
+different mechanism. Reporting that as a verified gap rather than inventing a
+plausible chime is the difference between a port and an approximation.
+
+`station-built` and `station-removed` take the generic construction sound
+rather than a rail-specific one, because the bus event carries no transport
+type. An honest default beats guessing rail and being wrong for docks.
+
+**Pan and attenuation are our own, and labelled as such.** Upstream's model is
+screen-space, derived from the viewport rectangle and zoom level
+(`sound.cpp:194-223`) — it does not map onto a free-orbit 3D camera at all. So
+the listener→source offset is rotated by the camera's own azimuth into a
+camera-relative right axis, using the same formula the camera positions itself
+with (`camera.ts:299-303`), clamped over a 24-tile pan spread with gain falling
+to zero at 48 tiles. This is an adaptation, not a port, and the spec says so
+rather than implying upstream fidelity it does not have.
+
+**K4's carried debt is settled.** K4 could not wire its engine-preview and
+subsidy ticks because `simulation.ts` was owned by another in-flight phase; the
+wrappers sat built but never called. That wiring is four lines into the existing
+`newDay`/`newMonth`/quarter branches, each behind K4's own opt-in flag. The
+specific risk was checked rather than hoped: `Economy.tick()` only flips
+`newDay` after a full `DAY_TICKS` accumulates, so K4's command tests — which
+seed preview state by hand and then `run(1)` — never reach the new branches on
+tick one. Confirmed empirically; K4's suite is still 33/33.
+
+Gate: typecheck · lint · **28 J1 tests** · determinism 3/3 · main.ts at 2351 of
+its 2400 cap · K4's suite green.
+
+**Deferred, documented:** no `.cat` base-set asset is loaded anywhere in the app
+yet — there is no ingestion pipeline, which spec 15 already recorded as deferred
+— so `AudioBus.loadCatalogue` is a ready hook and nothing is audible in the
+running game. The bus subscription, the pan/volume path and the gesture-unlock
+are complete and tested; what is missing is the asset, not the wiring.
