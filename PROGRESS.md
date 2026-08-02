@@ -6438,3 +6438,58 @@ accidentally swept into the preceding K4 commit (`af0743b`) — I staged those t
 shared files by name while this agent was still writing them. The code is
 correct and covered; only the commit boundary is wrong. Left as-is rather than
 rewritten, and recorded here so the history reads honestly.
+
+
+## N6 — NewGRF airports and airport tiles, features 0x0D and 0x11 (Roadmap v5, 2026-08-02)
+
+**The ignore-table finding escalates.** N4 found houses missing one entry
+(prop 0x24); N5 found industry tiles missing one (prop 0x14). Airports and
+airport tiles have **no `Ignore*Property` function at all** — zero grep hits for
+either feature. Instead both `ChangeInfo` functions carry an inline guard that
+returns `CIR_INVALID_ID` the moment a property targets an unallocated id, and
+`HandleChangeInfoResult` (`newgrf_act0.cpp:112-127`) maps that straight to
+`DisableGrf`.
+
+So for these two features *every* property other than the allocator is a
+whole-GRF-disabling hazard on first use against an unknown id. That is
+qualitatively different from a single missing case: there is no safety net,
+rather than a net with a hole. Three phases have now found three different
+degrees of the same weakness, which makes it a structural observation about
+upstream's Action 0 dispatch rather than three separate bugs — Z1 material.
+
+**A fourth allocator policy, and the pattern holds.** Airports copy-once *with*
+the `subs_id == 0xFF` disable branch (like houses and industries); airport tiles
+copy-once *without* it (like industry tiles). The split tracks
+feature-versus-tile, not feature family. Two details specific here: `0xFF`
+aliases a single shared disabled dummy spec rather than one per id, and an
+airport tile's first allocation forcibly blanks `animation` regardless of what
+the substitute held.
+
+**The FTA question, answered by reading rather than guessing.** The phase's
+stated spec-risk was how a GRF airport layout maps onto our S3 FTA driver. It
+does not, and that is upstream's own permanent behaviour:
+`AirportSpec::fsm` is only ever populated by copying the *substitute's* fsm at
+allocation, and no code path in 15.3 derives an FTA graph from a parsed prop-0x0A
+layout. So N6 resolves the layout for its own sake — footprint, tiles, rotation,
+sentinels — and leaves `airport_fta_move.ts` untouched. Documenting that as the
+correct outcome is worth more than half-building a layout-driven FTA that
+upstream does not have either.
+
+**Flagged, not fixed:** our `AIRPORT_SPECS`/`FTA_BY_TYPE` (7 entries, custom
+order) does not line up with upstream's 10-entry `_origin_airport_specs` — ids 2
+and 5 are swapped and three types are absent. That is a real bridging concern
+for whenever GRF airports become buildable, and it is recorded rather than
+quietly reconciled under a parse phase.
+
+Two upstream oddities noted and left: airport tiles' animation speed (prop 0x10)
+is unclamped where the industry-tile analogue clamps, and their badge property
+passes `GSF_TRAMTYPES` instead of `GSF_AIRPORTTILES` — an apparent copy-paste
+slip that is harmless here.
+
+Gate: typecheck · lint · **46 N6 tests** · determinism 3/3.
+Spec `docs/spec/85-newgrf-airports.md`.
+
+**Deferred, documented:** merging into `data/airports.ts`; rewiring
+`airport_fta_move.ts`; the id-remap trap above; cross-GRF id translation
+(`AirportOverrideManager`, prop 0x0A's `gfx == 0xFE`, tiles' prop 0x09, var
+0x62); badges; and `GetRandomBits`/`StorePSA`, stubbed.
