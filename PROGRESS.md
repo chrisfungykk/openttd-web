@@ -6291,3 +6291,61 @@ lists their own save section with trains referencing them by id, which is a save
 bump and its own phase. Also deferred: `CmdOrderRefit`'s cargo-id bounds check,
 which has no portable form here — there is no central cargo registry to validate
 against, and the existing `vehicle_refit` command is permissive in the same way.
+
+
+## N5 — NewGRF industries and industry tiles, features 0x0A and 0x09 (Roadmap v5, 2026-08-02)
+
+The run's largest feature pair, and the phase where the allocator question N3
+and N4 raised finally has a general answer.
+
+**Both features use the houses policy, not the objects one — but not
+identically.** Industries (0x0A) copy from a substitute on first mention exactly
+as houses do, *including* the `subs_id == 0xFF` branch that disables an original
+industry in place. Industry tiles (0x09) copy the same way but have **no 0xFF
+branch at all**: an out-of-range substitute id, 0xFF included, is simply rejected
+by the `>= NEW_INDUSTRYTILEOFFSET` check like any other too-large value. So the
+sentinel that means "disable this" for one feature means "invalid" for its
+sibling, in adjacent code.
+
+**A second ignore-table gap, structurally identical to N4's.** Industry tiles'
+property 0x14 is a *badge list*, and it has no entry in
+`IgnoreIndustryTileProperty` — so a GRF setting it on an unallocated tile id
+bails the scan rather than skipping the property. That is the same shape as the
+houses prop-0x24 gap N4 recorded. Two independent instances suggests the
+ignore tables are maintained by hand and drift from the real parsers; worth a Z1
+row rather than a per-feature note.
+
+**`GetNearbyTile`'s offset decode splits by variable, not by feature.**
+Industries use *unsigned* nibbles for variables 0x60-0x63 and *signed* ones for
+0x65/0x66; industry tiles use signed throughout. Every other feature ported so
+far uses signed, so industries are the exception and the exception is partial.
+
+**`CBID_INDUSTRY_LOCATION`'s double-booking is narrower than it looks.** Exactly
+eight variables (`0x86-0x8B`, `0x8D`, `0x8F`) carry a different meaning during
+the location callback — not the whole `0x80-0x8F` range a first read suggests.
+
+**A trap left standing deliberately:** upstream's `IndustryLifeType` is a
+*bitmask*; our `src/sim/data/industries.ts` models life as a mutually-exclusive
+union (`extractive | organic | processing | blackhole`). They disagree, N1 built
+on the union, and reconciling them is a data migration — recorded in the spec
+rather than changed under a parse phase.
+
+Several silent width quirks ported as-is: property 0x11's unused trailing byte,
+props 0x1C/0x1D/0x1E writing only 2 of 16 multiplier columns, prop 0x28 always
+zeroing the full 16×16 grid, and industry tiles' prop 0x13 acceptance being
+signed and unclamped where the classic props are unsigned and clamped to [0,16].
+
+**Scope note:** this shipped as two modules rather than one, one per feature,
+matching the existing one-file-per-GRF-feature convention (houses and objects are
+separate despite their similarity). The agent flagged the deviation rather than
+quietly taking it, which is the right way round.
+
+Gate: typecheck · lint · **128 N5 tests** · determinism 3/3.
+Spec `docs/spec/83-newgrf-industries.md`.
+
+**Deferred, documented:** production and placement callback wiring into the live
+industry tick — hashed cargo flow, so it gets its own guarded phase exactly as
+N4 deferred town growth; cross-GRF new-tile-id resolution (layout gfx 0xFE and
+prop 0x0A's borrow marker); badge storage, consumed for width only; string-table
+resolution for the raw text ids; and the `IndustryLifeType` bitmask
+reconciliation above.
