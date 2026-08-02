@@ -342,6 +342,9 @@ export class Simulation {
     // IsEngineBuildable date test (engine.cpp:1246-1280, spec 38 §2). Daily so
     // an engine becomes replaceable the day it enters service.
     if (cal.newDay) s.trainManager.dateDays = gameDateDays(s.economy);
+    // K6 (spec 84): daily schedule roll + spawn. No-op (no RNG draws) unless
+    // `enableDisasters()` was called — see DisasterManager.advanceDay.
+    if (cal.newDay) s.disasterManager?.advanceDay(s.economy.year, s.map, s.disasterHooks);
     if (cal.newMonth) {
       s.economy.addInflation();
       s.prices.inflationPrices = s.economy.inflationPrices;
@@ -393,6 +396,8 @@ export class Simulation {
     s.roadVehicles.tick();
     s.waterAir.tick();
     s.stationManager.tick(s.tick);
+    // K6 (spec 84): step every live disaster vehicle's FSM one tile-move.
+    s.disasterManager?.advanceTick(s.map, s.disasterHooks);
 
     // P6 cargo generation stub (replaced by houses P8 / industries P9):
     // attached generators feed stations daily.
@@ -701,6 +706,19 @@ export class Simulation {
     }
     hashGroups(h, s.groups);
     hashAutoreplace(h, s.trainManager.renewList, s.trainManager.autoreplaceSettings);
+    // K6 (spec 84): disaster state — guarded on the manager existing at all,
+    // so a run that never calls `enableDisasters()` hashes exactly as it did
+    // before K6.
+    if (s.disasterManager) {
+      const dm = s.disasterManager;
+      h.u32(dm.enabled ? 1 : 0);
+      h.u32(dm.delay >>> 0);
+      for (const v of dm.vehicles.values()) {
+        h.u32(v.id).u32(hashString(v.kind)).u32(v.tile >>> 0).u32(v.dir >>> 0);
+        h.u32(v.state >>> 0).u32(v.age >>> 0).u32(v.destTile >>> 0);
+        h.u32(v.targetId ?? 0xffffffff).u32(v.targetIndustryId ?? 0xffffffff);
+      }
+    }
     h.array(s.map.type);
     h.array(s.map.height);
     h.array(s.map.m1);

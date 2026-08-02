@@ -6394,3 +6394,47 @@ site for the daily and monthly loops and was owned by another in-flight phase, s
 and reachable from `state.ts` but not yet ticked. A determinism test pins that
 the flags stay inert until whichever phase next edits `simulation.ts` connects
 them — the deferral is therefore visible rather than silent.
+
+
+## K6 — Disasters (Roadmap v5, 2026-08-02)
+
+`src/sim/disasters.ts` was a 78-line stub. Upstream has eight disaster-vehicle
+state machines plus coal-mine subsidence; all of them now exist.
+
+**Two of them never end upstream.** The Big UFO and its Destroyer, once their
+sequence completes, are left inert — alive in the vehicle pool, doing nothing,
+forever. That is harmless in a C++ pool and would be a slow leak in ours, so
+they despawn cleanly instead. Recorded in spec 84 as a deliberate divergence
+rather than smuggled in: it changes nothing observable, and the alternative is
+accumulating dead objects in a save.
+
+**Coal-mine subsidence can decide not to happen.** The FSM rolls, and on 1/16 it
+simply fizzles — no news, no damage. Easy to read as a bug in the port and
+easier still to "fix" by removing it; it is upstream's, and removing it would
+make subsidence 6% more frequent than it should be.
+
+**`DestructIndustry` is cosmetic.** It sets tile state for the visual and does
+not remove the industry from the game. A reimplementation that "completes" it by
+deleting the industry would silently make disasters far more punishing than
+upstream's.
+
+The airplane and helicopter FSMs differ from each other only in direction of
+travel, which is worth stating because they otherwise look like duplicated code
+inviting a merge that would lose the distinction.
+
+**Guarded, as a mechanic that destroys hashed state must be.**
+`DisasterManager.enabled` is false by default; `enableDisasters()` builds a
+dedicated `Randomizer` seeded `seed ^ 0x00d15a57`, exactly mirroring
+`enableDynamicOpen`. Both `advanceDay` and `advanceTick` are no-ops making *zero*
+RNG draws while disabled, which is the property that keeps the corpus
+byte-identical — a guard that still drew would desynchronise every replay.
+
+Gate: typecheck · lint · **22 K6 tests** · determinism 3/3 · save round-trip ·
+no `SAVE_VERSION` bump (additive `disasters?` section).
+Spec `docs/spec/84-disasters.md`.
+
+**Commit-boundary note:** this phase's `state.ts` and `save.ts` edits were
+accidentally swept into the preceding K4 commit (`af0743b`) — I staged those two
+shared files by name while this agent was still writing them. The code is
+correct and covered; only the commit boundary is wrong. Left as-is rather than
+rewritten, and recorded here so the history reads honestly.

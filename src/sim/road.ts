@@ -533,14 +533,61 @@ export class RoadVehicleManager {
    * lost; Accident news fired via the hook.
    */
   private crashRv(rv: RoadVehicle, flooded: boolean): void {
+    this.applyCrash(rv, flooded ? 2000 : 1, this.crashRng().next());
+  }
+
+  /** Shared mutation for crashRv and crashByDisaster — see either caller. */
+  private applyCrash(rv: RoadVehicle, crashCtr: number, randomDraw: number): void {
     if (rv.crashed) return;
     rv.crashed = true;
-    rv.crashCtr = flooded ? 2000 : 1;
-    rv.victims = (this.crashRng().next() % (rv.cargoAmount + 1)) + 1; // +1 driver
+    rv.crashCtr = crashCtr;
+    rv.victims = (randomDraw % (rv.cargoAmount + 1)) + 1; // +1 driver
     rv.cargoAmount = 0;
     rv.curSpeed = 0;
     rv.subspeed = 0;
     this.hooks.onCrash?.(rv.id, rv.victims);
+  }
+
+  /**
+   * K6 (disaster_vehicle.cpp): a disaster FSM (Big-UFO-Destroyer ground
+   * strike, aircraft crash-onto-vehicle) crashes an RV via the same
+   * RoadVehicle::Crash path as `crashRv`, but draws its random victim count
+   * from the *caller's* RNG stream instead of this manager's `crashRng()` —
+   * disasters run their own dedicated, independently-seeded Randomizer (see
+   * `enableDynamicOpen` in industry.ts for the pattern) and must not depend on
+   * `crashesEnabled`/the unrelated V2 crash feature being on. Returns the RV's
+   * tile and victim count for the caller's news item, or undefined if the RV
+   * doesn't exist or is already crashed.
+   */
+  crashByDisaster(rvId: number, randomDraw: number): { tile: number; victims: number } | undefined {
+    const rv = this.vehicles.get(rvId);
+    if (!rv || rv.crashed) return undefined;
+    this.applyCrash(rv, 1, randomDraw);
+    return { tile: rv.path[rv.pathIdx] ?? rv.depotTile, victims: rv.victims };
+  }
+
+  /**
+   * K6: DisasterTick_Big_Ufo landing (disaster_vehicle.cpp:588-604) forces a
+   * breakdown — fixed breakdown_ctr=5, breakdown_delay=0xF0, not a random
+   * roll — on every ground vehicle within `radius` tiles. No-op unless
+   * breakdowns are enabled: a vehicle the breakdown subsystem doesn't track
+   * has no VehicleBreakdown to arm, and `tick()` never looks at one for a
+   * vehicle it isn't tracking (see the `this.breakdownsEnabled && rv.breakdown`
+   * gate above).
+   */
+  breakdownRoadVehiclesNear(map: GameMap, centreTile: number, radius: number): void {
+    if (!this.breakdownsEnabled) return;
+    const cx = map.tileX(centreTile);
+    const cy = map.tileY(centreTile);
+    for (const rv of this.vehicles.values()) {
+      if (rv.crashed || rv.state !== RvState.Moving || !rv.breakdown) continue;
+      const tile = rv.path[rv.pathIdx];
+      if (tile === undefined) continue;
+      if (Math.abs(map.tileX(tile) - cx) <= radius && Math.abs(map.tileY(tile) - cy) <= radius) {
+        rv.breakdown.breakdownCtr = 5;
+        rv.breakdown.breakdownDelay = 0xf0;
+      }
+    }
   }
 
   constructor(
