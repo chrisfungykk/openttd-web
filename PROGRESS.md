@@ -6039,3 +6039,56 @@ determinism 3/3 · build.
 the sim mechanism is complete and directly testable, but `waterAir.enableBreakdowns`
 has no settings key, so today it is reachable only from code; that is UI wiring,
 which K2's run is not the place for either.
+
+
+## N3 — NewGRF objects, feature 0x0F (Roadmap v5, 2026-08-02)
+
+N2 established the per-feature template; N3 is the first phase to use it on a
+feature with real surface — 18 properties, two variable banks, a class registry
+— and it sits on top of S6's existing object base rather than replacing it.
+
+**Two incompatible `ObjectFlag` numberings already existed in the tree, and
+nothing had noticed.** S6's `objects.ts` assigns its flag bits by declaration
+order (`CannotRemove = 1<<0`, `OnlyInScenedit = 1<<1`, …). Upstream's wire
+layout — what a GRF's property 0x10 word actually *means*
+(`newgrf_object.h:25-40`) — is the other way round: `OnlyInScenedit = 1<<0`,
+`CannotRemove = 1<<1`, `Autoremove = 1<<2`, and onward. Only bits 4, 5 and 13
+coincide. Reading a GRF's flags through S6's enum would silently swap
+"cannot remove" with "scenario editor only" and misread most of the rest — a
+GRF's lighthouse becoming unremovable in normal play, or vanishing from it.
+
+The fix is not to renumber S6's enum (that is our own persisted object state,
+and renumbering it would rewrite every save) but to keep a separate
+`GrfObjectFlag` with upstream's bits and never alias the two. Both meanings are
+legitimate; they just are not the same namespace.
+
+**Objects allocate on one property only.** Stations are order-independent —
+any property mentioning an id brings that spec into being. Objects are not:
+only property 0x08 (class id) allocates (`act0_objects.cpp:80-96`), and a
+property naming an id that 0x08 has not yet introduced is *read and discarded*
+to keep the byte stream aligned, then dropped — even if 0x08 for that same id
+appears later in the same record. That forces a second width table
+(`ignoreObjectProperty`) whose only job is knowing how many bytes to throw away,
+which looks redundant until you realise the alternative is a desynchronised
+parse.
+
+**Three properties correct themselves rather than failing.** Size (0x0C) with
+either nibble zero becomes 1×1; views (0x17) accepts only 1, 2 or 4 and
+silently becomes 1 otherwise; and the cost multiplier arrives twice — 0x0D
+seeds both build and clear cost, then 0x14 may override the clear one
+independently. A GRF that sets 0x14 before 0x0D gets its value overwritten,
+which is upstream's order-dependence and not something to smooth over.
+
+Gate: typecheck · lint · **74 N3 tests** · determinism 3/3 · build.
+Spec `docs/spec/81-newgrf-objects.md`.
+
+**Deferred, documented:** animation execution — the property parsing (0x11-0x13)
+and the variables that would read a frame counter (0x43/0x63) are complete and
+take one as a caller-supplied field, but no per-tile frame counter exists
+anywhere in `src/sim`, so building the counter is its own port with its own
+save implications; badges (property 0x19 / variable 0x7A), parsed as a
+length-prefixed skip because no badge subsystem exists; the class/id registry
+merge into S6's global object space (`ObjectOverrideManager`,
+`NEW_OBJECT_OFFSET`) — the registry stays GRF-local for now; and class/object
+*name* strings (0x09/0x0A), stored as raw GRF string ids, since resolving them
+belongs with H4's string table rather than with a parse phase.
