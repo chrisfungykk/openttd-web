@@ -6708,3 +6708,63 @@ saying why it is the odd one out.
 
 Gate: typecheck · lint · **11 K7 tests** · full suite 3169/3169 · determinism
 3/3. Spec `docs/spec/88-sav-import-lzma.md`.
+
+
+## J2 — Jukebox: playlist model, music window, volume (Roadmap v5, 2026-08-03)
+
+J1 gave sound effects a bus; this is music. The playlist state machine, the
+window over it, the volume setting, and a playback seam that is deliberately
+inert.
+
+**Nothing is audible, and that is the phase's defining constraint rather than
+a shortfall.** OpenTTD's music is MIDI through a soundfont, and the soundfont
+is a licensed owner-provided asset — Roadmap v5's standing gated bucket, the
+same gate spec 15 already recorded for the `.cat` files J1 needs. There is no
+MIDI pipeline here and this phase does not add one. What ships is everything on
+the near side of that gate, tested against upstream's behaviour: when a
+soundfont lands, wiring it is one `setSource(...)` call and neither the window
+nor the playlist model changes.
+
+**`MusicStatus` keeps `not-installed` distinct from `error` for a reason.** A
+player that collapses the two makes "the licensed asset isn't here yet" — the
+expected, permanent state — indistinguishable from "playback is broken". Only
+an actual exception from a wired source reads as `error`; a source that simply
+has nothing for a given track (a partial soundfont) reads as absence.
+
+**The shuffle RNG is upstream's own deliberate choice, not ours.** Upstream
+draws from `InteractiveRandom()` rather than `_random` (music_gui.cpp:214,
+:347) — explicitly the non-deterministic one, because shuffling your jukebox
+must not perturb replay. Ours mirrors that: injectable for tests, defaulting to
+`Math.random`, and living in `src/audio/` where the sim's lint rules don't
+apply and can't be circumvented. Nothing here is reachable from `src/sim` and
+nothing touches the determinism hash.
+
+**Two upstream shapes were narrowed on purpose and recorded as such.**
+`ThemeOnly` exists as an enum member but nothing selects it, because upstream
+switches to it automatically for the title screen (:153, :287-290) and this
+port has no main-menu music state yet — so its absence from the button row is
+intent, not oversight. And upstream's second window
+(`MusicTrackSelectionWindow`, :478-622) with its left/right add-remove pair is
+folded into the main window's list, since nothing needs the split until
+custom-playlist editing grows a UI; the model already carries
+`addToCustom`/`removeFromActive` for when it does.
+
+`music.music_vol` stays on upstream's 0-127 scale in storage rather than
+normalising to 0..1, so the stored number means the same thing upstream's does;
+the conversion happens at the WebAudio boundary.
+
+**A note on how this phase was committed.** J2's `src/audio/*` files and its
+`main.ts` wiring were swept into J1's commit by a directory-staging mistake, so
+this commit carries the remainder — the window, the keybinding, the tests and
+the docs — rather than the whole phase. The files are the same files; only
+their commit boundary is wrong, and saying so here is cheaper than a rewrite of
+published history.
+
+Gate: typecheck · lint · **30 J2 tests** · determinism 3/3. Spec
+`docs/spec/89-music-jukebox.md`.
+
+**Deferred, documented:** audible playback (the gated soundfont); the
+custom-playlist editing UI (model supports it, no window does); main-menu music
+mode and with it `ThemeOnly` selection and `ChangePlaylist`'s `GM_MENU` branch;
+custom-playlist persistence — `customSlots()` produces the saveable 1-based
+form (`SaveCustomPlaylist`, :428-446) but nothing stores it yet.
