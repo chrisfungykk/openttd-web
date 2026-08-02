@@ -41,13 +41,9 @@ vitest · determinism 3/3 · build) + committed + tagged + pushed:
 
 ## Remaining large / owner-gated (NOT single-session one-offs)
 
-- **Aircraft full node-by-node taxi (V6a follow-on) — L.** The runway-block
-  contention landed (V6a). The remainder needs the `airport_movement.h`
-  movement-position tables transcribed for all 7 airports (~50 nodes each: node
-  coords + per-terminal blocks) and the aircraft tick rewritten to advance an
-  `FtaCursor` node-by-node, then the renderer to taxi planes along those node
-  positions. A dedicated multi-session phase (data-entry heavy), per the V3 slice
-  order in spec 32.
+- ~~**Aircraft full node-by-node taxi (V6a follow-on) — L.**~~ **Shipped S3**
+  (`v0.60.0-s3`, spec 57): all 7 `airport_movement.h` tables transcribed and the
+  aircraft tick advances the FTA cursor node-by-node.
 - **Bay-stop Station registration (V6b follow-on) — M, guarded.** Registering
   bus/truck bay stops as Station entities changes the hashed industry-cargo path;
   needs its own opt-in guard + oracle to stay byte-identical.
@@ -72,8 +68,11 @@ vitest · determinism 3/3 · build) + committed + tagged + pushed:
 - ~~**S — Chart legend click-to-exclude.**~~ **DONE (pD1 v0.38.3)** — legend
   rects captured in `postDraw`, hit-test in `onClickAt`, per-series hidden set
   rescales the axis. See `docs/GAP_SCREENS.md` ranked backlog.
-- **S — Prop / rotor spin.** Spin plane props + heli rotors in the per-frame
-  aircraft update (a small extra instanced mesh with a per-frame yaw).
+- **S — Prop / rotor spin, 3D tier only.** The **retro** tier has it
+  (`retro_vehicles.ts:150` `rotorSprite`, the 4 `GetRotorImage` frames from
+  `aircraft_cmd.cpp:187-198`); the 3D tier still needs plane props + heli rotors
+  in the per-frame aircraft update (a small extra instanced mesh with a
+  per-frame yaw).
 - **S — Depot-service order routing for ships/aircraft** (they use stop lists —
   a small serviced-depot addition to the water/air movement).
 - ~~**RV/ship/aircraft detail panes**~~ **DONE (pD2 v0.38.4)** — per-type detail
@@ -82,9 +81,10 @@ vitest · determinism 3/3 · build) + committed + tagged + pushed:
 
 ## Notes
 
-- `src/ui/pix/window_fleetlist.ts` and `src/ui/pix/window_townview.ts` are now
+- ~~`src/ui/pix/window_fleetlist.ts` and `src/ui/pix/window_townview.ts` are now
   superseded by `window_list.ts` (kept, unreferenced) — safe to delete in a
-  cleanup pass.
+  cleanup pass.~~ **Both deleted** (RUN U); `window_list.ts` is the only list
+  window.
 - Every unblocked item above has an existing pure-logic seam (chart/scroll/list
   engine, `vehicle_models`, `orders_edit`, the FTA engine, the guarded-flag +
   guarded-hash pattern) so each is genuinely one session with an oracle.

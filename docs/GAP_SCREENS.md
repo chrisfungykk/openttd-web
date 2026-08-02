@@ -142,11 +142,11 @@ Upstream `WID_BRAS_*`: PLATFORM_DIR_X/Y, PLATFORM_NUM_1..7, PLATFORM_LEN_1..7, P
 | feature | upstream | ours | status |
 |---|---|---|---|
 | Company info panel | DESC_* | ✓ | ✓ |
-| Manager face + designer | FACE, NEW_FACE | — | ✗ |
-| Livery / colour scheme | COLOUR_SCHEME | — | ✗ |
-| Rename company/president | COMPANY_NAME, PRESIDENT_NAME | ~ | ~ |
+| Manager face + designer | FACE, NEW_FACE | `window_companyface.ts` + D3 face rendering | ✓ (S4 + D3) |
+| Livery / colour scheme | COLOUR_SCHEME | `window_companycolour.ts` | ✓ (S4) |
+| Rename company/president | COMPANY_NAME, PRESIDENT_NAME | `rename_company` | ✓ (S4) |
 | Build/relocate/view HQ | BUILD_HQ, RELOCATE_HQ, VIEW_HQ | — | ✗ |
-| Give money / takeover | GIVE_MONEY, HOSTILE_TAKEOVER | — | ✗ (no buyout sim) |
+| Give money / takeover | GIVE_MONEY, HOSTILE_TAKEOVER | `give_money`, `buy_company` (+ hostile flag) | ✓ (S4) |
 
 ### WC_*_GRAPH (income/opprofit/delivered/value/perf-history) — graph_gui.cpp — **done** (window_graph.ts)
 `WID_GRAPH_*`: KEY_BUTTON, GRAPH, ENABLE/DISABLE_CARGOES, MATRIX (cargo toggle), RANGE_MATRIX (timeframe), SCALE_MATRIX. Ours: 5 graph types ✓; legend click-to-exclude ✓ (pD1); RANGE/SCALE timeframe picker ✗; ENABLE/DISABLE_CARGOES ✗.
@@ -160,14 +160,14 @@ Upstream `WID_BRAS_*`: PLATFORM_DIR_X/Y, PLATFORM_NUM_1..7, PLATFORM_LEN_1..7, P
 ### WC_PERFORMANCE_DETAIL — graph_gui.cpp — **partial** (window_companystats.ts)
 `WID_PRD_SCORE_FIRST..LAST` (rating rows), `COMPANY_FIRST..LAST`. Ours: rating breakdown shown; no interactive per-company detail rows (~).
 
-### WC_COMPANY_LEAGUE — league_gui.cpp — **partial**
-`WID_PLT_BACKGROUND` (performance table), `WID_SLT_*` (script league, HandleLinkClick). Ours: ranking in stats; no standalone league table (~).
+### WC_COMPANY_LEAGUE — league_gui.cpp — **done** (window_league.ts, P3)
+`WID_PLT_BACKGROUND` (performance table), `WID_SLT_*` (script league, HandleLinkClick). Ours: standalone league table ✓ (P3, over the GS host); script-league link click ~.
 
-### Missing finance windows (spec seeds)
-- **WC_COMPANY_INFRASTRUCTURE** — company_gui.cpp: `WID_CI_LIST/SCROLLBAR` (rail/road/station/airport counts + monthly upkeep). missing.
-- **WC_SELECT_COMPANY_LIVERY / WC_COMPANY_COLOUR** — `WID_SCL_CLASS_GENERAL/RAIL/ROAD/SHIP/AIRCRAFT, GROUPS_*, PRI/SEC_COL_DROPDOWN, MATRIX`. missing.
-- **WC_COMPANY_MANAGER_FACE** — face designer (`WID_C_FACE`+face bits). missing.
-- **WC_BUY_COMPANY** — `WID_BC_FACE/QUESTION/NO/YES`. **shipped S4** (`src/ui/pix/window_buycompany.ts`); the portrait is a placeholder until the face sprites land (spec 58 §9).
+### Finance windows — status
+- **WC_COMPANY_INFRASTRUCTURE** — company_gui.cpp `WID_CI_LIST/SCROLLBAR`. **done v0.40.2** (all 6 maintenance formulas); opened via `win.infrastructure` (menubar + command palette).
+- **WC_SELECT_COMPANY_LIVERY / WC_COMPANY_COLOUR** — `WID_SCL_CLASS_*, GROUPS_*, PRI/SEC_COL_DROPDOWN, MATRIX`. **shipped S4** (`src/ui/pix/window_companycolour.ts` + `src/ui/company_windows.ts` livery model).
+- **WC_COMPANY_MANAGER_FACE** — face designer (`WID_C_FACE` + face bits). **shipped S4** (`src/ui/pix/window_companyface.ts`); the face *sprites* render since **D3** (spec 67).
+- **WC_BUY_COMPANY** — `WID_BC_FACE/QUESTION/NO/YES`. **shipped S4** (`src/ui/pix/window_buycompany.ts`); its portrait draws a real face since D3.
 - **WC_CUSTOM_CURRENCY** — settings_gui.cpp CustomCurrencyWindow (rate/separator/prefix/suffix/year fields). missing.
 
 ---
@@ -366,9 +366,9 @@ Upstream `WID_BRAS_*`: PLATFORM_DIR_X/Y, PLATFORM_NUM_1..7, PLATFORM_LEN_1..7, P
 
 ---
 
-## Cargo distribution (link graph) — missing by feature-absence
+## Cargo distribution (link graph) — **done**
 
-`WC_LINKGRAPH_LEGEND` — linkgraph/linkgraph_gui.cpp. No cargodist/linkgraph sim (see GAP_CODE.md).
+`WC_LINKGRAPH_LEGEND` — linkgraph/linkgraph_gui.cpp. The sim shipped in **S1** (`src/sim/linkgraph.ts`, demand/MCF/flow) and the link *refresher* in **D2** (`src/sim/link_refresh.ts`, predicted links + per-edge travel time). UI: the smallmap LINKSTATS mode + legend in **S2** (`src/ui/linkgraph_overlay.ts`, `window_smallmap.ts`) and the **main-viewport** flow overlay in **D4** (`src/ui/linkgraph_paint.ts`). Cargo-class filter rows ~.
 
 ---
 

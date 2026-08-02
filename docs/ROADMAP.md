@@ -2,7 +2,7 @@
 
 Design: `docs/superpowers/specs/2026-07-30-sota-uiux-design.md`. Sim parity is deep (946 tests, 84 commands, save v7) but presentation lags: capped retro sprite mode, no window resize/close/dropdowns, dead livery hook, keyboard tools bypass the FSM. This run: full OpenTTD function coverage + SOTA UI/UX, dual visual tiers (retro OpenGFX default + modern 3D), benchmarked against openttd.org/screenshots.
 
-**Status (2026-08-01): docs shipped; RUN V complete; RUN U complete (U1-U8); RUN S complete (S1-S6); **RUN P complete (P1-P4, 1958 tests)** — the roadmap's phase list is done. Next: the deferrals each phase recorded (a script sandbox, Action 2/3 sprite-group selection, per-object ownership, NewGRF features beyond trains).**
+**Status (2026-08-02): docs shipped; RUN V complete; RUN U complete (U1-U8); RUN S complete (S1-S6); RUN P complete (P1-P4); **RUN D complete (D1-D12, v0.79.0-d12, 2326 tests)** — the roadmap's phase list and the deferral run after it are both done. Next: what RUN D itself deferred (script sandbox, NewGRF houses/industries/objects, register-value chains) plus the externally-gated items in the consolidated backlog below (WebGPU, real GPU perf pass, owner assets, deploy).**
 
 Four RUNs, ~24 phases, sizes S/M/L (≈ session fractions). **Every phase gate:** `npm run typecheck && npm run lint && npm test && npm run determinism && npm run build` + (RUN V) `gstack /browse` headless screenshot QA against a benchmark scene, then PROGRESS.md entry, commit + push + tag `v0.42+`, STOP for review.
 
@@ -89,6 +89,36 @@ Goals list + goal question, story book, league, GS config windows over the exist
 ### P4 — Built-in tutorial (M) ✅ shipped v0.67.0-p4
 Built-in TS tutorial script (using the P3 GS host) + tutorial UX (contextual highlights), closing the onboarding plank from U7. Our files: new `src/sim/scripts/tutorial.ts`, `src/ui/onboarding.ts` (extend with highlight targeting). Acceptance: a first-time player can complete the built-in tutorial end to end via on-screen contextual prompts. **Shipped** — the first thing to *use* the P3 host rather than extend it. U7's hint ladder is stateless by design, which is right for “you have no depots” and wrong for a tutorial needing order, memory and a record — so this is a state machine over the host, and the ladder stays as it was for free play. A step **latches** (the goal carries the completed state, not the predicate), so demolishing the track after step 1 is harmless; the story page's active element is a `SPET_GOAL`, so it tracks the live goal without the tutorial touching it. Written in TypeScript against the host API, as upstream ships its own tutorial as a game script. Opt-in, no residue on stop. Spec `docs/spec/64-tutorial.md`.
 
+## RUN D — Recorded deferrals (2026-08-02, all shipped)
+
+Not a planned run: RUN D is the list every phase above *deferred*, worked in
+dependency order. Each phase kept the full gate ritual (spec → implementation →
+oracles → QA driver → PROGRESS/PROVENANCE → tag → push). Per-phase detail lives
+in PROGRESS.md `## D1`…`## D12`; the one-line ledger:
+
+| Phase | Tag | Shipped | Spec |
+|---|---|---|---|
+| D1 | v0.68.0-d1 | NewGRF vehicle sprites — Action 1 sets drawn in-world | 65 |
+| D2 | v0.69.0-d2 | Link refresher — predicted links, per-edge travel time | 66 |
+| D3 | v0.70.0-d3 | Company manager face rendering (unblocks WC_BUY_COMPANY's portrait) | 67 |
+| D4 | v0.71.0-d4 | Link-graph overlay on the main viewport | 68 |
+| D5 | v0.72.0-d5 | Order speed limits + tunnel/bridge rail conversion | 69 |
+| D6 | v0.73.0-d6 | Cargo classes + NewGRF cargo translation table | 70 |
+| D7 | v0.74.0-d7 | NewGRF sprite layouts (the general format) | 71 |
+| D8 | v0.75.0-d8 | NewGRF station tile layouts, drawn | 72 |
+| D9 | v0.76.0-d9 | Vehicle callbacks + sprite stacking | 73 |
+| D10 | v0.77.0-d10 | Container-v1 GRF sprites (+ the walk that skipped them wrong) | 74 |
+| D11 | v0.78.0-d11 | Advanced station sprite layouts, property 0x1A | 75 |
+| D12 | v0.79.0-d12 | Station variables + Action 2/3 resolution | 76 |
+
+**Deferred by RUN D itself** (the successor list): register *values* for advanced
+layouts (needs the action-1-2-3 chain that supplies them), station nearby-tile
+variables 0x66-0x6B, rail continuation 0x45, station animation + random
+triggers, `DivByStationSize`/`cargo_threshold` Action 0 properties, prop 0x1B/0x19
+(which upstream also reads and does not implement), NewGRF features beyond
+vehicles and stations (houses, industries, objects, canals, airports), and the
+untrusted-script sandbox from P3.
+
 ---
 
 # Roadmap v3 — ACTIVE RUN: Builds-Parity (2026-07-22)
@@ -171,10 +201,10 @@ outstanding "Deferred (documented)" item from PROGRESS.md into one backlog.
 | 9 | Industries / economy | ✅ chains, subsidies, rating + quarterly ledger, company value |
 | 10 | Ships / aircraft | ✅ water/air vehicles + save; airport FSM depth deferred |
 | 11 | Fleet / cargodist | ✅ timetables, conditional/shared orders, autoreplace, link graph |
-| 12 | UI parity + G2 | ⚠️ transit-console UI (U1) + core windows; full window set + localization + G2 shadows deferred |
-| 13 | Persistence / editor | ✅ save v5 (round-trip hash-identical); `.sav` importer + scenario editor deferred |
-| 14 | NewGRF | ✅ container/actions/VarAction2/resolver/save; live sprite billboards need real .grf assets |
-| 15 | Script API | ✅ quickjs sandbox + AI/GS surface + reference AI |
+| 12 | UI parity + G2 | ✅ RUN U rebuilt the window system (U1) and shipped the full pix window set; localization + G2 shadows still deferred |
+| 13 | Persistence / editor | ✅ **save v11**; `.sav` importer slices 1-2 shipped (E4/S6) — OTTX/lzma + scenario editor deferred |
+| 14 | NewGRF | ✅ container v1+v2, Actions 0/1/2/3/5/14, VarAction2, vehicle + station resolution, callbacks, sprite layouts, save (P1-P2, D1/D6-D12); houses/industries/objects features deferred |
+| 15 | Script API | ✅ quickjs + AI/GS surface + reference AI + GS host (P3) and built-in tutorial (P4); the untrusted-script **sandbox** is deferred |
 | 16 | Multiplayer | ✅ lockstep client + dedicated server + desync detection; resync + join-in-progress deferred |
 | 17 | Audio / sweep | ✅ SFX (.cat + WebAudio), news log, cheats, console, disasters; OpenMSX MIDI needs soundfont assets |
 | 18 | SOTA graphics / ship | ⚠️ WebGL2 solid + backend resolver + PWA; WebGPU node-materials, post-processing, 512²/4096² real-GPU pass, deploy deferred |
@@ -185,7 +215,7 @@ outstanding "Deferred (documented)" item from PROGRESS.md into one backlog.
 - Full `three/webgpu` + TSL node-material migration (L) — gated behind `resolveBackend`. *Blocker: dev effort + on-device GPU.*
 - 512²/4096² real-GPU perf pass + the `DISABLED_SIZES` 512 flip (M) — sim proven fine at 0.017 ms/tick (R1 soak); render fps needs real hardware. *Blocker: owner GPU.*
 - Post-processing (SSAO/bloom/FXAA), day-night + seasons, water/shore shaders, LOD, G2 shadows (L).
-- Live NewGRF sprite billboards, drag-build ghost preview, catenary, rivers/rocks/fields, snow/desert transitions, Uint8 vertex colors, zoom-to-cursor, per-instance incremental rebuilds (S–M).
+- ~~Live NewGRF sprite billboards~~ shipped P2 (+ D1 vehicles, D8/D11 stations). Remaining: drag-build ghost preview, catenary, rivers/rocks/fields, snow/desert transitions, Uint8 vertex colors, zoom-to-cursor, per-instance incremental rebuilds (S–M).
 
 **Assets (owner-provided)**
 - Real base-set `.grf` graphics + OpenMSX soundfont MIDI (M). *Blocker: licensed/owner assets.*
@@ -197,14 +227,18 @@ outstanding "Deferred (documented)" item from PROGRESS.md into one backlog.
 **Simulation depth (unblocked)**
 - Towns: house cargo-acceptance income gate (T1 item 4 — formula captured in spec 10 from station_cmd.cpp), construction-driven rating deltas (item 5), multi-tile houses, 4 town road layouts, per-tile house age + `minimum_life` gates, town noise model (M).
 - New Towns essay's larger mechanics: assimilation, territory claiming, industry centers, HQ warehouses (L, non-upstream — spec 29).
-- Presignals nuance, cargodist MCF tuning, airport state-machine depth, disaster FSMs, processing-industry abandonment, per-type subsidy cadence (M).
-- Breakdowns/timetables/crashes for RVs/ships/aircraft (train-complete) (M).
+- Presignals nuance, cargodist MCF tuning, disaster FSMs, processing-industry abandonment, per-type subsidy cadence (M). *(airport state-machine depth closed by S3.)*
+- Breakdowns/timetables/crashes for RVs/ships/aircraft (train-complete) (M) — player timetable *editing* shipped S5 for all types; the breakdown/crash models remain train-only.
+- **NewGRF features beyond vehicles and stations** (M–L each): houses, industries, objects, canals, airports. The Action 0/1/2/3 machinery is general after D7-D12; each needs its property table and variable scope.
+- **Untrusted-script sandbox** (M) — P3's recorded deferral.
+- Company shares (2 commands), `CmdConvertRoad`, the rename family (station/town/depot/engine), `CmdRemoveRoadStop`, `CmdOpenCloseAirport`, `CmdMoveRailVehicle`, `CmdForceTrainProceed` (S each) — see GAP_CODE.md §5.
 
 **Persistence / tooling (unblocked)**
-- Upstream-compatible `.sav` importer, scenario editor, PNG heightmap import, save-version upgrade path (L).
+- `.sav` **OTTX/lzma** decompression + placing imported vehicles/orders (slices 1-2 shipped E4/S6), scenario editor, save-version upgrade path (M–L). *(PNG heightmap import shipped — `heightmap.ts`.)*
 
 **UI / parity (browser-tier)**
-- Full upstream window set, localization framework, in-toolbar build tools, settings panel, news ticker UI, window resize/snap (M).
+- **Localization framework** (M) — the one structural UI gap left; we use TS strings, not `lang/`+string-ids (an intentional substitution that a localization pass would have to revisit).
+- Remaining windows per GAP_SCREENS.md: `WC_CUSTOM_CURRENCY`, HQ build/relocate/view buttons, graph range/scale pickers, per-cargo graph enable/disable (S each). *(Window set, resize/snap, in-toolbar build tools, settings panel and the news ticker all shipped in RUN U.)*
 
 **Multiplayer (unblocked)**
 - Resync-from-snapshot on desync, mid-game join-in-progress, admin/chat polish (L).

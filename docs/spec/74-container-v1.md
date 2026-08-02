@@ -61,6 +61,22 @@ compressed sprite `num` is the *encoded* length and the decompressed size is
 is `num − 8`. Using `num` as the decompressed size either way truncates every
 compressed sprite.
 
+**The *skip* is a different quantity from the *decode*.** Deciding how many
+bytes a record occupies is `SkipSpriteData`, and it is always given `num − 8`,
+with no `width × height` branch anywhere (spritecache.cpp:652). `width × height`
+is the decompressed size a compressed sprite *decodes* to; it is never a skip
+length. The distinction only shows up at `num == 8`: the skip must consume
+nothing (`while (num > 0)` never runs), while `width × height` would consume the
+next record's bytes and desynchronise the walk from that point on.
+
+**`num` is unsigned in the skip loop**, which decides what a malformed stream
+does. A literal run longer than what remains is rejected outright
+(`if (size > num) return false`), but an over-long *back-reference* underflows
+`num` to a huge value and the loop reads until the file ends — also a failure,
+by a different route. A port using a signed counter must reject the
+back-reference explicitly, or it exits quietly with a short extent and treats
+corrupt input as valid.
+
 **v1 is always 8bpp palette.** There is no colour-format byte — `colours` is set
 to `Palette` outright (grf.cpp:237). So a v1 sprite always resolves through the
 DOS palette, which is what our `isIndexed` reports.

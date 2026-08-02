@@ -157,16 +157,20 @@ export function readRecords(buf: Uint8Array): { version: number; records: GrfRec
         // sprite id the Action 5 override table depends on.
         if (r.remaining < 7) break;
         const type = info;
-        const height = r.u8();
-        const width = r.u16();
-        r.skip(4); // x/y offsets
+        r.skip(7); // height, width, x/y offsets — the walk needs none of them
         const payload = size - 8;
         if (payload < 0) break;
         let encoded: number;
         if ((type & 0x02) !== 0) {
           encoded = payload;
         } else {
-          const end = skipRleData(buf, r.pos, payload > 0 ? payload : width * height);
+          // `payload` is the decompressed size and is passed as-is, including
+          // zero — upstream skips nothing for a zero-length sprite
+          // (spritecache.cpp:652 → SkipSpriteData's `while (num > 0)`).
+          // Substituting width × height here would walk bytes belonging to the
+          // next record and desynchronise the walk, and it would disagree with
+          // readV1Sprites, which reads the same positions.
+          const end = skipRleData(buf, r.pos, payload);
           if (end < 0) break;
           encoded = end - r.pos;
         }
@@ -399,7 +403,13 @@ function skipRleData(buf: Uint8Array, start: number, remaining: number): number 
       left -= size;
       p += size;
     } else {
-      left -= -(code >> 3);
+      // Upstream's `num` is unsigned, so an over-long back-reference wraps and
+      // it reads until the file ends — i.e. it fails. Ours would instead drive
+      // `left` negative and exit quietly with a short `encoded`, which
+      // desynchronises the walk on malformed input rather than rejecting it.
+      const size = -(code >> 3);
+      if (size > left) return -1;
+      left -= size;
       p += 1; // the back-reference's low byte
     }
     if (p > buf.length) return -1;

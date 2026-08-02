@@ -128,6 +128,35 @@ describe('D10 readV1Sprites (spec 74 §1-§2)', () => {
     expect(() => readV1Sprites(buf)).not.toThrow();
   });
 
+  it('skips nothing for a zero-length uncompressed sprite', () => {
+    // `SkipSpriteData` is passed `num - 8` unconditionally (spritecache.cpp
+    // :652) and its loop is `while (num > 0)`, so a zero payload consumes no
+    // encoded bytes. Substituting width × height there would eat the next
+    // record's bytes and desynchronise the walk from that point on.
+    const buf = new Uint8Array([
+      ...v1Sprite(2, 2, [], 0x00, 0, 0, 0),
+      ...v1Sprite(2, 2, literals([5, 6, 7, 8])),
+      ...END,
+    ]);
+    const s = readV1Sprites(buf);
+    expect(s).toHaveLength(2);
+    expect(s[0]!.end - s[0]!.start).toBe(0);
+    expect(readRecords(buf).records.filter((r) => r.isRealSprite)).toHaveLength(2);
+  });
+
+  it('rejects a back-reference that overruns the decompressed size', () => {
+    // Upstream's `num` is unsigned, so an over-long back-reference wraps and it
+    // reads to EOF — a failure. Ours must fail too rather than quietly
+    // returning a short extent.
+    // code < 0 → copies -(code >> 3) bytes; 0x80 as int8 is -128 → 16 bytes,
+    // which overruns a 4-pixel sprite.
+    const buf = new Uint8Array([
+      ...v1Sprite(2, 2, [0x80, 0x00], 0x00),
+      ...END,
+    ]);
+    expect(readV1Sprites(buf)).toHaveLength(0);
+  });
+
   it('stops at the terminating zero size', () => {
     const buf = new Uint8Array([
       ...v1Sprite(2, 2, literals([1, 2, 3, 4])),

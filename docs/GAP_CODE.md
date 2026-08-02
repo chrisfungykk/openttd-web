@@ -160,7 +160,9 @@ Upstream player commands grouped by `*_cmd.cpp` subsystem. "our command" = `regi
 - **Subsidy (GS)** — subsidy.cpp: `CmdCreateSubsidy` (1). ✗ (subsidy award is sim-internal for us)
 - **Custom news (GS)** — news_gui.cpp: `CmdCustomNewsItem` (1). ✗
 
-**Command tally**: upstream ≈130 player commands; ours 66 registered. Of the ~95 upstream commands **in our gameplay scope** (excluding GS-only/MP/engine-meta): ~48 ✓, ~10 ~, ~37 ✗. The ✗ cluster into (a) vehicle management (rename/refit/service-int/mass-actions/reverse/turn/convert), (b) whole absent subsystems (groups, autoreplace, buyout, objects), (c) rename/remove secondary commands.
+**Command tally (v2, at the F run)**: upstream ≈130 player commands; ours 66 registered. Of the ~95 upstream commands **in our gameplay scope** (excluding GS-only/MP/engine-meta): ~48 ✓, ~10 ~, ~37 ✗. The ✗ cluster into (a) vehicle management (rename/refit/service-int/mass-actions/reverse/turn/convert), (b) whole absent subsystems (groups, autoreplace, buyout, objects), (c) rename/remove secondary commands.
+
+**Command tally (re-counted 2026-08-02, at v0.79.0-d12): ours 124 registered** (`grep -c "registerCommand('" src/sim/commands/*.ts`). Every ✗ cluster above is now closed except (c): vehicle management shipped v0.40.0, groups v0.41.0, autoreplace v0.41.1, buyout/company S4, objects + ship depots + convert-rail + move-sign S6, player timetables S5, and the 23 GS-runtime commands (goal/story/league) P3. Of the 124, **23 are the GS runtime** and 1 is the tutorial driver, so the player-facing surface is ~100. Remaining ✗ in scope: `CmdConvertRoad`, `CmdRemoveRoadStop`, `CmdOpenCloseAirport`, `CmdRenameStation/Town/Depot/EngineName`, `CmdMoveRailVehicle`, `CmdForceTrainProceed`, `CmdBuy/SellShareInCompany`, `CmdCreateSubsidy`, `CmdCustomNewsItem`.
 
 ---
 
@@ -191,7 +193,7 @@ Retained from v1; ported-% adjusted where command evidence differs. **Bold** = c
 | Engines / reliability | engine | data/*_engines.ts | 75 | reliability curve in sim, preview offers (4 engine cmds ✗) | Rosters ported; NewGRF overrides (P14h). |
 | Economy / prices | economy, prices | prices.ts, state.ts, industry.ts, companies.ts | 90 | shares only | Exact prices/inflation/income; S4 added the valuations + bankruptcy clock + CmdBuyCompany. |
 | Subsidies | subsidy | industry/economy | 50 | award/expiry lifecycle detail, CmdCreateSubsidy (GS) | List window exists. |
-| Cargo distribution | linkgraph/ (8), cargomonitor | station.ts (FIFO) | 50 | **cargodist/linkgraph absent** | FIFO by rating; no demand-flow. |
+| Cargo distribution | linkgraph/ (8), cargomonitor | linkgraph.ts, link_refresh.ts, station.ts | 90 | MCF tuning depth, cargomonitor | **S1** demand/MCF/flow solver, **D2** link refresher (predicted links, per-edge travel time); UI S2 + D4. |
 | Towns | town_cmd, townname | town.ts, town_tiers.ts | 75 | **CmdRenameTown/Expand/Delete/PlaceHouse ✗**, growth bridges (T7) | Cities/layouts/multi-tile (T5-6); spec 10. |
 | Industries | industry_cmd | industry.ts, data/industries.ts | 75 | non-temperate rosters, SetProduction (editor/GS) | Temperate + dynamic; production model. |
 | Objects | object_cmd | build_hq only | 25 | **generic objects ✗** (lighthouse/transmitter/2 cmds) | HQ via build_hq. |
@@ -214,9 +216,9 @@ Retained from v1; ported-% adjusted where command evidence differs. **Bold** = c
 | Viewport / drawing / font | N/A | Three.js reimpl, not native blitter/FreeType |
 | Sound / music | 50 / oos | music (MIDI jukebox) out-of-scope |
 | Network transport | 25 | most of network/ (lobby, master, admin, content, chat, desync log) |
-| AI/GS framework | 25 | AI config UI, GS goals/story runtime, multi-slot |
-| Script VM / API | 25 | Squirrel ScriptAPI (we use QuickJS + JS API — intentional) |
-| NewGRF loading / actions | 50 | Action 0 non-train features, Action 5/A/B/C, sound Act11, callback breadth |
+| AI/GS framework | 75 | AI config UI, multi-slot. **GS goals/story/league runtime shipped P3** (23 commands + `gs_host.ts`); tutorial P4 |
+| Script VM / API | 25 | Squirrel ScriptAPI (we use QuickJS + JS API — intentional); the *sandbox* is still the recorded deferral |
+| NewGRF loading / actions | 75 | Action A/B/C, sound Act11, houses/industries/objects features. **Shipped since v2**: Action 5 overrides + container-v1 (P2/D10), Action 14 params (P1), vehicle Action 1/2/3 + callbacks + sprite stacking (D1/D9), cargo classes + translation table (D6), sprite layouts (D7), station tile layouts + prop 0x1A (D8/D11), station variables + Action 2/3 resolution (D12) |
 
 ---
 
@@ -233,15 +235,16 @@ All other v1 subsystem assessments held under function-level scrutiny. The v1 *s
 
 ## 5. Summary & re-ranked backlog
 
-**Sim-core parity high** (most subsystems 50–full). Corrected whole-subsystem absences (canals removed):
-- `linkgraph/` — **cargodist absent** (biggest sim-feel gap).
-- **autoreplace** (3 cmds), **vehicle groups** (8 cmds) — absent.
-- **company shares** (CmdBuyShareInCompany / CmdSellShareInCompany) — absent. Bankruptcy, buyout and the face/colour/rename/give-money commands shipped in S4 (v0.61.0-s4).
-- **generic objects** (2 cmds) — absent (HQ present).
-- **vehicle-management commands** — rename/refit/service-int/mass-actions/reverse/turn/convert-rail/convert-road (~10 cmds) — the densest *individually-shippable* code cluster.
-- `.sav` import **slice 2** — deferred.
-- **aircraft-tick FTA integration** — tables done, wiring deferred.
-- ~~**player timetable editing** (5 cmds)~~ — shipped S5 (v0.62.0-s5).
+**Sim-core parity high** (most subsystems 50–full). Corrected whole-subsystem absences (canals removed) — **status re-checked 2026-08-02 at v0.79.0-d12**:
+- ~~`linkgraph/` — **cargodist absent** (biggest sim-feel gap)~~ — **shipped S1** (solver) + **D2** (link refresher); UI S2 + D4.
+- ~~**autoreplace** (3 cmds), **vehicle groups** (8 cmds)~~ — shipped v0.41.1 / v0.41.0.
+- **company shares** (CmdBuyShareInCompany / CmdSellShareInCompany) — **still absent**. Bankruptcy, buyout and the face/colour/rename/give-money commands shipped in S4 (v0.61.0-s4).
+- ~~**generic objects** (2 cmds)~~ — shipped S6.
+- ~~**vehicle-management commands**~~ — shipped v0.40.0; only **CmdConvertRoad** remains of that cluster (convert-rail shipped S6, and D5 extended it over tunnels/bridges).
+- ~~`.sav` import **slice 2**~~ — shipped S6; **OTTX (lzma) still unsupported**, and imported vehicles/orders are counted but not placed.
+- ~~**aircraft-tick FTA integration**~~ — shipped S3.
+
+**Genuinely open, in scope**: company shares (2), `CmdConvertRoad`, the rename family (station/town/depot/engine), `CmdRemoveRoadStop`, `CmdOpenCloseAirport`, `CmdMoveRailVehicle`, `CmdForceTrainProceed`, `.sav` OTTX.
 
 **Intentional substitutions** (not missing): Three.js vs blitters; QuickJS+JS vs Squirrel; own save vs SlXvXX; A* vs YAPF; TS strings vs lang/string-id.
 
@@ -249,9 +252,9 @@ All other v1 subsystem assessments held under function-level scrutiny. The v1 *s
 
 | # | Item | upstream | impact | effort | notes |
 |---|---|---|---|---|---|
-| 1 | Cargodist / linkgraph | linkgraph/ (8) | H | L | biggest sim-feel gap; demand-flow routing. |
+| ~~1~~ | ~~Cargodist / linkgraph~~ | linkgraph/ (8) | H | L | **shipped S1 (v0.58.0-s1)** — demand/MCF/flow solver; **D2 (v0.69.0-d2)** added the link refresher (predicted links, per-edge travel time). UI S2 + D4. |
 | — | ~~Vehicle-management commands [pV]~~ | rename/refit/service-int/mass/reverse/turn (~10) | — | — | **done v0.40.0** — spec 35; convert-rail/road remains (row 11). |
-| 3 | Aircraft-tick FTA integration | aircraft_cmd/airport_movement | M | M | tables ported; wire into movement. |
+| ~~3~~ | ~~Aircraft-tick FTA integration~~ | aircraft_cmd/airport_movement | M | M | **shipped S3 (v0.60.0-s3)** — the 7 FTA tables drive live movement. |
 | — | ~~Vehicle groups [pX]~~ | group_cmd (8) | — | — | **done v0.41.0** — spec 37; save v7. |
 | — | ~~Autoreplace [pY]~~ | autoreplace_cmd (3) | — | — | **done v0.41.1** — spec 38; the P11d map is now an ALL_GROUP rule. |
 | ~~6~~ | ~~Company bankruptcy / buyout~~ | CmdBuyCompany + company_cmd | M | M | **shipped S4 (v0.61.0-s4)** — registry, clock, offer rotation, buyout, face/livery/rename/give-money; WC_BUY_COMPANY unblocked. |
@@ -259,9 +262,11 @@ All other v1 subsystem assessments held under function-level scrutiny. The v1 *s
 | ~~8~~ | ~~.sav import slice 2~~ | saveload/ | M | M | vehicles/orders/companies for full import. **slice 1 shipped E4, slice 2 shipped S6 (v0.63.0-s6)** — stations/industries/companies; vehicles + orders counted but not placed; OTTX (lzma) still unsupported. |
 | ~~9~~ | ~~Generic objects~~ | object_cmd (2) | L | S | lighthouse/transmitter; unblocks WC_BUILD_OBJECT. **shipped S6 (v0.63.0-s6)** — the five original specs + placement + the object pool. |
 | ~~10~~ | ~~Ship depots~~ | CmdBuildShipDepot | L | S | last water-build gap. **shipped S6 (v0.63.0-s6)** — two-tile depots keeping their water class. |
-| ~~11~~ | ~~Convert rail/road, move-sign~~ | CmdConvertRail/Road, CmdMoveSign | L | S | small orphan commands. **shipped S6 (v0.63.0-s6)** — the area walk + the upgrade-vs-rebuild pricing. |
+| ~~11~~ | ~~Convert rail, move-sign~~ | CmdConvertRail, CmdMoveSign | L | S | small orphan commands. **shipped S6 (v0.63.0-s6)** — the area walk + the upgrade-vs-rebuild pricing; **D5** extended the walk over tunnels and bridges. **`CmdConvertRoad` was never shipped** and stays open. |
 
-Cross-ref: GAP_SCREENS.md v2 backlog covers the UI-side; code items 2/4/5/7 directly unblock its rows 6/10/18 and the vehicle-management feature top-tier. Rows 2/4/5 are struck (v0.40.0 / v0.41.0 / v0.41.1), and their screen rows 6/10/18 with them. **Densest remaining: row 1 (cargodist/linkgraph), then 3 (aircraft FTA) and 6 (bankruptcy/buyout).**
+Cross-ref: GAP_SCREENS.md v2 backlog covers the UI-side; code items 2/4/5/7 directly unblock its rows 6/10/18 and the vehicle-management feature top-tier.
+
+**All 11 rows are struck as of 2026-08-02 (v0.79.0-d12)** — RUN S closed rows 1/3/6/7/8/9/10/11 and RUN D extended 1 and 11. The successor backlog is the "Genuinely open, in scope" list in §5 above, none of which is dense enough to rank here.
 
 ---
 
@@ -271,13 +276,32 @@ RUN S in `docs/ROADMAP.md` (Roadmap v4) is this backlog's execution track — ea
 
 | Row | Item | Roadmap v4 phase |
 |---|---|---|
-| 1 | Cargodist / linkgraph | **S1** (solver) + **S2** (UI: viewport overlay + smallmap LINKSTATS, cross-ref'd from GAP_SCREENS `WC_SMALLMAP`) |
-| 3 | Aircraft-tick FTA integration | **S3** |
+| ~~1~~ | ~~Cargodist / linkgraph~~ | **S1** (solver, shipped v0.58.0-s1) + **S2** (smallmap LINKSTATS + legend, v0.59.0-s2); **D2** link refresher, **D4** main-viewport overlay |
+| ~~3~~ | ~~Aircraft-tick FTA integration~~ | **S3 shipped v0.60.0-s3** |
 | ~~6~~ | ~~Company bankruptcy / buyout~~ | **S4 shipped v0.61.0-s4** |
 | ~~7~~ | ~~Player timetable editing~~ | **S5 shipped v0.62.0-s5** |
 | ~~8~~ | ~~`.sav` import slice 2~~ | **S6 shipped v0.63.0-s6** |
 | ~~9~~ | ~~Generic objects~~ | **S6** (also unblocks the `WC_BUILD_OBJECT` picker, folded into RUN U's **U3** build-picker phase) shipped v0.63.0-s6 |
 | ~~10~~ | ~~Ship depots~~ | **S6** shipped v0.63.0-s6 |
-| ~~11~~ | ~~Convert rail/road, move-sign~~ | **S6** shipped v0.63.0-s6 |
+| ~~11~~ | ~~Convert rail, move-sign~~ | **S6** shipped v0.63.0-s6 (+ **D5** for tunnel/bridge spans) |
 
 All 8 rows are covered by RUN S (S1–S6); none deferred further. RUN P's **P1** additionally depends on none of these rows (NewGRF param application is independent of sim-command completeness) but is sequenced after RUN S per the locked priority order (visual → windows/UX → sim completion → NewGRF → GS/tutorial).
+
+---
+
+## 7. v4 status (2026-08-02, at v0.79.0-d12)
+
+RUN S (S1-S6), RUN P (P1-P4) and RUN D (D1-D12) have all shipped and this file's
+tables above are re-checked against the tree, not against PROGRESS claims. The
+counts that changed since v2: **124 registered commands** (was 66), **save
+version 11** (was 7), **2326 tests** across 181 files, **76 specs** in
+`docs/spec/`.
+
+Whole-subsystem absences remaining, in descending density:
+1. **NewGRF features beyond vehicles/stations** — houses, industries, objects,
+   canals, airports. The Action 0/1/2/3 machinery is general (D7-D12); each
+   feature needs its own property table and variable scope.
+2. **Script sandbox** — the QuickJS host runs trusted scripts only; untrusted GS
+   execution is the recorded deferral from P3.
+3. **Company shares** (2 commands) and the rename family (4 commands).
+4. `.sav` **OTTX/lzma** and placing imported vehicles/orders.

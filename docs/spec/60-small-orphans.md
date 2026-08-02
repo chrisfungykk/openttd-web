@@ -153,8 +153,10 @@ reports what it read so the UI can say so.
 - **Ship depots as *destinations*.** The command builds one, and ships already
   path over water, but "send ship to depot" ordering is the ship-order surface,
   not this phase.
-- **Convert on tunnels and bridges.** The area walk skips them; converting a
-  whole tunnel/bridge run costs `(length + 2) * RailConvertCost` upstream
-  (`:1728`) and needs the ends handled together.
+- ~~**Convert on tunnels and bridges.**~~ **Closed by D5** (spec 69 §2,
+  `src/sim/convert.ts`): a span converts as a whole at
+  `(length + 2) * RailConvertCost` (`:1728`), both heads together, and
+  occupancy is tested over the whole span because a train inside a tunnel is on
+  neither head tile.
 - **`.sav` OTTX (lzma)** — still unsupported; only OTTZ (zlib) and uncompressed
   containers load.

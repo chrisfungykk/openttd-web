@@ -5587,3 +5587,69 @@ default GRF branches on; animation (0x4A and the triggers), needing a per-tile
 frame counter; random triggers, so a randomized group resolves on bits that never
 change; and `DivByStationSize` / `cargo_threshold`, which come from Action 0
 properties we do not yet read.
+
+
+## Verification pass — deep check of RUN D, docs re-baselined (2026-08-02)
+
+Not a phase: a full re-verification of the tree at `v0.79.0-d12`, plus the doc
+maintenance twelve phases of shipping had left behind.
+
+**The gate re-ran clean before any change** — 2324 tests, determinism 3/3,
+typecheck, lint, build, 8/8 screenshot scenes. The 98 modified files in `git
+status` were line-ending churn against `.gitattributes`' `text=auto eol=lf` and
+`core.autocrlf=true`; only `STATUS.md` had a content change.
+
+**Two real defects in D10's container-v1 walk**, both in `src/sim/newgrf.ts` and
+both found by going back to `spritecache.cpp` rather than trusting spec 74's
+summary of it:
+
+*The skip length is not the decode size.* `readRecords` substituted
+`width * height` when an uncompressed sprite's payload was zero. Upstream passes
+`num - 8` to `SkipSpriteData` unconditionally (`:652`) — there is no
+`width × height` branch on the skip path at all; that quantity is what a
+*compressed* sprite decodes to. Since `SkipSpriteData`'s loop is
+`while (num > 0)`, a zero payload consumes nothing, and our substitution walked
+into the following record. That desynchronises every sprite id after it — the
+same failure mode D10 was written to fix, reintroduced at a different size — and
+it disagreed with `readV1Sprites`, which reads the same byte positions with the
+correct value. The two walks are supposed to agree by construction (spec 74 §4),
+and for a zero-payload sprite they did not.
+
+*Signed counters make corrupt input look valid.* `skipRleData` let an over-long
+back-reference drive `left` negative, ending the loop and returning a short
+extent as though it had succeeded. Upstream's `num` is unsigned: the same input
+underflows it and the loop reads to EOF, which is a failure. The literal-run
+branch already had the explicit `size > left` check; the back-reference branch
+needed the same one, and a port with a signed counter cannot get it for free.
+
+Both now have oracles in `test/sim/container_v1_d10.test.ts` (2324 → **2326
+tests**); the pre-fix code passed neither. Spec 74 §2 gained the two rules as
+prose so the next reader does not have to re-derive them, and PROVENANCE.md has
+the row.
+
+**Docs re-baselined against the tree, not against claims.** Twelve phases had
+closed rows that `GAP_CODE.md`, `GAP_SCREENS.md` and `ROADMAP.md` still listed
+as open. Each was re-checked by grep before editing: cargodist "absent" (S1 +
+D2), company face/livery/rename/give-money/takeover "missing" (S4, sprites D3),
+the league table "partial" (P3), `WC_COMPANY_INFRASTRUCTURE` "missing"
+(v0.40.2), the linkgraph legend "missing by feature-absence" (S2 + D4), aircraft
+FTA "deferred" (S3), and the command tally of 66 (now **124**, of which 23 are
+the GS runtime). Spec 60's tunnel/bridge conversion deferral was closed by D5
+and is struck. ROADMAP gained the RUN D ledger it never had — the run was
+executed off PROGRESS entries alone.
+
+The correction that mattered most in the doc pass was the opposite direction:
+GAP_CODE row 11 claimed "Convert rail/road" shipped in S6. Only `convert_rail`
+exists; `CmdConvertRoad` was never written, and the row had been hiding it since
+S6. It is now listed among the open items.
+
+**Still open, in order:** NewGRF features beyond vehicles and stations
+(houses/industries/objects/canals/airports — the Action 0/1/2/3 machinery is
+general after D7-D12, each feature needs its property table and variable scope);
+the untrusted-script sandbox from P3; register *values* for advanced station
+layouts; the small command orphans above; localization; `.sav` OTTX/lzma.
+Externally gated and not ours to finish: WebGPU + real-GPU perf pass, licensed
+base-set assets, public-repo deploy.
+
+Gate: typecheck · lint · **2326 tests** · determinism 3/3 · build · 8/8
+screenshot scenes.
