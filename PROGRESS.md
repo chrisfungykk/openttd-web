@@ -6493,3 +6493,60 @@ Spec `docs/spec/85-newgrf-airports.md`.
 `airport_fta_move.ts`; the id-remap trap above; cross-GRF id translation
 (`AirportOverrideManager`, prop 0x0A's `gfx == 0xFE`, tiles' prop 0x09, var
 0x62); badges; and `GetRandomBits`/`StorePSA`, stubbed.
+
+
+## K8 — Untrusted-script sandbox (Roadmap v5, 2026-08-02)
+
+P3 shipped a QuickJS runtime and recorded the *sandbox* as deferred. This is
+that: running a user-supplied script without letting it break out, hang the
+game, or desynchronise a replay.
+
+**Three failure modes, because a game script is not ordinary untrusted code.**
+It ships inside a save or scenario, and it runs again on every replay and on
+every machine. So breakout and hang are the familiar risks, and **desync** is
+the third: a script that merely *observes* something nondeterministic — the
+clock, a random number — produces a different game on a different machine, with
+no error anywhere.
+
+**The bridge is one function.** `__gs_call(name, json)` dispatches through a
+whitelist that is exactly P3's `GameScriptHost` public surface, JSON in and JSON
+out, with no live object handles crossing the boundary. An unknown name throws.
+`ALLOWED_GS_METHODS` is exported specifically so the surface can be audited
+rather than inferred.
+
+`Date` is removed at engine level (`intrinsics: { Date: false }`);
+`Math.random` is deleted in the bootstrap so calling it throws rather than
+returning a plausible number. Timers, `fetch` and `process` were never present
+in QuickJS and are verified absent rather than assumed.
+
+**The budget is counted in interrupts, not milliseconds.** Wall-clock is
+machine-dependent, so a time-based budget would terminate a script on a slow
+machine and not on a fast one — which is a desync. Counting QuickJS
+interrupt-handler invocations is a deterministic function of the bytecode
+executed. The numbers were re-picked rather than copied, but the *shape* is
+upstream's own (`script_max_opcode_till_suspend`,
+`script_max_memory_megabytes`, `script_settings.ini:45-71`), and a trip latches
+the script dead one-way, mirroring upstream's `is_dead` — never silently
+resumed, only replaced.
+
+**Six things it explicitly does not protect against**, recorded in spec 87 §5
+rather than left as an implied guarantee. The two worth naming here: `Eval`
+cannot be disabled without breaking script loading itself, so constructor-chain
+tricks still work — they simply land back in the guest's own inert global, which
+is an unsuppressed capability rather than a breakout; and this is a
+same-process cooperative sandbox, so it defends against a hostile *script* on a
+trusted engine, not against a bug in QuickJS or the bindings themselves. There
+is no process isolation and the spec says so plainly.
+
+Gate: typecheck · lint · **11 K8 tests** · determinism 3/3.
+Spec `docs/spec/87-script-sandbox.md`.
+
+The tests are real escape attempts rather than happy paths: reaching for host
+and Node globals, the constructor-chain escape, an infinite loop against the
+step budget, unbounded allocation against the memory cap, unbounded recursion
+against the stack cap, the denied nondeterministic surface, and two independent
+20-tick runs proving byte-identical output.
+
+**Deferred, documented:** an aggregate session-wide CPU cap (the budget is
+per-call); argument-shape validation beyond what `GameScriptHost` already does;
+and process isolation, which a browser tab cannot offer a same-process guest.
