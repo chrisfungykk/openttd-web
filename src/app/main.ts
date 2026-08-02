@@ -78,6 +78,8 @@ import {
   TransparencyState, TransparencyOption, DisplayOption, zoomLevelFor,
 } from '../render/transparency';
 import { applyLayerMode } from '../render/layer_mode';
+import { lodPlanFor, needsTreeRebuild, type LodPlan } from '../render/lod';
+import { visibilityFor, applyVisibility, type SceneLayers } from './scene_visibility';
 import { openTransparencyToolbar } from '../ui/pix/toolbar_transparency';
 import { openSmallmap } from '../ui/pix/window_smallmap';
 import {
@@ -2119,6 +2121,14 @@ async function startGame(sim: Simulation, veil: HTMLElement, visualTier: VisualT
   // ---- sim + render loop ----
   let lastSkyRefresh = 0;
   let lastMonth = -1;
+  let lastLodPlan: LodPlan | null = null; // J4: last applied LOD plan
+  const sceneLayers: SceneLayers = {
+    trees: treeRenderer.group, houses: houseRenderer.group,
+    rail: railRenderer.group, road: roadRenderer.group,
+    trains: trainRenderer.group, ships: shipRenderer.group,
+    aircraft: aircraftRenderer.group, industries: industryRenderer.group,
+    water: waterRenderer.group, particles: particleRenderer.group,
+  };
   let retroOn = visualTier === 'retro'; // V1a: retro is the default tier (Roadmap v4 decision #1)
   // V1c: reused scratch array — the vehicle renderers fill it each frame in retro
   // tier and `retro.updateVehicles` drains it, so no per-frame allocation.
@@ -2310,34 +2320,17 @@ async function startGame(sim: Simulation, veil: HTMLElement, visualTier: VisualT
     }
     particleRenderer.update(dt / 1000);
 
-    // G-P5 LOD: far zoom-out drops fine detail (trees become sub-pixel noise,
-    // smoke plumes vanish) for scale; retro mode owns the 3D tree/house layers.
-    // V5 (spec 46 §6): the "fine detail" cutoff is now the upstream zoom ladder
-    // (`ZoomLevel::Detail`, road_cmd.cpp:1670) rather than a map-size fraction,
-    // and it answers to `DO_FULL_DETAIL` as upstream does.
+    // J4 (spec 91): the LOD ladder. `lodPlanFor` owns every zoom→detail
+    // decision; this block only applies one. A rebuild is a full map scan, so
+    // it runs when the *plan* changes, not per frame.
     const zoom = zoomLevelFor(cam.distance);
-    const farLOD = !transparency.showsRoadDetail(zoom);
-    // V5: a layer whose transparency option made it invisible must stay hidden
-    // regardless of tier/LOD — `applyLayerMode` already set `visible = false`,
-    // so fold that in rather than overwriting it.
-    const treesHidden = transparency.isInvisible(TransparencyOption.Trees);
-    const housesHidden = transparency.isInvisible(TransparencyOption.Houses);
-    const industriesHidden = transparency.isInvisible(TransparencyOption.Industries);
-    treeRenderer.group.visible = !retroOn && !farLOD && !treesHidden;
-    houseRenderer.group.visible = !retroOn && !housesHidden;
-    // V1b: the retro tier now draws rail/road ground infrastructure itself
-    // (spec 40), so the 3D-tier versions step aside with the trees/houses.
-    railRenderer.group.visible = !retroOn;
-    roadRenderer.group.visible = !retroOn;
-    // V1c: the retro tier draws all four vehicle types + industries + water too.
-    trainRenderer.group.visible = !retroOn;
-    shipRenderer.group.visible = !retroOn;
-    aircraftRenderer.group.visible = !retroOn;
-    industryRenderer.group.visible = !retroOn && !industriesHidden;
-    // The animated 3D water surface would cover the retro tier's own flat water
-    // and coast sprites (spec 41 §6), so it steps aside too.
-    waterRenderer.group.visible = !retroOn;
-    particleRenderer.group.visible = !farLOD;
+    const plan = lodPlanFor(zoom, transparency);
+    if (needsTreeRebuild(lastLodPlan, plan)) {
+      if (treeRenderer.setLodBudget(plan.treesPerTile, plan.treeTrunks)) treeRenderer.rebuild();
+    }
+    lastLodPlan = plan;
+    // J4: tier + transparency + LOD, resolved in one place (scene_visibility.ts).
+    applyVisibility(sceneLayers, visibilityFor(retroOn, transparency, plan));
 
     // G-P5 day-night: sun direction/colour + ambient + sky + fog by time of day.
     const sky = dayNight.update(dt / 1000);

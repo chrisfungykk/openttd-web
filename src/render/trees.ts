@@ -203,6 +203,26 @@ export class TreeRenderer {
     }
   }
 
+  /**
+   * J4 (spec 91 §3): the LOD budget — at most this many trees per tile, and
+   * whether trunks are worth instancing. A trunk is a 5-sided cylinder 0.05
+   * units across, so it is sub-pixel well before the canopy above it is, and
+   * dropping it halves the layer's instance count for no visible change.
+   * Defaults are "draw everything", so a caller that never sets them behaves
+   * exactly as before J4.
+   */
+  private maxPerTile = TREE_OFFSETS.length;
+  private drawTrunks = true;
+
+  /** Returns true if the budget actually changed (so the caller can rebuild). */
+  setLodBudget(maxPerTile: number, drawTrunks: boolean): boolean {
+    const capped = Math.min(Math.max(maxPerTile, 0), TREE_OFFSETS.length);
+    if (capped === this.maxPerTile && drawTrunks === this.drawTrunks) return false;
+    this.maxPerTile = capped;
+    this.drawTrunks = drawTrunks;
+    return true;
+  }
+
   /** Full instance rebuild from map state (linear scan; throttled by caller). */
   rebuild(): void {
     const map = this.map;
@@ -213,7 +233,9 @@ export class TreeRenderer {
       if (map.getTileType(t) !== TileType.Trees) continue;
       const x = map.tileX(t);
       const y = map.tileY(t);
-      const count = getTreeCount(map, t);
+      // The budget thins each tile rather than dropping whole tiles, so a
+      // forest stays a forest at distance — it just stops being 4 meshes deep.
+      const count = Math.min(getTreeCount(map, t), this.maxPerTile);
       const scale = growthScale(getTreeGrowth(map, t));
       const h = map.tileHeight(t) * HEIGHT_STEP;
       const bucket = mats.get(treeSpecies(getTreeType(map, t)))!;
@@ -240,7 +262,7 @@ export class TreeRenderer {
       pools.canopies.count = list.length;
       pools.canopies.flush();
       if (pools.trunks) {
-        pools.trunks.count = list.length;
+        pools.trunks.count = this.drawTrunks ? list.length : 0;
         pools.trunks.flush();
       }
     }

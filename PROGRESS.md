@@ -6828,3 +6828,75 @@ with sprites to select; `HT_DIAGONAL` ctrl-drags and their chess-board area
 count, since no place method produces one; the blue coverage tint, which exists
 on the picker but is unset because U3's station preview paints its own overlay;
 and `measure_tooltip` as a setting — ours is always on.
+
+
+## J4 — Scene detail and the LOD ladder (Roadmap v5, 2026-08-03)
+
+Spec 46 §6 mapped orbit distance onto upstream's `ZoomLevel` and used it for
+exactly one decision — a `farLOD` boolean that toggled trees and smoke. This
+turns that into a ladder, and the first job was finding out how much of one
+upstream actually has.
+
+**The complete list of upstream zoom gates in draw paths is five entries, and
+it was established by grepping every zoom comparison rather than inferred from
+the shape of the ones we already knew.** Road-side detail
+(`road_cmd.cpp:1670`), text effects and their font size (`texteff.cpp:120,124`),
+and the small sign variant in both the draw path and the click test
+(`viewport.cpp:1513, :2272`). That is all. There is **no** zoom gate on trees,
+on vehicles, or on effect sprites — those use zoom purely for coordinate
+scaling, which is a fact worth having checked rather than assumed, because it
+determines what this phase can honestly claim.
+
+**Upstream doesn't need tree LOD and we do, for a reason that is about our
+renderer rather than about OpenTTD.** Upstream draws a tree as a sprite: at
+`Out8x` it is 1/8 scale and costs the same blit it always did. Our 3D tier
+draws it as instanced geometry, so a large map's 40,000-odd tree instances cost
+the same zoomed out as zoomed in while covering a few pixels each. So four
+rungs are ours — tree thinning, trees off, trunks off, particles off — and they
+are labelled as ours in the code, in the tests and in the spec. They ride
+upstream's `ZoomLevel` ladder because that is what the camera already reports
+on; none of them claims an upstream threshold that does not exist.
+
+**The tree budget thins each tile rather than dropping whole tiles.** A forest
+thinned per-tile still covers the same ground; one thinned by dropping tiles
+leaves holes, which reads as deforestation rather than as distance. Trunks come
+off a rung before the canopies thin, because a trunk is a 5-sided cylinder 0.05
+units across — sub-pixel well before the canopy above it is, so it is pure
+instance overhead before it is invisible, and dropping it halves the layer for
+no visible change.
+
+**The precedence between tier, transparency and LOD is where the interesting
+mistake lives**, and it was a chain of `&&` in the frame loop. It is now one
+function with a test per interaction: "hidden by the toolbar" and "dropped by
+distance" must both win over "the retro tier draws this one". Worth noting that
+`IsInvisibilitySet` requires *both* the transparency and invisibility bits
+(transparency.h:61-64) — merely transparent is not invisible and the layer still
+draws, dimmed. A test caught that the first time it was written the other way.
+
+Particles are the one layer that stays on in retro mode: they are a shared
+effect layer feeding both tiers from the same source (spec 44), not a 3D
+duplicate of something the sprite tier draws.
+
+A tree rebuild is a full map scan, so `needsTreeRebuild` narrows the "plan
+changed" test to the two fields that change instance *data*; everything else is
+a free `visible` write. Every rung is monotonic across the ladder — zooming out
+only ever removes things — and a test asserts that over all six steps rather
+than trusting the constants to stay ordered.
+
+`main.ts` went over its 2400-line cap during this phase, which is the cap doing
+its job: the visibility resolution came out into `scene_visibility.ts` rather
+than being shaved to fit, and the file ended at 2391.
+
+Gate: typecheck · lint · **27 J4 tests** · full suite 3234/3234 · determinism
+3/3 · main.ts at 2391 of its 2400 cap. Spec `docs/spec/91-lod-ladder.md`.
+
+**Deferred, documented:** vehicle LOD — upstream has none and our vehicle
+counts are bounded by the vehicle list rather than by map area, so the pressure
+that justifies the tree rung isn't there; revisiting it should be a measurement
+on a large late-game save, not a guess. House LOD is the obvious next rung
+(houses are map-area-bound like trees) but their renderer has no per-tile count
+to thin — it wants a distance-sorted cull, a different mechanism.
+`sprite_zoom_min` and the sprite-loading path it gates are blitter-tier with no
+analogue in either of our tiers. And the text-effect small font
+(`texteff.cpp:124`): we gate text effects on and off but the labels overlay has
+one size.
