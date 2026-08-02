@@ -6141,3 +6141,53 @@ today these are reachable from the command stream and the console only; that is
 window work, and H4's string table should land the labels rather than K2
 hard-coding them. `CmdMoveRailVehicle`'s depot-window drag-reorder hook is the
 same deferral seen from the other side.
+
+
+## N4 — NewGRF houses, feature 0x07 (Roadmap v5, 2026-08-02)
+
+The third feature on N2's template, and the one where the template's own
+assumption breaks.
+
+**Property 0x08 does not mean the same thing it means for objects.** N3
+established that objects allocate a spec only via prop 0x08, and that repeating
+it overwrites the class id. Houses invert both halves: prop 0x08 **copies an
+existing original house's properties** as the new spec's starting point — a GRF
+house begins life as a clone of a default one and then overrides fields — and it
+does so **only the first time** it names a given id. A repeated 0x08 for the same
+id still consumes its byte, keeping the byte stream aligned, but performs no
+second copy.
+
+So the two features use the same property number for opposite policies:
+allocate-and-overwrite for objects, copy-once-then-ignore for houses. Carrying
+N3's reading across would silently reset a house's accumulated overrides every
+time a GRF re-mentioned it.
+
+**The construction-stage counter stops meaning what it says.** A house tile
+packs tick and stage into five bits while it is being built, and once the house
+completes that same bit-space is **entirely repurposed**. Reading it
+unconditionally gives a finished house a nonsensical construction stage, so
+every read has to gate on the separate `completed` flag first.
+
+**Property 0x13 packs two fields around a hole**: zone in bits 0-4, climate in
+bits 11-15, with bits 5-10 unused. Nothing marks the gap; a reader that assumes
+the fields are adjacent gets the climate wrong by six bits.
+
+**An upstream bug, ported as-is.** Property 0x24 (badges) is missing from
+`IgnoreTownHouseProperty`'s ignore table, so a GRF that sets badges on an
+unallocated id desynchronises upstream's parse. We reproduce that rather than
+correcting it: a "fix" would make us accept GRFs upstream rejects, and the point
+of this project is to be wrong in the same places. Recorded in spec 82 §11 so the
+next reader knows it is deliberate.
+
+Gate: typecheck · lint · **100 N4 tests** · determinism 3/3.
+Spec `docs/spec/82-newgrf-houses.md`.
+
+**Deferred, documented:** wiring GRF houses into *town growth* — that is hashed
+state and wants its own phase with its own guard, so N4 stops at parse+resolve
+exactly as N2 and N3 did; cargo-type resolution (props 0x0F/0x1E/0x20/0x23 and
+variable 0x64's lookup), which needs the GRF translation table plus the climate
+roster; building and class name strings (0x12/0x1C), which belong with H4's
+string table; the house *override* registry (prop 0x15, variables 0x61/0x67),
+delegated to caller callbacks rather than resolved here; variable 0x64's station
+cargo-acceptance history; badges; and animation execution, which still has no
+per-tile frame counter to hang on — the same deferral N3 recorded.
