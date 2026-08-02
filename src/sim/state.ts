@@ -41,9 +41,29 @@ import {
 } from './rating';
 import { CARGO_SPECS, CARGO_AGING_TICKS, transportedGoodsIncome } from './data/cargo';
 import { GroupManager, type GroupVehicle } from './groups';
-import { engineBuyCost, RailVehType } from './data/rail_engines';
+import { engineBuyCost, RailVehType, RAIL_ENGINES } from './data/rail_engines';
+import { ROAD_ENGINES } from './data/road_engines';
+import { SHIP_ENGINES, AIRCRAFT_ENGINES } from './data/water_air_engines';
 import { DAY_TICKS } from './tick';
 import type { LandscapeType } from './tgp';
+
+/** MAX_LENGTH_DEPOT_NAME_CHARS (depot_type.h:18) / MAX_LENGTH_ENGINE_NAME_CHARS
+ *  (engine_type.h:244) — both 32. */
+export const MAX_LENGTH_DEPOT_NAME_CHARS = 32;
+export const MAX_LENGTH_ENGINE_NAME_CHARS = 32;
+
+export type RenameResult = { ok: true } | { ok: false; error: 'too-long' | 'not-unique' | 'not-found' };
+
+/** Engine roster for a `kind` payload value (K2 rename_engine), matching the
+ *  train/road/ship/air convention used by the existing vehicle-* commands. */
+function engineRosterFor(kind: string): readonly { id: number }[] {
+  switch (kind) {
+    case 'road': return ROAD_ENGINES;
+    case 'ship': return SHIP_ENGINES;
+    case 'air': return AIRCRAFT_ENGINES;
+    default: return RAIL_ENGINES;
+  }
+}
 
 export interface GameStateOptions {
   mapSizeX?: number;
@@ -163,6 +183,52 @@ export class GameState {
 
   /** Depot ID allocator (upstream Depot pool). */
   nextDepotId = 1;
+
+  /**
+   * K2: depot custom names, keyed by depot id. No dedicated Depot registry
+   * exists in this sim — rail/road/water depots all draw from the single
+   * `nextDepotId` counter and embed their id directly into map tiles — so a
+   * bare map keyed by that shared id space is the whole "registry" needed.
+   */
+  depotNames = new Map<number, string>();
+
+  /**
+   * K2: engine custom names, keyed by `${kind}:${id}`. Each vehicle kind's
+   * roster (rail/road/ship/air) has its own independent 0-based id space in
+   * this sim (unlike upstream's single global EngineID), so renames must be
+   * kind-qualified to avoid colliding rail-engine-0 with road-engine-0.
+   */
+  engineNames = new Map<string, string>();
+
+  /** `CmdRenameDepot` (depot_cmd.cpp — see `IsUniqueDepotName`/`CmdRenameDepot`).
+   *  Upstream checks `CheckTileOwnership`; this sim's commands have no
+   *  per-command ownership gate (single-player-oriented, spec: commands/train.ts),
+   *  so that check is a no-op here. Empty text resets to the auto-generated name. */
+  renameDepot(depotId: number, text: string): RenameResult {
+    if (depotId < 1 || depotId >= this.nextDepotId) return { ok: false, error: 'not-found' };
+    if (text === '') { this.depotNames.delete(depotId); return { ok: true }; }
+    if ([...text].length >= MAX_LENGTH_DEPOT_NAME_CHARS) return { ok: false, error: 'too-long' };
+    for (const [id, name] of this.depotNames) {
+      if (id !== depotId && name === text) return { ok: false, error: 'not-unique' };
+    }
+    this.depotNames.set(depotId, text);
+    return { ok: true };
+  }
+
+  /** `CmdRenameEngine` (engine.cpp:1180-1225) — global, no ownership check at
+   *  all upstream (engines aren't owned). Empty text resets to the generated name. */
+  renameEngine(kind: string, engineId: number, text: string): RenameResult {
+    const roster = engineRosterFor(kind);
+    if (engineId < 0 || engineId >= roster.length) return { ok: false, error: 'not-found' };
+    const key = `${kind}:${engineId}`;
+    if (text === '') { this.engineNames.delete(key); return { ok: true }; }
+    if ([...text].length >= MAX_LENGTH_ENGINE_NAME_CHARS) return { ok: false, error: 'too-long' };
+    for (const [k, name] of this.engineNames) {
+      if (k !== key && name === text) return { ok: false, error: 'not-unique' };
+    }
+    this.engineNames.set(key, text);
+    return { ok: true };
+  }
 
   /** Subsidies (P9c). Opt-in — null unless enabled (own RNG, doesn't perturb fixtures). */
   subsidyManager: SubsidyManager | null = null;

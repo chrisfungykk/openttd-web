@@ -126,6 +126,8 @@ interface SaveData {
   ships: Array<Record<string, unknown>>;
   aircraft: Array<Record<string, unknown>>;
   stations: Array<Record<string, unknown>>;
+  /** K2: orderable waypoints/buoys (id/tile/kind/name); absent in pre-K2 saves. */
+  waypoints?: Array<Record<string, unknown>> | undefined;
   towns: Array<Record<string, unknown>>;
   industries: Array<Record<string, unknown>>;
   cargoGenerators: Array<{ stationId: number; cargo: string; amountPerDay: number }>;
@@ -172,6 +174,10 @@ interface SaveData {
   groups?: GroupManagerState | undefined;
   /** pY: the renew list + company autoreplace settings; omitted while inert. */
   autoreplace?: { rules: EngineRenew[]; settings: AutoreplaceSettings } | undefined;
+  /** K2: depot custom names, keyed by depot id (CmdRenameDepot); absent = none set. */
+  depotNames?: [number, string][] | undefined;
+  /** K2: engine custom names, keyed by `${kind}:${id}` (CmdRenameEngine); absent = none set. */
+  engineNames?: [string, string][] | undefined;
   /**
    * v9 (S4): the company registry, written only when `companiesEnabled` — a
    * single-company save keeps the v8 shape exactly.
@@ -179,7 +185,7 @@ interface SaveData {
   companies?: {
     list: {
       id: number; money: number; loan: number; maxLoan: number; isAi: boolean;
-      name: string; face: { style: number; bits: number }; colour: number;
+      name: string; presidentName?: string; face: { style: number; bits: number }; colour: number;
       livery: import('./companies').Livery[];
       monthsOfBankruptcy: number; bankruptAsked: number;
       bankruptValue: number; bankruptTimeout: number;
@@ -387,15 +393,20 @@ export function saveGame(sim: Simulation): Uint8Array {
     })),
     stations: [...s.stationManager.stations.values()].map((st) => ({
       id: st.id,
+      name: st.name,
       signTile: st.signTile,
       platformTiles: st.platformTiles,
       catchmentRadius: st.catchmentRadius,
       ratingCounter: st.ratingCounter,
       goods: [...st.goods.entries()].map(([cargo, ge]) => ({ cargo, ...ge })),
     })),
+    waypoints: [...s.stationManager.waypoints.values()].map((w) => ({
+      id: w.id, tile: w.tile, kind: w.kind, name: w.name,
+    })),
     towns: [...s.townManager.towns.values()].map((t) => ({
       id: t.id,
       name: t.name,
+      generatedName: t.generatedName,
       xy: t.xy,
       numHouses: t.numHouses,
       population: t.population,
@@ -464,13 +475,17 @@ export function saveGame(sim: Simulation): Uint8Array {
     autoreplace: (s.trainManager.renewList.size > 0 || s.trainManager.autoreplaceSettings.engineRenew)
       ? { rules: s.trainManager.renewList.toJSON(), settings: { ...s.trainManager.autoreplaceSettings } }
       : undefined,
+    // K2: only written once a depot/engine has been renamed, so untouched games
+    // keep the pre-K2 shape.
+    depotNames: s.depotNames.size > 0 ? [...s.depotNames.entries()] : undefined,
+    engineNames: s.engineNames.size > 0 ? [...s.engineNames.entries()] : undefined,
     // S4: only written when the registry is on, so a single-company save is
     // byte-identical to a v8 one.
     companies: s.companiesEnabled
       ? {
         list: s.companies.all().map((c) => ({
           id: c.id, money: c.money, loan: c.loan, maxLoan: c.maxLoan, isAi: c.isAi,
-          name: c.name, face: { ...c.face }, colour: c.colour,
+          name: c.name, presidentName: c.presidentName, face: { ...c.face }, colour: c.colour,
           livery: c.livery.map((l) => ({ ...l })),
           monthsOfBankruptcy: c.monthsOfBankruptcy, bankruptAsked: c.bankruptAsked,
           bankruptValue: c.bankruptValue, bankruptTimeout: c.bankruptTimeout,
@@ -722,6 +737,10 @@ export function loadGame(bytes: Uint8Array): Simulation {
     s.groups.renewKeepLength = s.trainManager.autoreplaceSettings.renewKeepLength;
     s.groups.updateAutoreplace();
   }
+  // K2: depot/engine custom names. Absent in pre-K2 saves ⇒ empty maps.
+  if (data.depotNames) s.depotNames = new Map(data.depotNames);
+  if (data.engineNames) s.engineNames = new Map(data.engineNames);
+
   // V6a: rebuild the airport runway reservations from the loaded planes.
   s.waterAir.rebuildAirportReservations();
 
@@ -748,6 +767,7 @@ export function loadGame(bytes: Uint8Array): Simulation {
       sd['id'] as number, sd['signTile'] as number, s.stationManager.climate,
     );
     st.platformTiles = sd['platformTiles'] as number[];
+    st.name = (sd['name'] as string) ?? ''; // K2 (default pre-save: unnamed)
     st.catchmentRadius = (sd['catchmentRadius'] as number) ?? CA_TRAIN; // V6b (default pre-save)
     st.ratingCounter = sd['ratingCounter'] as number;
     for (const g of sd['goods'] as Array<Record<string, unknown>>) {
@@ -772,9 +792,27 @@ export function loadGame(bytes: Uint8Array): Simulation {
     );
   }
 
+  // Waypoints (K2) — absent in pre-K2 saves. Share the station id pool
+  // (buildRailWaypoint/buildBuoy consume the same `nextId` counter), so the
+  // allocator must be advanced here too.
+  for (const wd of data.waypoints ?? []) {
+    const w = {
+      id: wd['id'] as number, tile: wd['tile'] as number,
+      kind: wd['kind'] as 'rail' | 'buoy', name: (wd['name'] as string) ?? '',
+    };
+    s.stationManager.waypoints.set(w.id, w);
+    (s.stationManager as unknown as { nextId: number }).nextId = Math.max(
+      (s.stationManager as unknown as { nextId: number }).nextId,
+      w.id + 1,
+    );
+  }
+
   // Towns
   for (const td of data.towns) {
-    const town = new Town(td['id'] as number, td['xy'] as number, td['name'] as string);
+    const town = new Town(
+      td['id'] as number, td['xy'] as number, td['name'] as string,
+      (td['generatedName'] as string) ?? (td['name'] as string), // K2 (pre-K2 saves: best-effort fallback)
+    );
     town.numHouses = td['numHouses'] as number;
     town.population = td['population'] as number;
     town.growCounter = td['growCounter'] as number;
@@ -825,7 +863,7 @@ export function loadGame(bytes: Uint8Array): Simulation {
     for (const cd of data.companies.list) {
       const c = new Company(cd.id);
       c.money = cd.money; c.loan = cd.loan; c.maxLoan = cd.maxLoan; c.isAi = cd.isAi;
-      c.name = cd.name; c.face = { ...cd.face }; c.colour = cd.colour;
+      c.name = cd.name; c.presidentName = cd.presidentName ?? ''; c.face = { ...cd.face }; c.colour = cd.colour;
       c.livery = cd.livery.map((l) => ({ ...l }));
       c.monthsOfBankruptcy = cd.monthsOfBankruptcy;
       c.bankruptAsked = cd.bankruptAsked;

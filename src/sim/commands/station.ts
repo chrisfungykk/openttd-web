@@ -36,6 +36,16 @@ export function registerStationCommands(): void {
     if (res.ok) state.spend(res.cost);
   });
 
+  // CmdRenameStation (station_cmd.cpp:4449-4493) — K2.
+  registerCommand('rename_station', (state, cmd) => {
+    state.stationManager.renameStation(Number(cmd.payload['id']), String(cmd.payload['name'] ?? ''));
+  });
+
+  // CmdRenameWaypoint (waypoint_cmd.cpp:560-610) — K2.
+  registerCommand('rename_waypoint', (state, cmd) => {
+    state.stationManager.renameWaypoint(Number(cmd.payload['id']), String(cmd.payload['name'] ?? ''));
+  });
+
   registerCommand('set_orders', (state, cmd) => {
     const list = String(cmd.payload['orders'] ?? '')
       .split(';')

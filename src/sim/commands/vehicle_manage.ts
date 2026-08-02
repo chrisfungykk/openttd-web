@@ -30,6 +30,17 @@ export function registerVehicleManageCommands(): void {
     }
   });
 
+  // CmdRenameDepot (depot_cmd.cpp) — K2. Shared depot-id space across
+  // rail/road/water, so no `kind` payload is needed.
+  registerCommand('rename_depot', (state, cmd) => {
+    state.renameDepot(Number(cmd.payload['id']), String(cmd.payload['name'] ?? ''));
+  });
+
+  // CmdRenameEngine (engine.cpp:1180-1225) — K2.
+  registerCommand('rename_engine', (state, cmd) => {
+    state.renameEngine(kindOf(cmd), Number(cmd.payload['id']), String(cmd.payload['name'] ?? ''));
+  });
+
   // CmdChangeServiceInt (vehicle_cmd.cpp:1116) — spec §2.
   registerCommand('vehicle_service_int', (state, cmd) => {
     const id = Number(cmd.payload['id']);

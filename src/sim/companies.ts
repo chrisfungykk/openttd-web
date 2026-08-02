@@ -82,6 +82,8 @@ export class Company {
   maxLoan = 300000;
   isAi = false;
   name = '';
+  /** CmdRenamePresident (company_cmd.cpp:1220-1260). '' = auto-generated. */
+  presidentName = '';
   face: CompanyFace = { style: 0, bits: 0 };
   /** LS_DEFAULT primary — the cached `c->colour`. */
   colour: number = Colours.DarkBlue;
@@ -501,17 +503,42 @@ export function scaleFaceBits(bits: number, vars: readonly FaceVar[]): number {
 
 /* --------------------------------------------------------- rename / money */
 
-/** `CmdRenameCompany` (company_cmd.cpp:1193-1215) — empty resets, else unique. */
+/** company_type.h:33-34 — both company + president name caps are 32. */
+export const MAX_LENGTH_COMPANY_NAME_CHARS = 32;
+export const MAX_LENGTH_PRESIDENT_NAME_CHARS = 32;
+
+export type RenameResult = { ok: true } | { ok: false; error: 'too-long' | 'not-unique' };
+
+/** `CmdRenameCompany` (company_cmd.cpp:1193-1215) — empty resets, else unique
+ *  (IsUniqueCompanyName) under the 32-char cap. */
 export function renameCompany(
   c: Company, text: string, others: readonly Company[],
-): { ok: true } | { ok: false; error: 'not-unique' } {
+): RenameResult {
   if (text === '') { c.name = ''; return { ok: true }; }
+  if ([...text].length >= MAX_LENGTH_COMPANY_NAME_CHARS) return { ok: false, error: 'too-long' };
   for (const cc of others) {
     if (cc.id !== c.id && cc.name !== '' && cc.name === text) {
       return { ok: false, error: 'not-unique' };
     }
   }
   c.name = text;
+  return { ok: true };
+}
+
+/** `CmdRenamePresident` (company_cmd.cpp:1220-1260) — empty resets, else unique
+ *  (IsUniquePresidentName) under the 32-char cap. Separate namespace from
+ *  company names upstream (a president and a company may share text). */
+export function renamePresident(
+  c: Company, text: string, others: readonly Company[],
+): RenameResult {
+  if (text === '') { c.presidentName = ''; return { ok: true }; }
+  if ([...text].length >= MAX_LENGTH_PRESIDENT_NAME_CHARS) return { ok: false, error: 'too-long' };
+  for (const cc of others) {
+    if (cc.id !== c.id && cc.presidentName !== '' && cc.presidentName === text) {
+      return { ok: false, error: 'not-unique' };
+    }
+  }
+  c.presidentName = text;
   return { ok: true };
 }
 

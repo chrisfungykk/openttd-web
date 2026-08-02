@@ -73,9 +73,16 @@ function townTicksToGameTicks(ticks: number): number {
   return (Math.min(ticks, 930) + 1) * TOWN_GROWTH_TICKS - 1;
 }
 
+/** MAX_LENGTH_TOWN_NAME_CHARS — town_type.h:119. */
+export const MAX_LENGTH_TOWN_NAME_CHARS = 32;
+
 export class Town {
   readonly id: number;
   name: string;
+  /** Auto-generated name (englishOriginalTownName at founding) — the reset target
+   *  for CmdRenameTown's empty-string case. Deterministic: same pure function
+   *  output as at founding, no fresh RNG draw needed. */
+  readonly generatedName: string;
   /** Center tile. */
   xy: number;
   numHouses = 0;
@@ -110,10 +117,11 @@ export class Town {
   exclusivity = 0;
   roadBuildMonths = 0;
 
-  constructor(id: number, xy: number, name: string) {
+  constructor(id: number, xy: number, name: string, generatedName: string = name) {
     this.id = id;
     this.xy = xy;
     this.name = name;
+    this.generatedName = generatedName;
   }
 }
 
@@ -414,6 +422,22 @@ export class TownManager {
     }
     if (zone === -1 && d < (t.zoneRadius[0]! || 4)) zone = 0;
     return zone;
+  }
+
+  /**
+   * CmdRenameTown (town_cmd.cpp:3065-3110). Upstream has no `CheckOwnership`
+   * call here — renaming a town is a "server admin" action available to any
+   * client, not gated by company ownership; there is no uniqueness check
+   * either (town_cmd.cpp doesn't call IsUniqueTownName — towns may share a
+   * name). Empty text resets to the auto-generated name.
+   */
+  renameTown(id: number, text: string): { ok: true } | { ok: false; error: 'too-long' | 'not-found' } {
+    const t = this.towns.get(id);
+    if (!t) return { ok: false, error: 'not-found' };
+    if (text === '') { t.name = t.generatedName; return { ok: true }; }
+    if ([...text].length >= MAX_LENGTH_TOWN_NAME_CHARS) return { ok: false, error: 'too-long' };
+    t.name = text;
+    return { ok: true };
   }
 
   /** Found a town at a tile (worldgen or command). */

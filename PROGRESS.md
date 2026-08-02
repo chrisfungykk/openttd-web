@@ -6092,3 +6092,52 @@ merge into S6's global object space (`ObjectOverrideManager`,
 `NEW_OBJECT_OFFSET`) — the registry stays GRF-local for now; and class/object
 *name* strings (0x09/0x0A), stored as raw GRF string ids, since resolving them
 belongs with H4's string table rather than with a parse phase.
+
+
+## K2 — Command orphans: vehicle and naming (Roadmap v5, 2026-08-02)
+
+Seven commands the tree had never grown: the rename family (station, waypoint,
+town, depot, engine, company, president), `CmdMoveRailVehicle` and
+`CmdForceTrainProceed`. GAP_CODE.md had carried the rename row since S6.
+
+**Renaming is seven different rules wearing one name.** The surface looks
+uniform and is not:
+
+- **Stations and waypoints** cap length and require uniqueness, and share one
+  implementation because the waypoint reuses the station cap
+  (`waypoint_cmd.cpp:571`).
+- **Towns have no uniqueness check at all** (`town_cmd.cpp:3065-3110`) — two
+  towns may legitimately share a name. And a town's reset is not to the empty
+  string but to its *original generated* name, so the generated name has to be
+  kept around rather than recomputed.
+- **Company and president names are separate uniqueness pools** even though
+  they live on the same object.
+- **Engine names are unique globally, not per vehicle type**
+  (`engine.cpp:1196-1203`): `IsUniqueEngineName` iterates every engine with no
+  vehtype filter, so naming a road engine "Iron Duke" collides with a rail
+  engine of that name despite the two living in different id spaces.
+
+That last one is worth recording because of *how* it was settled. The test was
+written first, assuming per-kind scoping, and failed. Re-reading upstream showed
+the production code had been right and the assumption wrong — so the test was
+corrected, not the code. A test disagreeing with the port is a question, not a
+verdict.
+
+Empty string is the universal reset sentinel everywhere except towns, per above.
+
+**`CmdMoveRailVehicle` is the substantial one.** Ported as an array-model
+equivalent of `train_cmd.cpp:1211-1405` — the engine-versus-wagon rules, the
+head-of-consist case, and what becomes of the vacated position. `ForceProceed`
+brought `DetermineNextTrainForceProceeding` (`:2140-2162`) with it, plus the
+`stuck` flag it reads.
+
+No `SAVE_VERSION` bump: every new field is optional and absent in older saves,
+which is exactly what an unnamed entity means.
+
+Gate: typecheck · lint · **25 K2 tests** · determinism 3/3 · build.
+
+**Deferred, documented:** the UI for all of this — no rename dialog exists, so
+today these are reachable from the command stream and the console only; that is
+window work, and H4's string table should land the labels rather than K2
+hard-coding them. `CmdMoveRailVehicle`'s depot-window drag-reorder hook is the
+same deferral seen from the other side.

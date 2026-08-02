@@ -16,12 +16,12 @@
  * (needs reliability/date model). Crashes on collision: basic stop.
  */
 
-import { GameMap, Slope } from './map';
+import { GameMap, Slope, TileType } from './map';
 import { Prices } from './prices';
 import { RailType, getRailTileType, RailTileType, getDepotDirection, getTrackBits } from './rail';
 import { RailPathfinder } from './pathfind';
 import {
-  hasSignalOnTrackdir, getSignalStateByTrackdir, getSignalType, isPbsSignal,
+  hasSignalOnTrackdir, hasSignalOnTrack, getSignalStateByTrackdir, getSignalType, isPbsSignal,
   reservePath, unreservePath, BlockSignalUpdater, hasSignals, presignalPathPenalty,
 } from './signals';
 import { trackdirToTrack as tdToTrack } from './trackdir';
@@ -77,6 +77,14 @@ export enum TrainState {
   Loading = 4,
 }
 
+/** TrainForceProceeding (train.h:38-41) — CmdForceTrainProceed's "pass signal
+ *  at danger" state machine. */
+export enum ForceProceedState {
+  None = 0,
+  Stuck = 1,
+  Signal = 2,
+}
+
 /** Conditional-order test variable (order_type.h OrderConditionVariable subset). */
 export type OrderCondVariable = 'load_percentage' | 'reliability' | 'max_speed' | 'unconditionally';
 /** Conditional-order comparator (order_type.h OrderConditionComparator). */
@@ -112,6 +120,43 @@ export interface TrainOrder {
    * physics (spec 59 §10).
    */
   maxSpeed?: number;
+}
+
+/**
+ * DetermineNextTrainForceProceeding (train_cmd.cpp:2140-2162) — exact port.
+ * Crashed, or already granted a one-signal pass → clears back to None. Not
+ * stuck yet → jump straight to Stuck (in depot) or Signal (elsewhere); this
+ * looks odd for a command meant to unstick a stuck train, but that's what
+ * upstream does — the "not stuck" branch never actually reads next_tile.
+ * Stuck → look at the very next tile past the head: only plain rail carrying
+ * a signal reachable from the head's exit direction earns Signal, else it
+ * stays Stuck.
+ */
+export function determineNextForceProceeding(map: GameMap, train: Train): ForceProceedState {
+  if (train.state === TrainState.Crashed || train.forceProceed === ForceProceedState.Signal) {
+    return ForceProceedState.None;
+  }
+  if (!train.stuck) {
+    return train.state === TrainState.InDepot ? ForceProceedState.Stuck : ForceProceedState.Signal;
+  }
+  const head = train.path[train.headPiece];
+  if (!head) return ForceProceedState.Stuck;
+  const exitdir = TRACKDIR_TO_EXITDIR[head.td]!;
+  const [dx, dy] = DIAGDIR_DELTAS[exitdir]!;
+  const x = map.tileX(head.tile) + dx;
+  const y = map.tileY(head.tile) + dy;
+  if (!map.isValidXY(x, y)) return ForceProceedState.Stuck;
+  const nextTile = map.tileXY(x, y);
+  if (map.getTileType(nextTile) !== TileType.Railway || !hasSignals(map, nextTile)) {
+    return ForceProceedState.Stuck;
+  }
+  let newTracks = 0;
+  for (const td of EXITDIR_REACHES_TRACKDIRS[exitdir]!) newTracks |= 1 << trackdirToTrack(td);
+  newTracks &= getTrackBits(map, nextTile);
+  if (newTracks === 0) return ForceProceedState.Stuck;
+  let track = 0; // FindFirstTrack: lowest set bit
+  while (((newTracks >> track) & 1) === 0) track++;
+  return hasSignalOnTrack(map, nextTile, track) ? ForceProceedState.Signal : ForceProceedState.Stuck;
 }
 
 let nextTrainId = 1;
@@ -204,6 +249,17 @@ export class Train {
    */
   groupId: number = DEFAULT_GROUP;
 
+  /**
+   * VehicleRailFlag::Stuck (train_cmd.cpp) — the pathfinder couldn't route this
+   * train this tick. Nothing in this sim's tick loop sets this yet (no
+   * stuck-detection wiring exists — same "stored, not yet enforced" status as
+   * TrainOrder.maxSpeed), but DetermineNextTrainForceProceeding reads it, so
+   * it's modeled now rather than assumed.
+   */
+  stuck = false;
+  /** TrainForceProceeding (train.h:38-41) — CmdForceTrainProceed. */
+  forceProceed: ForceProceedState = ForceProceedState.None;
+
   constructor(depotTile: number) {
     this.id = nextTrainId++;
     this.depotTile = depotTile;
@@ -233,6 +289,44 @@ export class Train {
   get railType(): RailType {
     return (this.parts[0]?.spec.railType ?? 0) as RailType;
   }
+}
+
+/**
+ * True when `parts[i]` is the rear half of a MultiHead pair (`Train::
+ * IsRearDualheaded`). `addPart` always pushes a MultiHead front immediately
+ * followed by its rear (same `spec` object reference), so adjacency +
+ * reference equality is enough to tell them apart without a dedicated flag.
+ */
+export function isRearMultiheadPart(parts: readonly ConsistPart[], i: number): boolean {
+  const p = parts[i];
+  const prev = i > 0 ? parts[i - 1] : undefined;
+  return !!p && p.spec.vehType === RailVehType.MultiHead && !!prev && prev.spec === p.spec;
+}
+
+/**
+ * How many parts a *single* (non-chain) move at index `i` carries along:
+ * 2 if `i` is an intact MultiHead front (its rear immediately follows),
+ * else 1. Mirrors `GetLastEnginePart` — a lone engine's "last engine part"
+ * is its own multiheaded rear, never split off.
+ */
+function multiheadPairLength(parts: readonly ConsistPart[], i: number): number {
+  const p = parts[i]!;
+  const next = parts[i + 1];
+  return p.spec.vehType === RailVehType.MultiHead && !!next && next.spec === p.spec ? 2 : 1;
+}
+
+/** Would inserting right after `afterIndex` land inside an intact MultiHead
+ *  pair? (`InsertInConsist`'s articulated-part assert, generalised to us
+ *  having no assert-based programming model — this rejects instead.) */
+function wouldSplitPair(parts: readonly ConsistPart[], afterIndex: number): boolean {
+  return isRearMultiheadPart(parts, afterIndex + 1);
+}
+
+export interface MoveRailVehicleResult {
+  ok: boolean;
+  error?: 'no-such-train' | 'crashed' | 'bad-index' | 'rear-engine' | 'different-depot' |
+    'not-in-depot' | 'would-split-pair' | 'invalid-destination';
+  newTrainId?: number;
 }
 
 /** Manager-level opt-in flags persisted in save/load (P13b). */
@@ -701,6 +795,112 @@ export class TrainManager {
     return { ok: true, cost, trainId: newId };
   }
 
+  /**
+   * CmdMoveRailVehicle (train_cmd.cpp:1211-1405) — reorder a wagon/engine
+   * within a consist, or move it to/from another consist stopped in the same
+   * depot. Faithful-but-simplified port: upstream's Train is a per-wagon
+   * linked-list node (Next/Previous), so ArrangeTrains splices pointers and a
+   * moved *front engine* physically becomes/stops being the object other
+   * state (orders, name, unit number, group) is attached to — the 14-case
+   * comment at train_cmd.cpp:1319-1332 enumerates exactly which vehicle
+   * "keeps" that state after each kind of move.
+   *
+   * Here a `Train` IS the whole consist (`parts: ConsistPart[]`), so there is
+   * no per-wagon object for orders/name/groupId to follow — they always stay
+   * on whatever `Train` object remains after the move (i.e. on `src`, unless
+   * every part was moved out, in which case `src` is deleted and the moved
+   * segment carries nothing of it). This is a deliberate, documented
+   * deviation from upstream's exact promotion/inheritance matrix, justified
+   * by our `Train` modelling a whole consist rather than a single wagon.
+   *
+   * `dstTrainId`: an existing train id to splice into (after `dstIndex`), or
+   * -1 to start a brand new train (upstream: `dest_veh == INVALID_VEHICLE`).
+   * `dstIndex`: index of the dst part to insert *after* — "put after"
+   * semantics exactly match upstream's `dest_veh` (there is no insert-at-
+   * front position; a dst train must already have at least one part).
+   * `moveChain`: move `srcIndex` and everything after it (upstream `move_chain`).
+   *
+   * Not ported: `FindGoodVehiclePos` auto-snap-to-free-wagon (UI convenience,
+   * not a validation rule — pick an explicit dst instead), and
+   * `CheckTrainAttachment`'s max_train_length / NewGRF wagon-attach callback
+   * (no such setting or callback mechanism exists anywhere in this sim).
+   */
+  moveRailVehicle(
+    srcTrainId: number, srcIndex: number, dstTrainId: number, dstIndex: number, moveChain: boolean,
+  ): MoveRailVehicleResult {
+    const src = this.trains.get(srcTrainId);
+    if (!src) return { ok: false, error: 'no-such-train' };
+    // :1219 — crashed vehicles may never be rearranged inside the depot.
+    if (src.state === TrainState.Crashed) return { ok: false, error: 'crashed' };
+    if (srcIndex < 0 || srcIndex >= src.parts.length) return { ok: false, error: 'bad-index' };
+    // :1263 — a rear dual-headed part may never be a direct move target.
+    if (isRearMultiheadPart(src.parts, srcIndex)) return { ok: false, error: 'rear-engine' };
+
+    const newTrain = dstTrainId === -1;
+    const dst = newTrain ? undefined : this.trains.get(dstTrainId);
+    if (!newTrain && !dst) return { ok: false, error: 'no-such-train' };
+    if (dst && dst.state === TrainState.Crashed) return { ok: false, error: 'crashed' };
+
+    // :972 / :976 — both chains must be stopped in a depot before editing;
+    // folds the "in depot" + "stopped" upstream checks into one, since this
+    // sim's TrainState enum makes InDepot and Stopped mutually exclusive.
+    if (src.state !== TrainState.InDepot) return { ok: false, error: 'not-in-depot' };
+    if (dst && dst.state !== TrainState.InDepot) return { ok: false, error: 'not-in-depot' };
+    // :969 — merging into another train requires the same depot tile.
+    if (dst && dst.depotTile !== src.depotTile) return { ok: false, error: 'different-depot' };
+
+    // Whole-chain-to-new-train, starting at the very front: ArrangeTrains sets
+    // *dst_head = src and *src_head = nullptr — the "new" train is literally
+    // the same VehicleID as before; nothing actually moves (train_cmd.cpp:
+    // 1152-1160). A true no-op, not a destroy+recreate.
+    if (newTrain && moveChain && srcIndex === 0) {
+      return { ok: true, newTrainId: src.id };
+    }
+
+    const segLen = moveChain ? src.parts.length - srcIndex : multiheadPairLength(src.parts, srcIndex);
+    const segment = src.parts.slice(srcIndex, srcIndex + segLen);
+
+    if (newTrain) {
+      src.parts.splice(srcIndex, segLen);
+      const nt = new Train(src.depotTile);
+      nt.parts = segment;
+      nt.recache();
+      this.trains.set(nt.id, nt);
+      if (src.parts.length === 0) this.trains.delete(src.id);
+      else src.recache();
+      return { ok: true, newTrainId: nt.id };
+    }
+
+    const sameTrain = dst === src;
+    if (sameTrain) {
+      if (dstIndex < 0 || dstIndex >= src.parts.length) return { ok: false, error: 'bad-index' };
+      // Putting the segment "after" a position inside itself is meaningless —
+      // upstream's vehicle-pointer model can't even express this once the
+      // segment is unlinked; our index-based one has to reject it explicitly.
+      if (dstIndex >= srcIndex && dstIndex < srcIndex + segLen) {
+        return { ok: false, error: 'invalid-destination' };
+      }
+      if (wouldSplitPair(src.parts, dstIndex)) return { ok: false, error: 'would-split-pair' };
+      src.parts.splice(srcIndex, segLen);
+      // dstIndex was expressed against the pre-removal array; shift it down
+      // by the removed length if it sat after the removed segment.
+      const insertAt = dstIndex > srcIndex ? dstIndex - segLen + 1 : dstIndex + 1;
+      src.parts.splice(insertAt, 0, ...segment);
+      src.recache();
+      return { ok: true, newTrainId: src.id };
+    }
+
+    const dstTrain = dst!;
+    if (dstIndex < 0 || dstIndex >= dstTrain.parts.length) return { ok: false, error: 'bad-index' };
+    if (wouldSplitPair(dstTrain.parts, dstIndex)) return { ok: false, error: 'would-split-pair' };
+    src.parts.splice(srcIndex, segLen);
+    dstTrain.parts.splice(dstIndex + 1, 0, ...segment);
+    dstTrain.recache();
+    if (src.parts.length === 0) this.trains.delete(src.id);
+    else src.recache();
+    return { ok: true, newTrainId: dstTrain.id };
+  }
+
   /* ------------------------------------------------ pV vehicle management */
 
   /**
@@ -715,6 +915,21 @@ export class TrainManager {
     for (const t of this.trains.values()) if (t !== train && t.name !== '') others.push(t.name);
     if (!isValidVehicleName(name, others)) return false;
     train.name = name;
+    return true;
+  }
+
+  /**
+   * CmdForceTrainProceed (train_cmd.cpp:2168-2185) — "pass signal at danger".
+   * Upstream gates this on IsPrimaryVehicle() + CheckOwnership(); the primary
+   * check is `train.parts.length > 0` here (every Train in this sim is already
+   * a whole consist, so there's no secondary-unit id to reject), and this
+   * sim's commands carry no per-command ownership gate at all (see
+   * commands/train.ts header — single-player-oriented).
+   */
+  forceProceed(trainId: number): boolean {
+    const train = this.trains.get(trainId);
+    if (!train || train.parts.length === 0) return false;
+    train.forceProceed = determineNextForceProceeding(this.map, train);
     return true;
   }
 

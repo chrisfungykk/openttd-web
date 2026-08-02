@@ -19,4 +19,9 @@ export function registerTownCommands(): void {
     const applied = tm.doTownAction(town, action, 1);
     if (applied !== null) state.spend(applied);
   });
+
+  // CmdRenameTown (town_cmd.cpp:3065-3110) — K2.
+  registerCommand('rename_town', (state, cmd) => {
+    state.townManager.renameTown(Number(cmd.payload['town']), String(cmd.payload['name'] ?? ''));
+  });
 }

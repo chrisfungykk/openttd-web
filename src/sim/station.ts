@@ -74,6 +74,8 @@ export class Station {
   catchmentRadius = CA_TRAIN;
   goods = new Map<string, GoodsEntry>();
   ratingCounter = 0;
+  /** Custom name (CmdRenameStation, station_cmd.cpp:4468). '' = auto-generated. */
+  name = '';
 
   /**
    * N1 (spec 79): a station carries its *climate's* cargoes, not every cargo
@@ -206,6 +208,33 @@ export interface Waypoint {
   id: number;
   tile: number;
   kind: 'rail' | 'buoy';
+  /** Custom name (CmdRenameWaypoint, waypoint_cmd.cpp:588). '' = auto-generated. */
+  name: string;
+}
+
+/** MAX_LENGTH_STATION_NAME_CHARS / MAX_LENGTH_STATION_NAME_CHARS — both
+ *  station_type.h:124, waypoint reuses the station cap (waypoint_cmd.cpp:571). */
+export const MAX_LENGTH_STATION_NAME_CHARS = 32;
+
+export type RenameResult = { ok: true } | { ok: false; error: 'too-long' | 'not-unique' };
+
+/** Shared body for CmdRenameStation / CmdRenameWaypoint: empty text resets to
+ *  the auto-generated name; otherwise cap length and require uniqueness within
+ *  the same pool (station_cmd.cpp:4449-4493, waypoint_cmd.cpp:560-610). */
+function renameNamed<T extends { id: number; name: string }>(
+  entities: Map<number, T>, id: number, text: string,
+): RenameResult {
+  const e = entities.get(id);
+  if (!e) return { ok: false, error: 'not-unique' };
+  if (text === '') { e.name = ''; return { ok: true }; }
+  if ([...text].length >= MAX_LENGTH_STATION_NAME_CHARS) return { ok: false, error: 'too-long' };
+  for (const other of entities.values()) {
+    if (other.id !== id && other.name !== '' && other.name === text) {
+      return { ok: false, error: 'not-unique' };
+    }
+  }
+  e.name = text;
+  return { ok: true };
 }
 
 export class StationManager {
@@ -333,7 +362,7 @@ export class StationManager {
     if (!execute) return { ok: true, cost };
     const id = this.nextId++;
     makeRailWaypoint(this.map, tile, id, axis);
-    this.waypoints.set(id, { id, tile, kind: 'rail' });
+    this.waypoints.set(id, { id, tile, kind: 'rail', name: '' });
     return { ok: true, cost, stationId: id };
   }
 
@@ -346,8 +375,19 @@ export class StationManager {
     if (!execute) return { ok: true, cost };
     const id = this.nextId++;
     makeBuoy(this.map, tile, id);
-    this.waypoints.set(id, { id, tile, kind: 'buoy' });
+    this.waypoints.set(id, { id, tile, kind: 'buoy', name: '' });
     return { ok: true, cost, stationId: id };
+  }
+
+  /** CmdRenameStation (station_cmd.cpp:4449-4493). Uniqueness scoped to stations only. */
+  renameStation(id: number, text: string): RenameResult {
+    return renameNamed(this.stations, id, text);
+  }
+
+  /** CmdRenameWaypoint (waypoint_cmd.cpp:560-610). Uniqueness scoped to waypoints only
+   *  (a separate pool from stations upstream too — IsUniqueWaypointName). */
+  renameWaypoint(id: number, text: string): RenameResult {
+    return renameNamed(this.waypoints, id, text);
   }
 
   stationAt(t: number): Station | undefined {

@@ -10,8 +10,8 @@
 
 import { registerCommand } from '../command';
 import {
-  buyCompany, checkTakeoverVehicleLimit, setCompanyColour, renameCompany, giveMoney,
-  isValidFace, transferTownRatings, RemoveReason, type Company,
+  buyCompany, checkTakeoverVehicleLimit, setCompanyColour, renameCompany, renamePresident,
+  giveMoney, isValidFace, transferTownRatings, RemoveReason, type Company,
 } from '../companies';
 import { faceVarsFor } from '../data/company_faces';
 import type { GameState } from '../state';
@@ -102,6 +102,14 @@ export function registerCompanyCommands(): void {
     const c = state.localCompany;
     if (!c) return;
     renameCompany(c, String(cmd.payload['name'] ?? ''), state.companies.all());
+  });
+
+  // rename_president {name}
+  registerCommand('rename_president', (state, cmd) => {
+    if (!state.companiesEnabled) return;
+    const c = state.localCompany;
+    if (!c) return;
+    renamePresident(c, String(cmd.payload['name'] ?? ''), state.companies.all());
   });
 
   // give_money {dest, amount}

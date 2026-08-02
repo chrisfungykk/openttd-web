@@ -52,4 +52,20 @@ export function registerTrainCommands(): void {
       : state.trainManager.cloneTrain(id);
     if (res.ok) state.spend(res.cost);
   });
+
+  // CmdForceTrainProceed (train_cmd.cpp:2168-2185) — K2.
+  registerCommand('force_train_proceed', (state, cmd) => {
+    state.trainManager.forceProceed(idOf(cmd));
+  });
+
+  // CmdMoveRailVehicle (train_cmd.cpp:1211-1405) — K2.
+  registerCommand('move_rail_vehicle', (state, cmd) => {
+    state.trainManager.moveRailVehicle(
+      Number(cmd.payload['srcTrain']),
+      Number(cmd.payload['srcIndex']),
+      Number(cmd.payload['dstTrain'] ?? -1),
+      Number(cmd.payload['dstIndex'] ?? -1),
+      Number(cmd.payload['moveChain'] ?? 0) !== 0,
+    );
+  });
 }
