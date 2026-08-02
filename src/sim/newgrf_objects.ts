@@ -167,6 +167,15 @@ function emptyObjectSpec(): GrfObjectSpec {
 export class ObjectClassRegistry {
   readonly specs = new Map<number, GrfObjectSpec>();
 
+  /**
+   * Z1: the GRF was disabled by an unknown property (`CIR_UNKNOWN` →
+   * `HandleChangeInfoResult` → `DisableGrf`, newgrf_act0.cpp:112-139;
+   * newgrf.cpp:135-157). Upstream marks the whole GRF `GCS_DISABLED`, so
+   * nothing it defined is used — the specs below are what the scan managed
+   * before it stopped, and a caller must not apply them when this is set.
+   */
+  grfDisabled = false;
+
   /** Get-or-create — the allocation point every non-ignored property uses. */
   specFor(id: number): GrfObjectSpec {
     let s = this.specs.get(id);
@@ -316,11 +325,11 @@ export function scanObjectSpecs(records: readonly ObjectScanRecord[]): ObjectCla
         for (let id = firstId; id < last; id++) {
           const existing = registry.get(id);
           if (prop !== 0x08 && !existing) {
-            if (!ignoreObjectProperty(r, prop)) return registry; // unknown width: bail
+            if (!ignoreObjectProperty(r, prop)) { registry.grfDisabled = true; return registry; } // CIR_UNKNOWN → DisableGrf
             continue;
           }
           const spec = registry.specFor(id);
-          if (!readObjectProp(r, prop, spec)) return registry; // unknown property: bail
+          if (!readObjectProp(r, prop, spec)) { registry.grfDisabled = true; return registry; } // CIR_UNKNOWN → DisableGrf
         }
       }
     } catch {

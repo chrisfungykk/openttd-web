@@ -6900,3 +6900,82 @@ to thin — it wants a distance-sorted cull, a different mechanism.
 analogue in either of our tiers. And the text-effect small font
 (`texteff.cpp:124`): we gate text effects on and off but the labels overlay has
 one size.
+
+
+## Z1 — Action 0 parity audit (Roadmap v5, 2026-08-03)
+
+Three phases each hit the same corner of upstream's Action 0 machinery from a
+different angle, wrote down what they saw, and deliberately did not change one
+feature's behaviour under an unrelated commit. This resolves all three — and
+two of the three turned out to need no code change at all, which is the point
+of having an audit phase rather than letting each future phase re-derive the
+same conclusion from the same C++.
+
+**One was a real divergence, and it had been hiding in plain sight since D8.**
+Our tree held two readings of `CIR_UNKNOWN`: the train path disabled the GRF
+and discarded its drafts, while the other eight parsers bailed the current
+record and kept going. Upstream's `HandleChangeInfoResult`
+(`newgrf_act0.cpp:112-139`) is one function and unambiguous — an unknown
+property calls `DisableGrf`, which sets `GCS_DISABLED`, and nothing that file
+defined is used. Worse, `CIR_UNKNOWN` *falls through* into `CIR_INVALID_ID`,
+so a malformed id range is not a skippable record either; canals had been
+treating it as one. All eight parsers now carry a `grfDisabled` flag.
+
+**Stations needed a different carrier, for an honest reason.**
+`scanStationSpecs` returns a plain `Map` rather than a registry class, and
+changing that would churn eighteen call sites to thread a flag none of them
+reads yet. A `WeakSet` keyed by the returned map says the same thing and is
+collected along with it. A test checks that a second scan doesn't inherit the
+first's verdict, which is the failure mode that shape invites.
+
+**The partial specs are still returned, deliberately.** Upstream throws
+everything away because its consumer reads a global; ours hands back a value,
+so a caller that respects the flag is in exactly the same position while a
+developer debugging a malformed GRF can still see how far the scan got. The
+tests assert the flag rather than an empty registry, and say why.
+
+**Nothing reads the flag yet, and that is the right order.** Every
+`scan*Specs` caller in the tree is a test — these registries aren't wired into
+GRF loading. The flag is the part that has to exist before that wiring can be
+correct; adding it afterwards means auditing eight call sites instead of eight
+parsers.
+
+**The second item was correct as-ported, and the finding is why.** N5 flagged
+that nearby-tile offset signedness "splits by variable, not by feature" —
+industries use unsigned nibbles for 0x60-0x63 and signed for 0x65/0x66, while
+industry tiles are signed throughout. That split is precisely upstream's:
+`GetNearbyTile`'s `signed_offsets` parameter *defaults to true*
+(`newgrf_commons.h:303`) and the only callers passing `false` are those three
+industry variables. The axis swap is stations-only for a structural reason
+rather than an arbitrary one — it tests the *base* tile for
+`HasStationTileRail`, and a house, object, industry, industry tile or airport
+tile is a different `MP_*` type, so the swap is unreachable for them. Six
+near-identical decoders in six files is exactly the shape that drifts, so
+there is now a test asserting all six agree byte for byte over all 256
+parameter values, and that the swap happens after the sign rebase rather than
+before.
+
+**The third item is an upstream bug we mirror on purpose.** N4 and N5 each
+found an ignore table missing its badge-list case and read it as evidence the
+tables drift from the parsers they shadow. They do — and the audit puts numbers
+on it: of upstream's five `Ignore*Property` tables, three cover their badge
+property and two (`IgnoreTownHouseProperty` prop 0x24,
+`IgnoreIndustryTileProperty` prop 0x14) do not, while both features' *real*
+parsers handle it. So a GRF setting a badge list on an unallocated house or
+industry-tile id is disabled, while the same GRF doing it to an object or
+industry id is not. Both gaps stay: "fixing" one would make a GRF that upstream
+disables load cleanly here, which is a divergence in the direction that
+actually matters — a file the author never tested silently half-applying. All
+four cases are now pinned by tests naming the upstream lines, so a later
+tidy-up has to argue with them.
+
+Gate: typecheck · lint · **27 Z1 tests** · full suite 3261/3261 · determinism
+3/3 · the 417 existing NewGRF feature tests unchanged. Spec
+`docs/spec/92-newgrf-act0-parity.md`.
+
+**Deferred, documented:** road stops have an upstream ignore table but no
+parser here yet — when one lands it should carry `grfDisabled` from the start
+and cover prop 0x16; applying the flag, which belongs with the GRF-loading
+wiring rather than ahead of it; and upstream's error strings
+(`STR_NEWGRF_ERROR_UNKNOWN_PROPERTY` / `_INVALID_ID` with the offending
+property number), which belong with P1's manager window when it can show them.

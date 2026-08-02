@@ -262,6 +262,15 @@ export interface IndustrySubstituteBase {
 export class IndustrySpecRegistry {
   readonly specs = new Map<number, GrfIndustrySpec>();
 
+  /**
+   * Z1: the GRF was disabled by an unknown property (`CIR_UNKNOWN` →
+   * `HandleChangeInfoResult` → `DisableGrf`, newgrf_act0.cpp:112-139;
+   * newgrf.cpp:135-157). Upstream marks the whole GRF `GCS_DISABLED`, so
+   * nothing it defined is used — the specs below are what the scan managed
+   * before it stopped, and a caller must not apply them when this is set.
+   */
+  grfDisabled = false;
+
   get(id: number): GrfIndustrySpec | null {
     return this.specs.get(id) ?? null;
   }
@@ -673,10 +682,10 @@ export function scanIndustrySpecs(
           }
           const existing = registry.get(id);
           if (!existing) {
-            if (!ignoreIndustryProperty(r, prop)) return registry; // unknown width: bail
+            if (!ignoreIndustryProperty(r, prop)) { registry.grfDisabled = true; return registry; } // CIR_UNKNOWN → DisableGrf
             continue;
           }
-          if (!readIndustryProp(r, prop, existing, landscapeIndex)) return registry; // unknown property: bail
+          if (!readIndustryProp(r, prop, existing, landscapeIndex)) { registry.grfDisabled = true; return registry; } // CIR_UNKNOWN → DisableGrf
         }
       }
     } catch {

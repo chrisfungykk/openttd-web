@@ -212,10 +212,30 @@ export interface StationScanRecord {
  * *allocated* upstream (:53-56), so a spec appears the first time any property
  * mentions its id — matching that keeps a GRF that sets 09 before 08 working.
  */
+/**
+ * Z1: which scan results came from a GRF that an unknown property disabled
+ * (`CIR_UNKNOWN` → `HandleChangeInfoResult` → `DisableGrf`,
+ * newgrf_act0.cpp:112-139; newgrf.cpp:135-157). Upstream marks the whole GRF
+ * `GCS_DISABLED` and uses nothing it defined.
+ *
+ * Kept beside the map rather than on it because `scanStationSpecs` returns a
+ * plain `Map` — the other seven features return a registry *class* with a
+ * `grfDisabled` field, and changing this one's return type would churn every
+ * call site to carry a flag none of them reads yet. A `WeakSet` says the same
+ * thing without the churn, and disappears with the map it describes.
+ */
+const grfDisabledStations = new WeakSet<Map<number, StationSpec>>();
+
+/** Whether `scanStationSpecs`' result came from a disabled GRF (Z1). */
+export function stationScanDisabledGrf(specs: Map<number, StationSpec>): boolean {
+  return grfDisabledStations.has(specs);
+}
+
 export function scanStationSpecs(
   records: readonly StationScanRecord[],
 ): Map<number, StationSpec> {
   const specs = new Map<number, StationSpec>();
+  grfDisabledStations.delete(specs);
   const specFor = (id: number): StationSpec => {
     let s = specs.get(id);
     if (!s) specs.set(id, (s = emptyStationSpec()));
@@ -237,7 +257,12 @@ export function scanStationSpecs(
         const prop = r.u8();
         for (let i = 0; i < numIds; i++) {
           const spec = specFor(firstId + i);
-          if (!readStationProp(r, prop, spec, specs)) return specs; // unknown: bail
+          // Z1: CIR_UNKNOWN → DisableGrf (newgrf_act0.cpp:112-139). D8 read
+          // this as "bail the record"; upstream disables the whole GRF.
+          if (!readStationProp(r, prop, spec, specs)) {
+            grfDisabledStations.add(specs);
+            return specs;
+          }
         }
       }
     } catch {

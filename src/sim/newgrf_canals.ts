@@ -69,6 +69,15 @@ function emptyCanalProperties(): CanalProperties {
 export class CanalRegistry {
   readonly properties: CanalProperties[] = Array.from({ length: CF_END }, emptyCanalProperties);
 
+  /**
+   * Z1: the GRF was disabled by an unknown property (`CIR_UNKNOWN` →
+   * `HandleChangeInfoResult` → `DisableGrf`, newgrf_act0.cpp:112-139;
+   * newgrf.cpp:135-157). Upstream marks the whole GRF `GCS_DISABLED`, so
+   * nothing it defined is used — the specs below are what the scan managed
+   * before it stopped, and a caller must not apply them when this is set.
+   */
+  grfDisabled = false;
+
   get(feature: CanalFeature | number): CanalProperties {
     return this.properties[feature]!;
   }
@@ -125,12 +134,21 @@ export function scanCanalRegistry(records: readonly CanalScanRecord[]): CanalReg
     const firstId = r.extByte();
     const last = firstId + numIds;
 
-    if (last > CF_END) continue; // CIR_INVALID_ID — malformed range, skip the record
+    // Z1: `CIR_INVALID_ID` shares `DisableGrf` with `CIR_UNKNOWN`
+    // (newgrf_act0.cpp:131-138 — the `CIR_UNKNOWN` case falls *through* into
+    // it), so a malformed id range disables the GRF rather than skipping one
+    // record. N2 read this as "skip"; the fallthrough says otherwise.
+    if (last > CF_END) { registry.grfDisabled = true; return registry; }
 
     try {
       for (let p = 0; p < numProps; p++) {
         const prop = r.u8();
-        if (!readCanalProp(r, prop, firstId, last, registry.properties)) break; // unknown: bail this record
+        // Z1: CIR_UNKNOWN → DisableGrf, not "bail this record". N2 recorded
+        // the divergence deliberately and deferred reconciling it to Z1.
+        if (!readCanalProp(r, prop, firstId, last, registry.properties)) {
+          registry.grfDisabled = true;
+          return registry;
+        }
       }
     } catch {
       // A malformed record contributes what it managed, rather than throwing —

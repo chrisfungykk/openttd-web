@@ -161,6 +161,15 @@ export interface IndustryTileSubstituteBase {
 export class IndustryTileSpecRegistry {
   readonly specs = new Map<number, GrfIndustryTileSpec>();
 
+  /**
+   * Z1: the GRF was disabled by an unknown property (`CIR_UNKNOWN` →
+   * `HandleChangeInfoResult` → `DisableGrf`, newgrf_act0.cpp:112-139;
+   * newgrf.cpp:135-157). Upstream marks the whole GRF `GCS_DISABLED`, so
+   * nothing it defined is used — the specs below are what the scan managed
+   * before it stopped, and a caller must not apply them when this is set.
+   */
+  grfDisabled = false;
+
   get(id: number): GrfIndustryTileSpec | null {
     return this.specs.get(id) ?? null;
   }
@@ -336,10 +345,10 @@ export function scanIndustryTileSpecs(
           }
           const existing = registry.get(id);
           if (!existing) {
-            if (!ignoreIndustryTileProperty(r, prop)) return registry; // unknown width: bail
+            if (!ignoreIndustryTileProperty(r, prop)) { registry.grfDisabled = true; return registry; } // CIR_UNKNOWN → DisableGrf
             continue;
           }
-          if (!readIndustryTileProp(r, prop, existing)) return registry; // unknown property: bail
+          if (!readIndustryTileProp(r, prop, existing)) { registry.grfDisabled = true; return registry; } // CIR_UNKNOWN → DisableGrf
         }
       }
     } catch {

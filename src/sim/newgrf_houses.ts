@@ -271,6 +271,15 @@ export interface HouseSubstituteBase {
 export class HouseSpecRegistry {
   readonly specs = new Map<number, GrfHouseSpec>();
 
+  /**
+   * Z1: the GRF was disabled by an unknown property (`CIR_UNKNOWN` →
+   * `HandleChangeInfoResult` → `DisableGrf`, newgrf_act0.cpp:112-139;
+   * newgrf.cpp:135-157). Upstream marks the whole GRF `GCS_DISABLED`, so
+   * nothing it defined is used — the specs below are what the scan managed
+   * before it stopped, and a caller must not apply them when this is set.
+   */
+  grfDisabled = false;
+
   get(id: number): GrfHouseSpec | null {
     return this.specs.get(id) ?? null;
   }
@@ -553,10 +562,10 @@ export function scanHouseSpecs(
           }
           const existing = registry.get(id);
           if (!existing) {
-            if (!ignoreHouseProperty(r, prop)) return registry; // unknown width: bail
+            if (!ignoreHouseProperty(r, prop)) { registry.grfDisabled = true; return registry; } // CIR_UNKNOWN → DisableGrf
             continue;
           }
-          if (!readHouseProp(r, prop, existing)) return registry; // unknown property: bail
+          if (!readHouseProp(r, prop, existing)) { registry.grfDisabled = true; return registry; } // CIR_UNKNOWN → DisableGrf
         }
       }
     } catch {

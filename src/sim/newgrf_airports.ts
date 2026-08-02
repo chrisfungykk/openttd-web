@@ -137,6 +137,16 @@ export interface AirportSubstituteBase {
  */
 export class AirportSpecRegistry {
   readonly specs = new Map<number, GrfAirportSpec>();
+  /**
+   * Z1: the GRF was disabled by an unknown property (`CIR_UNKNOWN` →
+   * `HandleChangeInfoResult` → `DisableGrf`, newgrf_act0.cpp:112-139;
+   * newgrf.cpp:135-157). Upstream marks the whole GRF `GCS_DISABLED`, so
+   * nothing it defined is used — the specs below are what the scan managed
+   * before it stopped, and a caller must not apply them when this is set.
+   * Distinct from the per-airport `dummy` below, which is one *disabled
+   * airport* inside a perfectly valid GRF.
+   */
+  grfDisabled = false;
   /** Shared disabled dummy every `subsId === 0xff` id 0x08 aliases
    * (`AirportSpec::dummy`, spec 85 §1.1) — a single object, not one per id. */
   private dummy: GrfAirportSpec | null = null;
@@ -329,7 +339,7 @@ export function scanAirportSpecs(
           }
           const existing = registry.get(id);
           if (!existing) return registry; // no ignore table — bail (spec 85 §2, §7)
-          if (!readAirportProp(r, prop, existing)) return registry; // unknown property: bail
+          if (!readAirportProp(r, prop, existing)) { registry.grfDisabled = true; return registry; } // CIR_UNKNOWN → DisableGrf
         }
       }
     } catch {
