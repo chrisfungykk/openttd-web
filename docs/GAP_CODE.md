@@ -3,16 +3,21 @@
 Code-level diff of our ported sim against upstream `src/`, at **command +
 function granularity**. Upstream pin: 15.3 `14ec60f2` (see PROVENANCE.md).
 
-> **v3 re-audit (Q10, v1.0.0).** The tables below were last verified at
-> **v0.39.2** — fifty-odd versions ago — and RUNs U/S/P/D, Roadmap v5 and this
-> run closed a great many rows they still marked `✗`. `node tools/gap-audit.mjs`
-> re-checks every `✗` row by grepping `src/` for the command it names, and at
-> v1.0.0 reports:
+> **v4 re-audit (R1, v1.1.0-r1).** The tables below were last verified at
+> **v0.39.2** — fifty-odd versions ago — and RUNs U/S/P/D, Roadmap v5 and RUN Q
+> closed a great many rows they still mark `✗`. `node tools/gap-audit.mjs`
+> re-checks every `✗` row against the tree, and at this commit reports:
 >
 > - **147 registered commands** (the v2 table says 66)
-> - **71 rows closed** since the tables were written
-> - **9 genuinely open**, listed immediately below
-> - **23 rows a tool cannot check**, left for a human rather than guessed at
+> - **45 command rows closed** since the tables were written
+> - **9 command rows genuinely open**, listed immediately below
+> - **61 windows shipped / 19 open**, each open one tagged with the RUN R phase
+>   that closes it
+> - **37 feature rows a tool cannot decide**, listed for a human rather than
+>   guessed at
+>
+> The Q10 audit reported 72 closed rather than 45; 27 of those were substring
+> false positives. See §8 for what changed and why.
 >
 > The per-row `✗` marks further down are therefore **stale where the audit
 > disagrees with them**, and the audit is the authority. They are left in place
@@ -320,19 +325,56 @@ All 8 rows are covered by RUN S (S1–S6); none deferred further. RUN P's **P1**
 
 ---
 
-## 7. v4 status (2026-08-02, at v0.79.0-d12)
+## 7. v4 status — superseded, see §8
 
-RUN S (S1-S6), RUN P (P1-P4) and RUN D (D1-D12) have all shipped and this file's
-tables above are re-checked against the tree, not against PROGRESS claims. The
-counts that changed since v2: **124 registered commands** (was 66), **save
-version 11** (was 7), **2326 tests** across 181 files, **76 specs** in
-`docs/spec/`.
+The v4 section (written 2026-08-02 at v0.79.0-d12) claimed **124 registered
+commands**, **save version 11**, **2326 tests**, **76 specs**, and listed four
+open items. Every one of those five numbers moved before v1.0.0 shipped, and
+two of the four items closed. Rather than leave a section that reads as current
+and is not, its corrected content is §8; the numbers above are kept only as a
+record of what the doc said when.
+
+Specifically wrong at v1.0.0, and corrected in §8:
+
+- **"The rename family (4 commands)"** — the family is *registered*, all nine of
+  it: `rename_company`, `rename_president` (`commands/company.ts:103,111`),
+  `rename_sign` (`commands/signs.ts:15`), `rename_station`, `rename_waypoint`
+  (`commands/station.ts:40,45`), `rename_town` (`commands/town.ts:24`),
+  `rename_depot`, `rename_engine`, `rename_vehicle`
+  (`commands/vehicle_manage.ts:38,43,59`). Q6 built the dialogs, Q10 registered
+  the last of them. `node tools/gap-audit.mjs` has reported them closed since.
+- **"`.sav` OTTX/lzma"** — `src/sim/lzma.ts` ships the decoder (spec 88). What
+  remains is narrower than the row says: placing imported *vehicles and orders*,
+  which is R10.
+
+## 8. v5 status (2026-08-03, at v1.1.0-r1)
+
+Counts re-taken from the tree at this commit, by the audit tool rather than by
+reading: **147 registered commands**, **save version 14**, **3577 tests**,
+**101 specs** in `docs/spec/`.
+
+`tools/gap-audit.mjs` was rewritten in R1. The Q10 version matched window rows
+by *substring*: any `✗` row containing a four-letter word that appeared anywhere
+inside a module filename was declared closed — so the prose line "Command tally
+(v2, at the F run)" closed itself against `window_buildvehicle` (it contains
+"build"), and `picker_bridge` swallowed six unrelated rows. It reported 72 rows
+closed; 27 of those were false. The tool now uses an explicit `WC_* → module`
+id-map, checks each mapped file exists (a stale map entry fails the run rather
+than passing silently), classifies four-column feature rows as human-check, and
+skips prose outright. At this commit it reports 45 command rows closed, 9
+command rows open, 61 windows shipped, 19 windows open with the phase that
+closes each, and 37 feature rows for a human.
 
 Whole-subsystem absences remaining, in descending density:
 1. **NewGRF features beyond vehicles/stations** — houses, industries, objects,
    canals, airports. The Action 0/1/2/3 machinery is general (D7-D12); each
-   feature needs its own property table and variable scope.
+   feature needs its own property table and variable scope. (Largely closed by
+   RUN D/Q — see specs 80–85, 92–95; what is left is per-feature parity depth,
+   not machinery.)
 2. **Script sandbox** — the QuickJS host runs trusted scripts only; untrusted GS
    execution is the recorded deferral from P3.
-3. The rename family (4 commands). (Company shares dropped from this list — upstream removed `CmdBuyShareInCompany`/`CmdSellShareInCompany` in 14.0; nothing to port at the pinned 15.3 commit.)
-4. `.sav` **OTTX/lzma** and placing imported vehicles/orders.
+3. Placing imported `.sav` vehicles and orders (R10).
+
+(Company shares stay dropped from this list — upstream removed
+`CmdBuyShareInCompany`/`CmdSellShareInCompany` in 14.0; nothing to port at the
+pinned 15.3 commit.)

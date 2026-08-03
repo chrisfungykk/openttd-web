@@ -1,5 +1,15 @@
 # GAP_SCREENS.md v3 — Feature-level screen parity vs OpenTTD 15.3
 
+> **v4 re-audit (R1, v1.1.0-r1).** The audit tool was rewritten this phase: it
+> now decides window rows from an explicit `WC_* → module` id-map in
+> `tools/gap-audit.mjs` rather than by substring, because substring matching
+> cannot tell a window from a sentence — it had closed six picker rows against
+> `picker_bridge` on the letters "id"/"ridge", and closed a prose line against
+> `window_buildvehicle` on "build". At this commit: **61 windows shipped, 19
+> open**, and each open one carries the RUN R phase that closes it
+> (`node tools/gap-audit.mjs`). The 37 four-column *feature* rows are reported
+> as human-check, not guessed at.
+>
 > **v3 re-audit (Q10, v1.0.0).** These tables were last verified at **v0.39.1**.
 > RUN U built the window system, the pickers and the vehicle windows; RUN S, P
 > and D added more; Q6 closed the text-input family and Q7 put every string

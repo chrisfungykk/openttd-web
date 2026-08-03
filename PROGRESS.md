@@ -7839,3 +7839,87 @@ flag nothing read, an animation frame every feature could report and none could
 source, a `loadCatalogue` with zero callers, a `Console` that no file ever
 constructed, eight `rename_*` commands with no dialog, `serviceInterval` fields
 saved since pV and read by nothing, and a desync detector with no recovery.
+
+---
+
+# RUN R — Completion run (v1.0.0 → v1.1.0)
+
+Ten phases, R1 through R10, non-stop: the deep review at v1.0.0 locked four
+decisions — OpenTTD's **icon** toolbar rather than the text menubar, **both**
+render tiers with retro first, everything genuinely open including the
+multiplayer windows, and no user pauses between phases. Per-phase commits, tags
+and the full five-gate suite still happen; only the STOP gate is suspended, and
+only for this run.
+
+### R1 — Audit + docs truth (2026-08-03, tag v1.1.0-r1)
+
+The run opens by fixing the instrument it is going to be measured with.
+
+**`tools/gap-audit.mjs` was over-reporting, and could not have been caught.**
+Q10 wrote it to re-check every `✗` row in the gap docs against the tree, and for
+command rows it did exactly that: extract `CmdX`, map through an explicit alias
+table, look for `registerCommand('x')`. That half was right and is unchanged.
+
+The window half matched by **substring**. For any `✗` row that did not name a
+command, it collected every four-letter-or-longer word in the row and declared
+the row closed if any of those words appeared *anywhere inside* a module
+filename. `window_buildvehicle` contains "build", so the prose sentence
+`**Command tally (v2, at the F run)**: upstream ≈130 player commands…` closed
+itself against the build-vehicle window. `picker_bridge` contains the letters of
+"bridge", "ridge" and "id", and it swallowed six unrelated rows — the platform
+num/len picker, the drag-n-drop sizing row, the coverage highlight, the
+station-class picker, the signal widget list and the build-waypoint row, none of
+which it implements. Of the 72 rows the tool reported closed, **27 were false**.
+
+Substring matching cannot distinguish a window from a sentence, and the failure
+is silent in the worst direction: a tool that over-reports "closed" recreates
+precisely the stale-doc problem it was written to prevent. The rewrite:
+
+- **Window rows** come from an explicit `WC_* → module` id-map (61 entries, four
+  of them `null` = out of scope by decision with the reason inline). A row is
+  closed iff the named file exists. When a module is renamed the map goes stale
+  **loudly** — `MAP STALE` in the report, exit 1 — where a substring match goes
+  stale silently.
+- **Open windows** are a second map, 19 entries, each tagged with the RUN R
+  phase that closes it. The report now answers "what is left and when" rather
+  than just "what is missing".
+- **Feature rows** (`| Catchment highlight | CATCHMENT | — | ✗ |`) name a widget,
+  not a module. No filename test can decide them, so all 37 are reported as
+  human-check instead of being guessed at.
+- **Prose is skipped** and counted, not classified.
+- The tool is now a module: `classifyRow(line, has)` is pure and takes the
+  is-this-registered predicate as an argument, `auditWindows(exists)` takes the
+  filesystem probe. The CLI runs only when invoked as one. That is what let the
+  regression get a test at all — `test/tools/gap_audit_r1.test.ts`, 13 tests,
+  including the verbatim prose line and the picker row that used to close
+  wrongly.
+
+At this commit the report reads: **147 registered commands**, 45 command rows
+closed, **9 command rows genuinely open**, 61 windows shipped, 19 open, 37
+feature rows for a human, 16 prose lines skipped.
+
+**`GAP_CODE.md` §7 was stale in two specific claims**, both now corrected in a
+new §8 rather than edited in place (the old numbers are a record of what the doc
+said when):
+
+- §7 listed "**the rename family (4 commands)**" as an open whole-subsystem
+  absence. All nine are registered and have been for phases: `rename_company`,
+  `rename_president` (`src/sim/commands/company.ts:103,111`), `rename_sign`
+  (`signs.ts:15`), `rename_station`, `rename_waypoint` (`station.ts:40,45`),
+  `rename_town` (`town.ts:24`), `rename_depot`, `rename_engine`,
+  `rename_vehicle` (`vehicle_manage.ts:38,43,59`). Q6 built the dialogs; Q10
+  registered the last one. A test pins the claim to the tree so it cannot rot
+  back.
+- §7 listed "`.sav` **OTTX/lzma**" as absent. `src/sim/lzma.ts` ships the decoder
+  (spec 88). What actually remains is narrower — placing imported *vehicles and
+  orders* — and that is R10.
+
+§7's counts (124 commands, save 11, 2326 tests, 76 specs) were all superseded
+before v1.0.0 shipped. §8 re-takes them from the tree: **147 / 14 / 3577 / 101**.
+
+Both gap-doc headers now carry the v4 numbers and say plainly which method
+produced them.
+
+**Gates:** `npm test` 3590/3590 (224 files + the new one) · determinism 3/3 ·
+typecheck, lint, build clean. No save bump, no sim change, no determinism
+impact.
