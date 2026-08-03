@@ -7776,3 +7776,66 @@ determinism 3/3 · build.
 models are done and tested, and the windows are thin projections of them, but
 they are browser-tier work that belongs with a real two-machine session rather
 than a headless driver. Admin commands (kick, ban, pause-on-join) likewise.
+
+## Q10 — Final sweep, gap re-audit, v1.0.0 (2026-08-03)
+
+The plan asked for the gap docs to be re-audited "grep evidence, not claims",
+and that phrasing turned out to be the whole point of the phase.
+
+**The gap docs were 55 versions stale.** `docs/GAP_CODE.md` was last verified
+at **v0.39.2** and still claimed 66 registered commands; the tree has **147**.
+`docs/GAP_SCREENS.md` was verified at v0.39.1 and still marked the station,
+signal, bridge and depot pickers absent — all four shipped in RUN U — along
+with the build-vehicle panel, the extra viewport, the servicing-interval
+controls, refit-in-order, and the train detail tabs Q6 added this run.
+
+So the re-audit is a tool rather than a reading: `tools/gap-audit.mjs` greps
+`src/` for every command and window each `✗` row names, and reports **71 rows
+closed**, **9 genuinely open**, and **23 it cannot mechanically check** — which
+it lists as needing a human rather than guessing, because a tool that guesses is
+how the docs got stale in the first place.
+
+The nine open rows are named individually in the doc with *why* each is open.
+Six are GS-only, multiplayer-admin, or client-side by design; three are real
+gaps (road waypoints, order-backup clearing, per-company settings) and are in
+the v1.0.0 ledger.
+
+**The audit found a live bug.** `CmdRenameVehicle` was marked absent, and it
+*was* absent — while **Q6 had wired a depot Rename button to it three phases
+earlier**. A submitted-but-unregistered command is silently dropped rather than
+raising, so the button did nothing and said nothing. `rename_vehicle` is now
+registered, with tests. That is exactly the row the audit exists for, and it
+only surfaced because the check greps for the command rather than trusting the
+claim.
+
+**A second reporting bug, in the QA harness itself.** The full driver run
+reported "24 drivers, 23 OK" and named no failure. The odd one was `qa-v5`,
+which predates H2's `PASS <name>` convention: it printed a diagnostic dump and
+only failed loudly, so the runner parsed zero checks from it and marked it
+`ran: false` while the driver was in fact working perfectly. It now reports
+seven named checks. An aggregate that says something failed but cannot say what
+is a reporting bug, not a test failure — and it would have been easy to read as
+a flake and move on.
+
+**Full QA at this commit:** `npm run qa:screenshots` 8/8 scenes ·
+`npm run qa:drivers` **24 drivers, 309/309 checks** · `npm test` 3577/3577 ·
+determinism 3/3 across three fresh processes · typecheck, lint and build clean.
+
+`STATUS.md` and `README.md` are rewritten for the release, and the deferred
+ledger says plainly what is left and why — the GPU/asset/deploy bucket, a
+General MIDI soundfont, and nine small named items.
+
+---
+
+# RUN Q complete — v1.0.0
+
+Eleven phases, Q0 through Q10, non-stop. Tests **3261 → 3577**; registered
+commands **143 → 147**; string ids **77 → 293**; save format **v12 → v14**;
+specs **92 → 101**. Determinism held byte-identical at every single gate.
+
+The through-line of the run was closing things that were *built and never
+connected*: nine Action 0 parsers whose only caller was a test, a `grfDisabled`
+flag nothing read, an animation frame every feature could report and none could
+source, a `loadCatalogue` with zero callers, a `Console` that no file ever
+constructed, eight `rename_*` commands with no dialog, `serviceInterval` fields
+saved since pV and read by nothing, and a desync detector with no recovery.

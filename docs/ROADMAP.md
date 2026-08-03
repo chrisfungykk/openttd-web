@@ -1,4 +1,4 @@
-# Roadmap v6 — RUN Q: completion run to v1.0.0 (2026-08-03, ACTIVE)
+# Roadmap v6 — RUN Q: completion run to v1.0.0 (2026-08-03, COMPLETE)
 
 Reviewed at `v0.84.0-z1`: 3261 tests, 143 commands, save v12, 92 specs, CI
 green. Roadmaps v3/v4/v5 are all fully executed. What is left is (a) the
@@ -31,6 +31,12 @@ guarded-hash so the determinism corpus stays byte-identical.
 | Q8 | v0.93.0-q8 | Scenario editor: editor mode, placement toolbars, start year, scenario save/load + play-from | L |
 | Q9 | v0.94.0-q9 | Multiplayer completion: resync-from-snapshot, join-in-progress, lobby/chat/admin UI, desync soak | L/XL |
 | Q10 | **v1.0.0** | Final sweep: GAP docs re-audit, full QA, STATUS/README rewrite, tag | M |
+
+**All eleven phases shipped.** Tests 3261 → 3577, commands 143 → 147, string
+ids 77 → 293, save v12 → v14, specs 92 → 101; determinism byte-identical at
+every gate. `STATUS.md` carries the release gate table and the deferred ledger;
+`docs/GAP_CODE.md` and `docs/GAP_SCREENS.md` were re-audited at v1.0.0 by
+`node tools/gap-audit.mjs`.
 
 **Standing exclusions (unchanged):** WebGPU node materials, SSAO/bloom/post-
 processing, planar reflections, the 512²/4096² map-size flip, licensed base-set

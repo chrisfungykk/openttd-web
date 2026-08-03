@@ -1,15 +1,46 @@
-# GAP_CODE.md v2 — Function/command-level parity vs OpenTTD 15.3
+# GAP_CODE.md v3 — Function/command-level parity vs OpenTTD 15.3
 
-Code-level diff of our ported sim against upstream `src/`, at **command + function granularity**. Upstream pin: 15.3 `14ec60f2` (see PROVENANCE.md).
+Code-level diff of our ported sim against upstream `src/`, at **command +
+function granularity**. Upstream pin: 15.3 `14ec60f2` (see PROVENANCE.md).
 
-**Method (v2, Phase F run v0.39.2)**: grep-only, no subagents, no `*.cpp` body reads beyond signatures.
-1. **Command surface** — `grep 'CommandCost Cmd…'` + tuple-returning `> Cmd…(` across `ref/openttd/src/*.cpp` → the full upstream player-command list (~130 `Cmd*` fns). Ours: `grep "registerCommand('…')"` across `src/sim/commands/*` → our 66 registered commands. The two lists joined below (`CmdX | upstream file | our command | status`).
-2. **Per-subsystem** — the v1 subsystem table retained, but each row's ported-% re-checked against the command-parity evidence and our spec docs (cited, not re-derived from C++).
-3. **Whole-subsystem absences** — upstream command list recorded once as an implementation spec seed.
+> **v3 re-audit (Q10, v1.0.0).** The tables below were last verified at
+> **v0.39.2** — fifty-odd versions ago — and RUNs U/S/P/D, Roadmap v5 and this
+> run closed a great many rows they still marked `✗`. `node tools/gap-audit.mjs`
+> re-checks every `✗` row by grepping `src/` for the command it names, and at
+> v1.0.0 reports:
+>
+> - **147 registered commands** (the v2 table says 66)
+> - **71 rows closed** since the tables were written
+> - **9 genuinely open**, listed immediately below
+> - **23 rows a tool cannot check**, left for a human rather than guessed at
+>
+> The per-row `✗` marks further down are therefore **stale where the audit
+> disagrees with them**, and the audit is the authority. They are left in place
+> rather than mass-edited because each carries a feature list that is still a
+> useful spec seed — what is wrong is only the status column.
+>
+> Re-run the audit rather than trusting this summary: a doc that says a shipped
+> feature is missing is worse than no doc, because it sends the next person to
+> build something twice.
 
-**v1→v2 change**: v1 was directory **file-count** only ("no `*.cpp` body reads"). v2 adds the actual command inventory, which corrected several v1 claims (notably **canals/locks are present**, not absent — see §Corrections).
+## Genuinely open at v1.0.0 (grep-verified)
 
-Ported-% scale: **none / 25 / 50 / 75 / full**. Command status: ✓ ported · ~ partial · ✗ missing · N/A (GS-only / app-level / editor-only not in our scope yet).
+| Upstream command | Why it is open |
+|---|---|
+| `CmdBuildRoadWaypoint` | road waypoints are unmodelled; rail waypoints exist |
+| `CmdClearOrderBackup` | the K3 order-backup stash has no explicit clear |
+| `CmdChangeBankBalance` | a cheat/GS surface, not a player command |
+| `CmdCompanyCtrl` | multiplayer company administration — Q9 deferred the admin path |
+| `CmdCompanyAllowListCtrl` | multiplayer key allow-list; no equivalent concept here |
+| `CmdSetVehicleVisibility` | the engine-hidden preference is client-side (`engine_list.ts`), not a command |
+| `CmdChangeCompanySetting` | per-company settings; ours are global |
+| `CmdCreateSubsidy` | GS-only: scripts create subsidies, players do not |
+| `CmdCustomNewsItem` | GS-only, likewise |
+
+Six of the nine are GS-only, multiplayer-admin or client-side-by-design. The
+three that are real gameplay gaps — road waypoints, order-backup clearing, and
+per-company settings — are recorded in the v1.0.0 deferred ledger in
+`PROGRESS.md`.
 
 ---
 

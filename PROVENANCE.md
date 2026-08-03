@@ -371,3 +371,18 @@ Ours: `src/net/protocol.ts` (snapshot / request / chat / clients messages),
 `src/net/client.ts` (resync, chat, peer list, base64 codec),
 `src/sim/lockstep.ts` (`dropBefore`), `src/ui/multiplayer.ts` (new),
 `server/index.mjs`.
+
+## Gap re-audit + release (Q10)
+
+Not a port — the audit tooling and the release itself.
+
+- `tools/gap-audit.mjs` re-checks every `✗` row in `docs/GAP_CODE.md` and
+  `docs/GAP_SCREENS.md` against `src/`, by grep. The upstream→ours command
+  alias table it carries is explicit so an unmapped name is *reported*
+  rather than guessed.
+- `CmdRenameVehicle` (vehicle_cmd.cpp) — the command the audit found missing
+  while a UI button already targeted it.
+
+Ours: `tools/gap-audit.mjs` (new), `src/sim/commands/vehicle_manage.ts`,
+`tools/qa-v5.mjs`, `docs/GAP_CODE.md`, `docs/GAP_SCREENS.md`, `STATUS.md`,
+`README.md`, `docs/ROADMAP.md`.

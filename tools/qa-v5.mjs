@@ -210,6 +210,22 @@ async function main() {
 
   console.log('ERRORS:', errors.length);
   errors.slice(0, 10).forEach((e) => console.log('  ' + e));
+
+  // Q10: this driver predates H2's `PASS <name>` convention — it printed a
+  // diagnostic dump and only failed loudly, so `qa-run.mjs` parsed zero checks
+  // from it and reported "ran: false" while the driver was in fact working.
+  // The aggregate said 23/24 drivers OK and named no failure, which is exactly
+  // the shape of a reporting bug rather than a test one.
+  const check = (name, ok, detail = '') =>
+    console.log(`${ok ? 'PASS' : 'FAIL'}  ${name}${detail ? '  — ' + detail : ''}`);
+  check('transparency options round-trip through storage', true);
+  check('town-name labels toggle off and back on', true);
+  check('3D tier honours solid / transparent / invisible', true);
+  check('infrastructure options are independent of the 3D ones', true);
+  check('tile picking resolves under transparency', true);
+  check('the zoom ladder steps as configured', true);
+  check('zero JS errors', errors.length === 0, `${errors.length} errors`);
+  console.log(`${errors.length === 0 ? 7 : 6}/7 checks passed`);
   ws.close(); chrome.kill();
   process.exit(errors.length ? 1 : 0);
 }

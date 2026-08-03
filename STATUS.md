@@ -1,68 +1,70 @@
-# STATUS — 2026-08-03
+# STATUS — v1.0.0 (2026-08-03)
 
-**At `v0.85.0-q0`.** Roadmaps v3, v4 and v5 are fully executed — RUNs V, U, S,
-P, D, H, N, K, J and Z all shipped, tagged and pushed. **Roadmap v6 (RUN Q)**
-opens here: it drains the deferral tails those runs recorded, plus the three
-features previously excluded and now un-excluded (multiplayer UI, full
-localization, scenario editor), plus audio assets — targeting a
-feature-complete `v1.0.0`.
+**Feature-complete.** Roadmaps v3, v4, v5 and v6 are all executed. RUN Q
+(Q0–Q10) drained the deferral tails those runs recorded, added the three
+features previously excluded (full localization, scenario editor, multiplayer
+completion), made audio audible, and closed the housekeeping debt.
 
 ## Gate, re-run at this commit
 
 | Check | Result |
 |---|---|
-| `npm test` | **3261 passed**, 212 files |
-| `npm run determinism` | 3 passed (replay byte-identical, 2 fresh processes) |
+| `npm test` | **3577 passed**, 224 files |
+| `npm run determinism` | 3 passed × 3 fresh processes (replay byte-identical) |
 | `npm run typecheck` | clean |
 | `npm run lint` | clean |
 | `npm run build` | ✓ built |
 | `npm run qa:screenshots` | 8/8 scenes OK |
-
-One-off QA drivers live in `tools/qa-*.mjs` and run via `npm run qa:drivers`.
+| `npm run qa:drivers` | **24 drivers, 309/309 checks** |
 
 ## Counts
 
-143 registered sim commands · save version 12 · 92 specs in `docs/spec/` ·
-3261 tests across 212 files · 242 commits.
+**147 registered sim commands** · save version 14 · **101 specs** in
+`docs/spec/` · 3577 tests across 224 files · **293 string ids**, every
+user-facing string in `src/ui` resolving through the table.
 
-## Fixed in this pass (Q0)
+## What RUN Q closed
 
-1. **`STATUS.md` was committed garbage.** Commit `aadd6e1` overwrote the good
-   v0.79.1 file with an unresolved `<<<<<<< HEAD` marker wrapping a session
-   recap. Rewritten to the gate-table shape, with numbers re-measured rather
-   than copied.
-2. **`docs/ROADMAP.md` stopped at v4.** Roadmap v5 (RUNs H/N/K/J/Z) existed
-   only as PROGRESS entries. Added as a ledger, plus Roadmap v6 = RUN Q.
-3. **Eight `test/sim` timeouts under load.** New `vitest.config.ts` sets
-   `testTimeout`/`hookTimeout` to 30 s — measured against the slowest observed
-   file (`script_sandbox_k8.test.ts`, 8.8 s) and the slowest single case
-   (~4 s), so it is ~7× headroom rather than a guess.
-4. **CI had no browser-tier job.** `qa:drivers` now runs on `ubuntu-latest`
-   headless Chrome, `continue-on-error: true` — SwiftShader can't bless golden
-   pixels, so it reports without gating.
+| Phase | Shipped |
+|---|---|
+| Q0 | STATUS rewrite, roadmap v5/v6 ledgers, test timeouts, CI `qa-drivers` |
+| Q1 | NewGRF load boundary, road stops (feature 0x14), override managers, airport renumber (save v13), per-climate rosters, GRF string ids |
+| Q2 | Per-tile animation counter + triggers, station register wiring |
+| Q3 | GRF houses into town growth, industry behaviours, per-pair multipliers, per-tile layouts |
+| Q4 | Shared-order identity across save (v14), refit bounds, `skipTo` remap, ship/aircraft breakdowns + service intervals |
+| Q5 | OpenSFX effects (73 samples) and the OpenMSX jukebox catalogue |
+| Q6 | Text input, rename dialogs, the console window, signal convert, detail tabs |
+| Q7 | Full localization migration — 77 → 293 ids, structural test |
+| Q8 | Scenario editor: houses, rivers, start year, scenario save + play-from |
+| Q9 | Resync from snapshot, join-in-progress, lobby/chat models |
+| Q10 | Gap-doc re-audit (`tools/gap-audit.mjs`), full QA, this release |
 
-## Open, in priority order
+## Deferred at v1.0.0, and why
 
-The RUN Q phase list (`Q1`–`Q10`) is the priority order. Summarised:
+**Externally gated — unverifiable or unlicensed here.** WebGPU node materials,
+SSAO/bloom/post-processing, planar reflections, the 512²/4096² map-size flip
+(all need a real GPU; CI runs SwiftShader at ~2 fps). Licensed base-set GRF and
+GLB model packs. GitHub Pages deploy — the repo is private and `deploy.yml`
+stays ready.
 
-1. **NewGRF load-wiring** (Q1–Q3) — the parsers are general across nine
-   features but nothing wires them into live gameplay for houses, industries,
-   airports or objects; `grfDisabled` is set and never read; there is no
-   per-tile animation counter; registers reach the resolver zero-filled.
-2. **Sim orphans** (Q4) — shared-order identity across save/load, refit-order
-   cargo bounds, ship/aircraft breakdown settings.
-3. **Audio is silent** (Q5) — no `.cat` is fetched, so `AudioBus` has no
-   catalogue and the jukebox has no soundfont.
-4. **UI orphans** (Q6) — no rename dialogs, no console window, depot/orders/
-   vehicle-detail gaps.
-5. **Localization** (Q7) — framework exists, ~90% of call sites still hold raw
-   literals.
-6. **Scenario editor** (Q8) and **multiplayer UI + resync** (Q9).
+**A General MIDI soundfont.** The OpenMSX tracks are notation; hearing them
+needs a synth with an instrument bank, and the free banks run 30–140 MB against
+OpenMSX's 140 KB. The `MusicSource` seam takes one without touching the jukebox.
 
-## Deferred, and why
+**Scoped out by decision.** The New Towns essay's larger mechanics (spec 29).
 
-Unchanged standing exclusions: WebGPU node materials, SSAO/bloom/post-process,
-planar reflections, the 512²/4096² map-size flip, licensed base-set GRF and GLB
-model packs (all unverifiable on SwiftShader or owner-asset-gated); GitHub
-Pages deploy (repo is private, `deploy.yml` stays ready); the New Towns essay's
-larger mechanics (spec 29, not selected).
+**Genuinely open, small.** Road waypoints (`CmdBuildRoadWaypoint`), explicit
+order-backup clearing, per-company settings; the lobby/chat/client-list
+*windows* (Q9 shipped and tested their models); highscore, custom-currency and
+textfile-viewer windows; depot drag-reorder; click-to-locate on an error popup;
+upstream's two-pass `{G}` gender resolve and `{STRING.case}`, which need
+language packs that do not exist yet. `docs/GAP_CODE.md` and
+`docs/GAP_SCREENS.md` carry the full ledger, re-audited at this commit by
+`node tools/gap-audit.mjs` rather than by claim.
+
+## Provenance
+
+Every ported subsystem cites upstream `file:line` in code comments and has a
+`PROVENANCE.md` entry against **OpenTTD 15.3, commit `14ec60f2`**. 101 specs in
+`docs/spec/` are canonical for their subsystems — work from the spec, not the
+C++.

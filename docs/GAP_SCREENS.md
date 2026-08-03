@@ -1,4 +1,32 @@
-# GAP_SCREENS.md v2 — Feature-level screen parity vs OpenTTD 15.3
+# GAP_SCREENS.md v3 — Feature-level screen parity vs OpenTTD 15.3
+
+> **v3 re-audit (Q10, v1.0.0).** These tables were last verified at **v0.39.1**.
+> RUN U built the window system, the pickers and the vehicle windows; RUN S, P
+> and D added more; Q6 closed the text-input family and Q7 put every string
+> through the table. `node tools/gap-audit.mjs` re-checks each `✗` row against
+> the tree.
+>
+> At v1.0.0 there are **46 window / picker / toolbar modules** in `src/ui/`, and
+> rows below still marked absent that are in fact shipped include: the station
+> platform/length/coverage picker (`pix/picker_station.ts`), the signal
+> type/variant + drag-density picker (`pix/picker_signal.ts`), the bridge list
+> (`pix/picker_bridge.ts`), the depot orientation picker (`pix/picker_depot.ts`),
+> the build-vehicle spec panel with sort and cargo filter
+> (`pix/window_buildvehicle.ts`), the extra viewport
+> (`pix/window_extraviewport.ts`), the train detail tabs
+> (`vehicle_details.ts`, Q6), the servicing-interval controls, and
+> refit-in-order.
+>
+> **The status columns are stale where the audit disagrees; the feature lists
+> are not.** Each row's widget list remains a useful spec seed, which is why
+> they are left in place rather than mass-edited.
+>
+> Genuinely open at v1.0.0: the lobby / chat / client-list windows (Q9 shipped
+> and tested their models, the windows are browser-tier work), the highscore
+> and custom-currency windows, the textfile viewer, depot drag-reorder, and
+> click-to-locate on an error popup. All are in the v1.0.0 deferred ledger in
+> `PROGRESS.md`.
+
 
 Comparison of every upstream window (`WC_*`) against our UI inventory, **at feature (widget) granularity**. Upstream pin: 15.3 `14ec60f2` (see PROVENANCE.md).
 

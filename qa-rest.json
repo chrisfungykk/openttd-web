@@ -1,0 +1,1635 @@
+{
+  "base": "http://localhost:5177",
+  "when": "2026-08-03T05:56:41.305Z",
+  "drivers": 20,
+  "driversOk": 20,
+  "checks": 261,
+  "checksPassed": 261,
+  "results": [
+    {
+      "name": "d2",
+      "ok": true,
+      "ran": true,
+      "passed": 12,
+      "total": 12,
+      "exitCode": 0,
+      "ms": 38403,
+      "tally": {
+        "passed": 12,
+        "total": 12
+      },
+      "checks": [
+        {
+          "ok": true,
+          "name": "three stations exist in the running game",
+          "detail": "[1,2,3]"
+        },
+        {
+          "ok": true,
+          "name": "the refresher predicts nothing while it is off",
+          "detail": "{\"edges\":0}"
+        },
+        {
+          "ok": true,
+          "name": "the order list predicts one edge per consecutive pair, round the loop",
+          "detail": "[[1,2,40,0],[2,3,40,0],[3,1,40,0]]"
+        },
+        {
+          "ok": true,
+          "name": "every predicted edge carries capacity but no usage",
+          "detail": "[[1,2,40,0],[2,3,40,0],[3,1,40,0]]"
+        },
+        {
+          "ok": true,
+          "name": "cargodist routes cargo over a route no vehicle has run",
+          "detail": "{\"hasFlow\":true,\"dests\":[2]}"
+        },
+        {
+          "ok": true,
+          "name": "a predicted edge carries a non-zero average travel time",
+          "detail": "{\"sum\":45840,\"avg\":1146,\"cap\":40,\"unrestricted\":true}"
+        },
+        {
+          "ok": true,
+          "name": "a predicted edge from a loadable source is unrestricted",
+          "detail": "{\"sum\":45840,\"avg\":1146,\"cap\":40,\"unrestricted\":true}"
+        },
+        {
+          "ok": true,
+          "name": "repeating the refresh changes nothing",
+          "detail": "{\"same\":true,\"after\":\"[[40,0,45840],[40,0,11440],[40,0,57320]]\"}"
+        },
+        {
+          "ok": true,
+          "name": "a delivery adds usage to the predicted edge rather than duplicating it",
+          "detail": "{\"before\":1146,\"after\":623,\"usage\":40,\"cap\":80}"
+        },
+        {
+          "ok": true,
+          "name": "a measured delivery pulls the average toward its own time",
+          "detail": "{\"before\":1146,\"after\":623,\"usage\":40,\"cap\":80}"
+        },
+        {
+          "ok": true,
+          "name": "a consist that cannot move creates no links",
+          "detail": "{\"before\":0,\"after\":0}"
+        },
+        {
+          "ok": true,
+          "name": "zero JS errors",
+          "detail": ""
+        }
+      ],
+      "stderr": ""
+    },
+    {
+      "name": "d3",
+      "ok": true,
+      "ran": true,
+      "passed": 14,
+      "total": 14,
+      "exitCode": 0,
+      "ms": 60739,
+      "tally": {
+        "passed": 14,
+        "total": 14
+      },
+      "checks": [
+        {
+          "ok": true,
+          "name": "the base set has the gradient sprite (874)",
+          "detail": "{\"total\":185,\"found\":185,\"gradient\":[92,119]}"
+        },
+        {
+          "ok": true,
+          "name": "the base set has the face-part sprites",
+          "detail": "{\"total\":185,\"found\":185,\"gradient\":[92,119]}"
+        },
+        {
+          "ok": true,
+          "name": "a face composes into an ordered layer list",
+          "detail": "{\"gradient\":874,\"layers\":9,\"indices\":[3,4,5,7,8,9,10,11,12],\"sprites\":[805,807,811,859,841,898,878,875,882]}"
+        },
+        {
+          "ok": true,
+          "name": "the layer indices ascend",
+          "detail": "table order is z-order  — {\"gradient\":874,\"layers\":9,\"indices\":[3,4,5,7,8,9,10,11,12],\"sprites\":[805,807,811,859,841,898,878,875,882]}"
+        },
+        {
+          "ok": true,
+          "name": "the face paints, gradient included",
+          "detail": "{\"layers\":10,\"nonEmpty\":10,\"w\":92,\"h\":119}"
+        },
+        {
+          "ok": true,
+          "name": "every painted layer has visible pixels",
+          "detail": "{\"layers\":10,\"nonEmpty\":10,\"w\":92,\"h\":119}"
+        },
+        {
+          "ok": true,
+          "name": "changing a face variable changes the sprite list",
+          "detail": "{\"spritesDiffer\":true,\"pixelsDiffer\":true}"
+        },
+        {
+          "ok": true,
+          "name": "changing a face variable changes the painted pixels",
+          "detail": "{\"spritesDiffer\":true,\"pixelsDiffer\":true}"
+        },
+        {
+          "ok": true,
+          "name": "the three eye colours select brown / blue / green recolours",
+          "detail": "{\"hashes\":[2817138828,2574139764,3045361588],\"recolours\":[788,783,781],\"unique\":3,\"colours\":[13,8,6],\"layerSprite\":811,\"indices\":[1,2,3,4,5,6,7,16,34,35,38,47,48,58,59,62,63,70,71,72,73,74,75,76],\"ccIdx\":[201,200,198,199]}"
+        },
+        {
+          "ok": true,
+          "name": "those recolours resolve to company colours 13 / 8 / 6",
+          "detail": "{\"hashes\":[2817138828,2574139764,3045361588],\"recolours\":[788,783,781],\"unique\":3,\"colours\":[13,8,6],\"layerSprite\":811,\"indices\":[1,2,3,4,5,6,7,16,34,35,38,47,48,58,59,62,63,70,71,72,73,74,75,76],\"ccIdx\":[201,200,198,199]}"
+        },
+        {
+          "ok": true,
+          "name": "each eye colour paints different pixels",
+          "detail": "{\"hashes\":[2817138828,2574139764,3045361588],\"recolours\":[788,783,781],\"unique\":3,\"colours\":[13,8,6],\"layerSprite\":811,\"indices\":[1,2,3,4,5,6,7,16,34,35,38,47,48,58,59,62,63,70,71,72,73,74,75,76],\"ccIdx\":[201,200,198,199]}"
+        },
+        {
+          "ok": true,
+          "name": "the company face window opens",
+          "detail": "Company Manager Face"
+        },
+        {
+          "ok": true,
+          "name": "the portrait widget shows painted art, not the placeholder box",
+          "detail": "{\"colours\":115,\"rect\":[96,118]}"
+        },
+        {
+          "ok": true,
+          "name": "zero JS errors",
+          "detail": ""
+        }
+      ],
+      "stderr": ""
+    },
+    {
+      "name": "d4",
+      "ok": true,
+      "ran": true,
+      "passed": 11,
+      "total": 11,
+      "exitCode": 0,
+      "ms": 34364,
+      "tally": {
+        "passed": 11,
+        "total": 11
+      },
+      "checks": [
+        {
+          "ok": true,
+          "name": "a three-station network with predicted links exists",
+          "detail": "{\"ids\":[1,2,3],\"placed\":[[100,100],[140,118],[112,150]],\"edges\":3}"
+        },
+        {
+          "ok": true,
+          "name": "cargodist has planned a flow over the predicted route",
+          "detail": "{\"share\":1000,\"unplanned\":15,\"withPlan\":83,\"usage\":100}"
+        },
+        {
+          "ok": true,
+          "name": "planned usage colours a link the solver chose but nothing has run",
+          "detail": "{\"share\":1000,\"unplanned\":15,\"withPlan\":83,\"usage\":100}"
+        },
+        {
+          "ok": true,
+          "name": "an empty filter selects every cargo",
+          "detail": "{\"allWithEmpty\":true,\"coalOnly\":true}"
+        },
+        {
+          "ok": true,
+          "name": "a set filter selects only its cargoes",
+          "detail": "{\"allWithEmpty\":true,\"coalOnly\":true}"
+        },
+        {
+          "ok": true,
+          "name": "the overlay paints pixels once switched on",
+          "detail": "before=0 after=63"
+        },
+        {
+          "ok": true,
+          "name": "a link between two on-screen stations projects to a drawable line",
+          "detail": "{\"count\":1,\"line\":{\"ax\":632,\"ay\":222.55832783530158,\"bx\":719.6336739102072,\"by\":331.3993625302909,\"colour\":208,\"dashed\":false},\"w\":1264,\"h\":649}"
+        },
+        {
+          "ok": true,
+          "name": "the projected endpoints land inside the viewport",
+          "detail": "{\"count\":1,\"line\":{\"ax\":632,\"ay\":222.55832783530158,\"bx\":719.6336739102072,\"by\":331.3993625302909,\"colour\":208,\"dashed\":false},\"w\":1264,\"h\":649}"
+        },
+        {
+          "ok": true,
+          "name": "a link with an endpoint behind the camera is dropped",
+          "detail": "{\"dropped\":0}"
+        },
+        {
+          "ok": true,
+          "name": "turning the overlay off stops the painting",
+          "detail": "after=63 off=0"
+        },
+        {
+          "ok": true,
+          "name": "zero JS errors",
+          "detail": ""
+        }
+      ],
+      "stderr": ""
+    },
+    {
+      "name": "d8",
+      "ok": true,
+      "ran": true,
+      "passed": 14,
+      "total": 14,
+      "exitCode": 0,
+      "ms": 27891,
+      "tally": {
+        "passed": 14,
+        "total": 14
+      },
+      "checks": [
+        {
+          "ok": true,
+          "name": "a synthetic station GRF was built",
+          "detail": "234 bytes"
+        },
+        {
+          "ok": true,
+          "name": "the station spec carries its class id",
+          "detail": "{\"classId\":\"DFLT\",\"layouts\":2,\"grounds\":[1012,1011],\"buildings\":[1,1]}"
+        },
+        {
+          "ok": true,
+          "name": "both tile layouts parsed, each with one building sprite",
+          "detail": "{\"classId\":\"DFLT\",\"layouts\":2,\"grounds\":[1012,1011],\"buildings\":[1,1]}"
+        },
+        {
+          "ok": true,
+          "name": "the ground sprites are base-set ids, not GRF sprites",
+          "detail": "{\"classId\":\"DFLT\",\"layouts\":2,\"grounds\":[1012,1011],\"buildings\":[1,1]}"
+        },
+        {
+          "ok": true,
+          "name": "building sprites are marked as the GRF own sprites",
+          "detail": "{\"custom\":[true,true],\"indices\":[0,1]}"
+        },
+        {
+          "ok": true,
+          "name": "their set indices survived the parse",
+          "detail": "{\"custom\":[true,true],\"indices\":[0,1]}"
+        },
+        {
+          "ok": true,
+          "name": "a 2x3 station exists in the running game",
+          "detail": "{\"placed\":[60,60],\"tiles\":6,\"active\":false}"
+        },
+        {
+          "ok": true,
+          "name": "no GRF supplies station art before one is loaded",
+          "detail": "{\"placed\":[60,60],\"tiles\":6,\"active\":false}"
+        },
+        {
+          "ok": true,
+          "name": "the renderer takes the GRF as a station art source",
+          "detail": "{\"active\":true,\"all\":2,\"pos\":{\"stationId\":1,\"platforms\":2,\"length\":3,\"platform\":0,\"tile\":0,\"axis\":0},\"pieces\":[{\"key\":\"1012\",\"kind\":\"ground\"},{\"key\":\"grf:0:0\",\"kind\":\"billboard\"}]}"
+        },
+        {
+          "ok": true,
+          "name": "the tile resolves its position within the station",
+          "detail": "{\"active\":true,\"all\":2,\"pos\":{\"stationId\":1,\"platforms\":2,\"length\":3,\"platform\":0,\"tile\":0,\"axis\":0},\"pieces\":[{\"key\":\"1012\",\"kind\":\"ground\"},{\"key\":\"grf:0:0\",\"kind\":\"billboard\"}]}"
+        },
+        {
+          "ok": true,
+          "name": "the tile draws a ground piece plus a GRF building sprite",
+          "detail": "{\"active\":true,\"all\":2,\"pos\":{\"stationId\":1,\"platforms\":2,\"length\":3,\"platform\":0,\"tile\":0,\"axis\":0},\"pieces\":[{\"key\":\"1012\",\"kind\":\"ground\"},{\"key\":\"grf:0:0\",\"kind\":\"billboard\"}]}"
+        },
+        {
+          "ok": true,
+          "name": "the atlas packed the station GRF sprites",
+          "detail": "{\"found\":2}"
+        },
+        {
+          "ok": true,
+          "name": "removing the GRF returns stations to the built-in art",
+          "detail": "{\"active\":false,\"pieces\":null}"
+        },
+        {
+          "ok": true,
+          "name": "zero JS errors",
+          "detail": ""
+        }
+      ],
+      "stderr": ""
+    },
+    {
+      "name": "p1",
+      "ok": true,
+      "ran": true,
+      "passed": 12,
+      "total": 12,
+      "exitCode": 0,
+      "ms": 40234,
+      "tally": {
+        "passed": 12,
+        "total": 12
+      },
+      "checks": [
+        {
+          "ok": true,
+          "name": "the NewGRF window opens",
+          "detail": "NewGRF Settings"
+        },
+        {
+          "ok": true,
+          "name": "it offers an add button with nothing loaded",
+          "detail": "true"
+        },
+        {
+          "ok": true,
+          "name": "two synthetic GRFs built",
+          "detail": "ok"
+        },
+        {
+          "ok": true,
+          "name": "the window list takes both GRFs and re-folds the roster",
+          "detail": "{\"n\":2,\"intro\":500}"
+        },
+        {
+          "ok": true,
+          "name": "the list renders one row per GRF",
+          "detail": "rows=2"
+        },
+        {
+          "ok": true,
+          "name": "moving a GRF down flips which one wins",
+          "detail": "introDate=100"
+        },
+        {
+          "ok": true,
+          "name": "the list keeps load order and the later GRF wins",
+          "detail": "{\"ids\":[\"42424242\",\"41414141\"],\"first\":500,\"second\":100}"
+        },
+        {
+          "ok": true,
+          "name": "both GRF ids parsed from Action 8",
+          "detail": "42424242,41414141"
+        },
+        {
+          "ok": true,
+          "name": "Action 14 parses a parameter and applies its default",
+          "detail": "{\"name\":\"Params\",\"n\":1,\"read\":2,\"clamped\":3}"
+        },
+        {
+          "ok": true,
+          "name": "a written parameter is clamped to its declared range",
+          "detail": "{\"name\":\"Params\",\"n\":1,\"read\":2,\"clamped\":3}"
+        },
+        {
+          "ok": true,
+          "name": "the window survives a refresh",
+          "detail": "NewGRF Settings"
+        },
+        {
+          "ok": true,
+          "name": "zero JS errors",
+          "detail": ""
+        }
+      ],
+      "stderr": ""
+    },
+    {
+      "name": "p2",
+      "ok": true,
+      "ran": true,
+      "passed": 8,
+      "total": 8,
+      "exitCode": 0,
+      "ms": 30384,
+      "tally": {
+        "passed": 8,
+        "total": 8
+      },
+      "checks": [
+        {
+          "ok": true,
+          "name": "a synthetic container-v2 GRF was built",
+          "detail": "121 bytes"
+        },
+        {
+          "ok": true,
+          "name": "the Action 5 block claims the signal sprite ids",
+          "detail": "{\"reals\":2,\"blocks\":[[\"Signal graphics\",5088,2]],\"overrides\":[[5088,0],[5089,1]]}"
+        },
+        {
+          "ok": true,
+          "name": "the base set serves 5088 before any GRF loads",
+          "detail": "{\"has\":false,\"override\":false,\"count\":0}"
+        },
+        {
+          "ok": true,
+          "name": "the renderer takes the GRF override for 5088",
+          "detail": "{\"count\":2,\"has\":true}"
+        },
+        {
+          "ok": true,
+          "name": "the overridden sprite decodes from the GRF, with the GRF pixels",
+          "detail": "{\"w\":2,\"h\":2,\"first\":10}"
+        },
+        {
+          "ok": true,
+          "name": "the sprite inspector opens",
+          "detail": "NewGRF Settings,Sprite Inspector"
+        },
+        {
+          "ok": true,
+          "name": "the inspector lists the block",
+          "detail": "rows=1"
+        },
+        {
+          "ok": true,
+          "name": "zero JS errors",
+          "detail": ""
+        }
+      ],
+      "stderr": ""
+    },
+    {
+      "name": "p3",
+      "ok": true,
+      "ran": true,
+      "passed": 12,
+      "total": 12,
+      "exitCode": 0,
+      "ms": 53439,
+      "tally": {
+        "passed": 12,
+        "total": 12
+      },
+      "checks": [
+        {
+          "ok": true,
+          "name": "the script posted a goal, a table and a page",
+          "detail": "{\"goals\":1,\"tables\":1,\"pages\":1,\"empty\":false} (ok)"
+        },
+        {
+          "ok": true,
+          "name": "the goals window opens",
+          "detail": "Goals"
+        },
+        {
+          "ok": true,
+          "name": "it lists the posted goal",
+          "detail": "row 0 present"
+        },
+        {
+          "ok": true,
+          "name": "the story book opens",
+          "detail": "Goals,Story Book"
+        },
+        {
+          "ok": true,
+          "name": "the goal element renders the goal text",
+          "detail": "[\"The railway age begins.\",\"Connect two towns by rail\"]"
+        },
+        {
+          "ok": true,
+          "name": "the story page follows the goal it points at",
+          "detail": "[\"The railway age begins.\",\"Connect THREE towns by rail\"]"
+        },
+        {
+          "ok": true,
+          "name": "the league window opens",
+          "detail": "Goals,Story Book,League Table"
+        },
+        {
+          "ok": true,
+          "name": "the league ranks by rating, highest first",
+          "detail": "[[1,\"Acme Rail\"],[2,\"Slow Freight\"]]"
+        },
+        {
+          "ok": true,
+          "name": "the question opens as a modal",
+          "detail": "Goals,Story Book,League Table,Question"
+        },
+        {
+          "ok": true,
+          "name": "an unoffered button does not answer the question",
+          "detail": "open=true (ok)"
+        },
+        {
+          "ok": true,
+          "name": "an offered button answers and closes it",
+          "detail": "open=false"
+        },
+        {
+          "ok": true,
+          "name": "zero JS errors",
+          "detail": ""
+        }
+      ],
+      "stderr": ""
+    },
+    {
+      "name": "p4",
+      "ok": true,
+      "ran": true,
+      "passed": 12,
+      "total": 12,
+      "exitCode": 0,
+      "ms": 35282,
+      "tally": {
+        "passed": 12,
+        "total": 12
+      },
+      "checks": [
+        {
+          "ok": true,
+          "name": "the tutorial is off by default",
+          "detail": "enabled=false"
+        },
+        {
+          "ok": true,
+          "name": "starting it posts step 1 and a story page",
+          "detail": "{\"on\":true,\"step\":0,\"goals\":1,\"pages\":1}"
+        },
+        {
+          "ok": true,
+          "name": "the goals window opened with it",
+          "detail": "Goals"
+        },
+        {
+          "ok": true,
+          "name": "the hint card shows the tutorial step",
+          "detail": "hint=tutorial-lay-track"
+        },
+        {
+          "ok": true,
+          "name": "the step outlines its control",
+          "detail": "highlight=build.rail"
+        },
+        {
+          "ok": true,
+          "name": "eight tiles of track exist",
+          "detail": "tiles=8"
+        },
+        {
+          "ok": true,
+          "name": "the tutorial advanced past step 1",
+          "detail": "{\"step\":1,\"firstDone\":true,\"goals\":[\"Lay at least 8 tiles of track\",\"Build a station at each end of the line\"]}"
+        },
+        {
+          "ok": true,
+          "name": "it posted step 2",
+          "detail": "{\"step\":1,\"firstDone\":true,\"goals\":[\"Lay at least 8 tiles of track\",\"Build a station at each end of the line\"]}"
+        },
+        {
+          "ok": true,
+          "name": "the story page records the completed step",
+          "detail": "[\"Follow these steps to build your first working railway.\",\"You laid your first stretch of railway.\",\"Build a station at each end of the line\"]"
+        },
+        {
+          "ok": true,
+          "name": "the tutorial can be completed end to end",
+          "detail": "{\"step\":6,\"kind\":\"finished\",\"total\":6,\"allDone\":true}"
+        },
+        {
+          "ok": true,
+          "name": "stopping removes the tutorial’s page",
+          "detail": "{\"on\":false,\"pages\":0}"
+        },
+        {
+          "ok": true,
+          "name": "zero JS errors",
+          "detail": ""
+        }
+      ],
+      "stderr": ""
+    },
+    {
+      "name": "s2",
+      "ok": true,
+      "ran": true,
+      "passed": 5,
+      "total": 5,
+      "exitCode": 0,
+      "ms": 28014,
+      "tally": {
+        "passed": 5,
+        "total": 5
+      },
+      "checks": [
+        {
+          "ok": true,
+          "name": "a link network exists in the sim",
+          "detail": "{\"ids\":[1,2,3],\"edges\":2}"
+        },
+        {
+          "ok": true,
+          "name": "the smallmap opens",
+          "detail": "Map"
+        },
+        {
+          "ok": true,
+          "name": "the smallmap mode pulldown lists Links",
+          "detail": "Contour, Vehicles, Industry, Routes, Vegetation, Owner, Links"
+        },
+        {
+          "ok": true,
+          "name": "the LinkStats overlay paints coloured flow pixels",
+          "detail": "{\"hot\":28,\"area\":65536}"
+        },
+        {
+          "ok": true,
+          "name": "zero JS errors",
+          "detail": ""
+        }
+      ],
+      "stderr": ""
+    },
+    {
+      "name": "s4",
+      "ok": true,
+      "ran": true,
+      "passed": 14,
+      "total": 14,
+      "exitCode": 0,
+      "ms": 63936,
+      "tally": {
+        "passed": 14,
+        "total": 14
+      },
+      "checks": [
+        {
+          "ok": true,
+          "name": "the company registry is off by default",
+          "detail": "companiesEnabled=0"
+        },
+        {
+          "ok": true,
+          "name": "the company colour window opens",
+          "detail": "Company Colour"
+        },
+        {
+          "ok": true,
+          "name": "opening it enabled the registry",
+          "detail": "companiesEnabled=1"
+        },
+        {
+          "ok": true,
+          "name": "the registry seeded companies",
+          "detail": "companies=3"
+        },
+        {
+          "ok": true,
+          "name": "the colour dropdown lists the palette",
+          "detail": "16 items: Dark Blue, Pale Green, Pink, Yellow"
+        },
+        {
+          "ok": true,
+          "name": "picking a colour issues set_company_colour",
+          "detail": "{\"scheme\":0,\"primary\":1,\"colour\":4}"
+        },
+        {
+          "ok": true,
+          "name": "the sim applied the new colour",
+          "detail": "colour1=4"
+        },
+        {
+          "ok": true,
+          "name": "the manager-face window opens",
+          "detail": "Company Colour,Company Manager Face"
+        },
+        {
+          "ok": true,
+          "name": "Accept issues set_company_face with non-zero bits",
+          "detail": "{\"style\":0,\"bits\":1048576}"
+        },
+        {
+          "ok": true,
+          "name": "a rival is on offer",
+          "detail": "ok"
+        },
+        {
+          "ok": true,
+          "name": "the takeover dialog opens",
+          "detail": "Company Colour,Company Takeover"
+        },
+        {
+          "ok": true,
+          "name": "the bought company is dissolved",
+          "detail": "gone=1"
+        },
+        {
+          "ok": true,
+          "name": "the buyer paid the frozen price and took the balance",
+          "detail": "100000 -> 79000"
+        },
+        {
+          "ok": true,
+          "name": "zero JS errors",
+          "detail": ""
+        }
+      ],
+      "stderr": ""
+    },
+    {
+      "name": "s5",
+      "ok": true,
+      "ran": true,
+      "passed": 9,
+      "total": 9,
+      "exitCode": 0,
+      "ms": 40839,
+      "tally": {
+        "passed": 9,
+        "total": 9
+      },
+      "checks": [
+        {
+          "ok": true,
+          "name": "a train with orders exists",
+          "detail": "{\"id\":1,\"orders\":2}"
+        },
+        {
+          "ok": true,
+          "name": "the timetable window opens",
+          "detail": "Timetable"
+        },
+        {
+          "ok": true,
+          "name": "opening it enabled timetables",
+          "detail": "timetablesEnabled=1"
+        },
+        {
+          "ok": true,
+          "name": "the list pairs a travel and a wait row per order",
+          "detail": "rows=4"
+        },
+        {
+          "ok": true,
+          "name": "Change time issues change_timetable",
+          "detail": "{\"kind\":\"train\",\"id\":1,\"order\":0,\"mtf\":1,\"data\":37}"
+        },
+        {
+          "ok": true,
+          "name": "the sim stored the new travel time",
+          "detail": "travelTime=37"
+        },
+        {
+          "ok": true,
+          "name": "Autofill sets the vehicle flag",
+          "detail": "autofill=1"
+        },
+        {
+          "ok": true,
+          "name": "Clear time unsets the leg",
+          "detail": "cleared=1"
+        },
+        {
+          "ok": true,
+          "name": "zero JS errors",
+          "detail": ""
+        }
+      ],
+      "stderr": ""
+    },
+    {
+      "name": "s6",
+      "ok": true,
+      "ran": true,
+      "passed": 7,
+      "total": 7,
+      "exitCode": 0,
+      "ms": 28619,
+      "tally": {
+        "passed": 7,
+        "total": 7
+      },
+      "checks": [
+        {
+          "ok": true,
+          "name": "the editor toolbar opens",
+          "detail": "Scenario Editor"
+        },
+        {
+          "ok": true,
+          "name": "the toolbar offers the scenario objects",
+          "detail": "widget 10"
+        },
+        {
+          "ok": true,
+          "name": "build_object places a transmitter",
+          "detail": "type=0 (tile 2063)"
+        },
+        {
+          "ok": true,
+          "name": "build_ship_depot claims both tiles",
+          "detail": "[3,3] (tile 2056)"
+        },
+        {
+          "ok": true,
+          "name": "convert_rail converts the dragged box",
+          "detail": "[1,1] (ok)"
+        },
+        {
+          "ok": true,
+          "name": "move_sign re-anchors the sign",
+          "detail": "true (id 1)"
+        },
+        {
+          "ok": true,
+          "name": "zero JS errors",
+          "detail": ""
+        }
+      ],
+      "stderr": ""
+    },
+    {
+      "name": "u2",
+      "ok": true,
+      "ran": true,
+      "passed": 21,
+      "total": 21,
+      "exitCode": 0,
+      "ms": 104024,
+      "tally": {
+        "passed": 21,
+        "total": 21
+      },
+      "checks": [
+        {
+          "ok": true,
+          "name": "hotkey registry holds every command",
+          "detail": "94 commands"
+        },
+        {
+          "ok": true,
+          "name": "F5 opens the town directory (toolbar_gui.cpp:2124)",
+          "detail": "Town Directory"
+        },
+        {
+          "ok": true,
+          "name": "Shift+F7 opens rail construction (toolbar_gui.cpp:2140)",
+          "detail": "Town Directory,Rail Construction"
+        },
+        {
+          "ok": true,
+          "name": "T sets the raise-land tool on the FSM (spec 48 §7)",
+          "detail": "activeKind=terraform"
+        },
+        {
+          "ok": true,
+          "name": "Escape cancels the active tool",
+          "detail": ""
+        },
+        {
+          "ok": true,
+          "name": "Ctrl+1 toggles TO_SIGNS transparency",
+          "detail": "{\"opt\":0,\"invis\":0,\"lock\":0,\"display\":231} → {\"opt\":1,\"invis\":0,\"lock\":0,\"display\":231}"
+        },
+        {
+          "ok": true,
+          "name": "Ctrl+K opens the command palette",
+          "detail": ""
+        },
+        {
+          "ok": true,
+          "name": "the palette lists every command with an empty query",
+          "detail": "94 rows / 94 commands"
+        },
+        {
+          "ok": true,
+          "name": "typing filters the list",
+          "detail": "Finances|Cargo flow overlay|Infrastructure|NewGRF settings"
+        },
+        {
+          "ok": true,
+          "name": "the best match is preselected",
+          "detail": "Finances"
+        },
+        {
+          "ok": true,
+          "name": "Enter runs the command and closes the palette",
+          "detail": "Finances"
+        },
+        {
+          "ok": true,
+          "name": "keys typed into the palette do not fire hotkeys",
+          "detail": "Finances → Finances"
+        },
+        {
+          "ok": true,
+          "name": "the palette reports itself open while typing",
+          "detail": ""
+        },
+        {
+          "ok": true,
+          "name": "Escape closes the palette",
+          "detail": ""
+        },
+        {
+          "ok": true,
+          "name": "the hotkeys window opens",
+          "detail": "394x232"
+        },
+        {
+          "ok": true,
+          "name": "capturing a key rebinds the command",
+          "detail": "keycodes=[38] (F6=38)"
+        },
+        {
+          "ok": true,
+          "name": "the rebinding persists to localStorage",
+          "detail": "{\"game.pause\":\"F6\",\"game.speed\":\"\",\"game.save\":\"F3,CTRL+S\",\"game.slots\":\"CTRL+L\",\"game.menu\":\"\",\"win.settings\":\"F2\",\"vie"
+        },
+        {
+          "ok": true,
+          "name": "the replaced default no longer matches",
+          "detail": "F1 → none"
+        },
+        {
+          "ok": true,
+          "name": "reset restores the default binding",
+          "detail": ""
+        },
+        {
+          "ok": true,
+          "name": "bindings survive a reload",
+          "detail": "38 → 38"
+        },
+        {
+          "ok": true,
+          "name": "zero JS errors",
+          "detail": ""
+        }
+      ],
+      "stderr": ""
+    },
+    {
+      "name": "u3",
+      "ok": true,
+      "ran": true,
+      "passed": 24,
+      "total": 24,
+      "exitCode": 0,
+      "ms": 190541,
+      "tally": {
+        "passed": 24,
+        "total": 24
+      },
+      "checks": [
+        {
+          "ok": true,
+          "name": "rail toolbar opens",
+          "detail": "Rail Construction"
+        },
+        {
+          "ok": true,
+          "name": "station picker opens",
+          "detail": "Rail Construction,Rail Station Selection"
+        },
+        {
+          "ok": true,
+          "name": "picking 2 platforms × 4 tiles arms the tool with those opts",
+          "detail": "{\"axis\":0,\"platforms\":2,\"length\":4}"
+        },
+        {
+          "ok": true,
+          "name": "the axis button flips the axis",
+          "detail": "{\"axis\":1,\"platforms\":2,\"length\":4}"
+        },
+        {
+          "ok": true,
+          "name": "drag-to-size swaps to the rect station tool (rail_gui.cpp:365-375)",
+          "detail": "activeKind=station_drag"
+        },
+        {
+          "ok": true,
+          "name": "coverage highlight renders while the station tool is armed",
+          "detail": "overlay meshes = 1"
+        },
+        {
+          "ok": true,
+          "name": "signal picker opens",
+          "detail": "Rail Station Selection,Rail Construction,Signal Selection"
+        },
+        {
+          "ok": true,
+          "name": "picking the semaphore path signal sets type 4, variant 1",
+          "detail": "{\"sigtype\":4,\"variant\":1,\"oneway\":0,\"spacing\":4,\"track\":0,\"convert\":0}"
+        },
+        {
+          "ok": true,
+          "name": "the second row is the electric variant (rail_gui.cpp:1552)",
+          "detail": "{\"sigtype\":0,\"variant\":0,\"oneway\":0,\"spacing\":4,\"track\":0,\"convert\":0}"
+        },
+        {
+          "ok": true,
+          "name": "the density stepper changes the drag spacing",
+          "detail": "4 → 5"
+        },
+        {
+          "ok": true,
+          "name": "bridge list opens",
+          "detail": "Rail Station Selection,Signal Selection,Rail Construction,Select Bridge"
+        },
+        {
+          "ok": true,
+          "name": "clicking a bridge row arms the bridge tool with that type",
+          "detail": "bridge {\"bridgeType\":0}"
+        },
+        {
+          "ok": true,
+          "name": "depot picker opens",
+          "detail": "Rail Station Selection,Signal Selection,Rail Construction,Rail Depot Orientation"
+        },
+        {
+          "ok": true,
+          "name": "picking NW arms rail_depot with dir 3",
+          "detail": "{\"dir\":3}"
+        },
+        {
+          "ok": true,
+          "name": "tree picker opens",
+          "detail": "Landscaping,Tree Planting"
+        },
+        {
+          "ok": true,
+          "name": "the tree grid renders a type button for this climate",
+          "detail": "46x18"
+        },
+        {
+          "ok": true,
+          "name": "picking a tree type arms the tree tool with it",
+          "detail": "tree {\"type\":0}"
+        },
+        {
+          "ok": true,
+          "name": "fund-industry window opens",
+          "detail": "Tree Planting,Landscaping,Fund New Industry"
+        },
+        {
+          "ok": true,
+          "name": "funding arms the fund_industry tool",
+          "detail": "fund_industry"
+        },
+        {
+          "ok": true,
+          "name": "found-town window opens",
+          "detail": "Tree Planting,Fund New Industry,Landscaping,Found Town"
+        },
+        {
+          "ok": true,
+          "name": "city + layout selections reach the place_town tool",
+          "detail": "{\"size\":1,\"city\":1,\"layout\":3}"
+        },
+        {
+          "ok": true,
+          "name": "founding is refused when the player cannot afford it (town_cmd.cpp:2244)",
+          "detail": "towns stayed 4, money 100000"
+        },
+        {
+          "ok": true,
+          "name": "with the money it founds the town and charges ~PR_BUILD_TOWN x 15",
+          "detail": "towns 4→5, spent 11305605 (expected 11250000 + live-sim drift)"
+        },
+        {
+          "ok": true,
+          "name": "zero JS errors",
+          "detail": ""
+        }
+      ],
+      "stderr": ""
+    },
+    {
+      "name": "u4",
+      "ok": true,
+      "ran": true,
+      "passed": 17,
+      "total": 17,
+      "exitCode": 0,
+      "ms": 132495,
+      "tally": {
+        "passed": 17,
+        "total": 17
+      },
+      "checks": [
+        {
+          "ok": true,
+          "name": "buy-vehicle window opens",
+          "detail": "New Rail Vehicles"
+        },
+        {
+          "ok": true,
+          "name": "the engine list has a body panel",
+          "detail": "340x140"
+        },
+        {
+          "ok": true,
+          "name": "the purchase-info panel is laid out",
+          "detail": "340x112"
+        },
+        {
+          "ok": true,
+          "name": "the sort pulldown opens a popup",
+          "detail": ""
+        },
+        {
+          "ok": true,
+          "name": "it lists all eleven train criteria (build_vehicle_gui.cpp:491-503)",
+          "detail": "11 items"
+        },
+        {
+          "ok": true,
+          "name": "picking a criterion re-labels the button",
+          "detail": "Engine ID -> Cost"
+        },
+        {
+          "ok": true,
+          "name": "the ascending toggle flips its glyph",
+          "detail": "glyph=▼"
+        },
+        {
+          "ok": true,
+          "name": "the cargo filter lists ANY + NONE + roster cargoes",
+          "detail": "29: All cargo types, None, batteries, bubbles"
+        },
+        {
+          "ok": true,
+          "name": "picking a cargo re-labels the filter button",
+          "detail": "label=batteries"
+        },
+        {
+          "ok": true,
+          "name": "hiding an engine persists it to the hidden store",
+          "detail": "hidden = [0]"
+        },
+        {
+          "ok": true,
+          "name": "the show-hidden toggle lowers",
+          "detail": "▣ Show hidden"
+        },
+        {
+          "ok": true,
+          "name": "Build either buys a vehicle or reports there is no depot",
+          "detail": "trains 0->0, windows: New Rail Vehicles,Error"
+        },
+        {
+          "ok": true,
+          "name": "a train exists to follow",
+          "detail": "1 trains"
+        },
+        {
+          "ok": true,
+          "name": "vehicle-view window opens",
+          "detail": "Train #1"
+        },
+        {
+          "ok": true,
+          "name": "the follow-cam centres the camera on the vehicle",
+          "detail": "cam {\"x\":64,\"z\":7} vs vehicle {\"x\":65,\"y\":7}"
+        },
+        {
+          "ok": true,
+          "name": "the follow toggle turns off",
+          "detail": "label=Follow camera"
+        },
+        {
+          "ok": true,
+          "name": "zero JS errors",
+          "detail": ""
+        }
+      ],
+      "stderr": ""
+    },
+    {
+      "name": "u5",
+      "ok": true,
+      "ran": true,
+      "passed": 17,
+      "total": 17,
+      "exitCode": 0,
+      "ms": 95632,
+      "tally": {
+        "passed": 17,
+        "total": 17
+      },
+      "checks": [
+        {
+          "ok": true,
+          "name": "the landing offers town / industry / start-year options",
+          "detail": ""
+        },
+        {
+          "ok": true,
+          "name": "the summary shows the counts for the default 256² map",
+          "detail": "23 towns · 55 industries · 1950"
+        },
+        {
+          "ok": true,
+          "name": "the summary scales with the map size (ScaleBySize)",
+          "detail": "92 towns · 220 industries · 1950"
+        },
+        {
+          "ok": true,
+          "name": "the start year clamps to our date range",
+          "detail": "2500"
+        },
+        {
+          "ok": true,
+          "name": "picking very-low towns + funding-only industries updates the summary",
+          "detail": "5 towns · no industries · 1975"
+        },
+        {
+          "ok": true,
+          "name": "the generated map has the requested town count",
+          "detail": "5 towns"
+        },
+        {
+          "ok": true,
+          "name": "funding-only generates no industries",
+          "detail": "0 industries"
+        },
+        {
+          "ok": true,
+          "name": "the start year round-trips into the game",
+          "detail": "year 1975"
+        },
+        {
+          "ok": true,
+          "name": "the settings tree opens",
+          "detail": "Settings"
+        },
+        {
+          "ok": true,
+          "name": "the restrict pulldown offers all five modes (settings_gui.cpp:365-369)",
+          "detail": "Basic, Advanced, All, Changed, Changed (new game)"
+        },
+        {
+          "ok": true,
+          "name": "picking Basic re-labels the pulldown",
+          "detail": "Basic"
+        },
+        {
+          "ok": true,
+          "name": "typing filters the tree live",
+          "detail": "search=“town”"
+        },
+        {
+          "ok": true,
+          "name": "the clear button empties the search",
+          "detail": "Type to search…"
+        },
+        {
+          "ok": true,
+          "name": "the tree has a body panel",
+          "detail": "360x196"
+        },
+        {
+          "ok": true,
+          "name": "clicking a setting toggles it through set_setting",
+          "detail": "breakdowns false -> true"
+        },
+        {
+          "ok": true,
+          "name": "folding a page keeps the window healthy",
+          "detail": ""
+        },
+        {
+          "ok": true,
+          "name": "zero JS errors",
+          "detail": ""
+        }
+      ],
+      "stderr": ""
+    },
+    {
+      "name": "u6",
+      "ok": true,
+      "ran": true,
+      "passed": 16,
+      "total": 16,
+      "exitCode": 0,
+      "ms": 93864,
+      "tally": {
+        "passed": 16,
+        "total": 16
+      },
+      "checks": [
+        {
+          "ok": true,
+          "name": "extra viewport opens",
+          "detail": "Viewport 1"
+        },
+        {
+          "ok": true,
+          "name": "it starts centred on the map at full zoom",
+          "detail": "{\"cx\":128,\"cy\":128,\"zoom\":256}"
+        },
+        {
+          "ok": true,
+          "name": "upstream binds it to V (toolbar_gui.cpp:2154)",
+          "detail": "86"
+        },
+        {
+          "ok": true,
+          "name": "zooming the extra viewport halves its span each step",
+          "detail": "zoom=64"
+        },
+        {
+          "ok": true,
+          "name": "the main camera is untouched by the extra viewport zoom",
+          "detail": "cam distance 141 -> 141"
+        },
+        {
+          "ok": true,
+          "name": "the viewport has a body panel",
+          "detail": "260x200"
+        },
+        {
+          "ok": true,
+          "name": "clicking the body re-centres this view",
+          "detail": "{\"cx\":128,\"cy\":128,\"zoom\":64} -> {\"cx\":101,\"cy\":102,\"zoom\":64}"
+        },
+        {
+          "ok": true,
+          "name": "“Main → here” moves the main camera to this view",
+          "detail": "cam {\"x\":101,\"z\":102} vs view {\"cx\":101,\"cy\":102,\"zoom\":64}"
+        },
+        {
+          "ok": true,
+          "name": "“Here → main” moves this view to the main camera",
+          "detail": "{\"cx\":40,\"cy\":60,\"zoom\":64}"
+        },
+        {
+          "ok": true,
+          "name": "the cargo-chain window opens",
+          "detail": "Industry Chains"
+        },
+        {
+          "ok": true,
+          "name": "it has a grid panel",
+          "detail": "586x140"
+        },
+        {
+          "ok": true,
+          "name": "the industry pulldown lists the roster",
+          "detail": "11 items: Coal Mine, Power Station, Sawmill"
+        },
+        {
+          "ok": true,
+          "name": "picking an industry re-centres the chain",
+          "detail": "label=Power Station"
+        },
+        {
+          "ok": true,
+          "name": "the cargo pulldown lists the cargo set",
+          "detail": "11 cargoes"
+        },
+        {
+          "ok": true,
+          "name": "picking a cargo re-centres the chain on it",
+          "detail": "label=passengers"
+        },
+        {
+          "ok": true,
+          "name": "zero JS errors",
+          "detail": ""
+        }
+      ],
+      "stderr": ""
+    },
+    {
+      "name": "u7",
+      "ok": true,
+      "ran": true,
+      "passed": 15,
+      "total": 15,
+      "exitCode": 0,
+      "ms": 68815,
+      "tally": {
+        "passed": 15,
+        "total": 15
+      },
+      "checks": [
+        {
+          "ok": true,
+          "name": "a fresh game shows the first onboarding hint",
+          "detail": "hint=build-track"
+        },
+        {
+          "ok": true,
+          "name": "the hint card renders its title",
+          "detail": "Lay some track"
+        },
+        {
+          "ok": true,
+          "name": "the hint action opens the rail toolbar",
+          "detail": "Rail Construction"
+        },
+        {
+          "ok": true,
+          "name": "dismissing a hint persists it",
+          "detail": "[\"build-track\"]"
+        },
+        {
+          "ok": true,
+          "name": "the dismissed hint never returns; the next one may take its place",
+          "detail": "now showing: build-station"
+        },
+        {
+          "ok": true,
+          "name": "all five news items opened a newspaper window",
+          "detail": "5 windows"
+        },
+        {
+          "ok": true,
+          "name": "each renders with a distinct NewsStyle layout (news_gui.cpp:303-309)",
+          "detail": "styles: 0,1,2,3,4"
+        },
+        {
+          "ok": true,
+          "name": "the mapping is upstream’s (Thin/Small/Normal/Vehicle/Company)",
+          "detail": "[0,1,2,3,4]"
+        },
+        {
+          "ok": true,
+          "name": "the message-options window opens",
+          "detail": "Message Options"
+        },
+        {
+          "ok": true,
+          "name": "cycling a type changes its display mode",
+          "detail": "Newspaper -> Off"
+        },
+        {
+          "ok": true,
+          "name": "Accident can be set to the ticker",
+          "detail": "mode=Ticker"
+        },
+        {
+          "ok": true,
+          "name": "a ticker-mode item opens no window",
+          "detail": "0 -> 0 windows"
+        },
+        {
+          "ok": true,
+          "name": "it goes to the status-bar ticker instead",
+          "detail": "ticker=\"Ticker-only accident\""
+        },
+        {
+          "ok": true,
+          "name": "the ticker item leaves after its run",
+          "detail": "ticker=\"\""
+        },
+        {
+          "ok": true,
+          "name": "zero JS errors",
+          "detail": ""
+        }
+      ],
+      "stderr": ""
+    },
+    {
+      "name": "u8",
+      "ok": true,
+      "ran": true,
+      "passed": 14,
+      "total": 14,
+      "exitCode": 0,
+      "ms": 148585,
+      "tally": {
+        "passed": 14,
+        "total": 14
+      },
+      "checks": [
+        {
+          "ok": true,
+          "name": "the page reports touch support",
+          "detail": "maxTouchPoints=5"
+        },
+        {
+          "ok": true,
+          "name": "a one-finger drag pans the camera",
+          "detail": "{\"x\":128,\"z\":128} -> {\"x\":150,\"z\":106}"
+        },
+        {
+          "ok": true,
+          "name": "a pinch changes the camera distance",
+          "detail": "distance 141 -> 410"
+        },
+        {
+          "ok": true,
+          "name": "fingers together zooms OUT (distance grows)",
+          "detail": "141 -> 410"
+        },
+        {
+          "ok": true,
+          "name": "fingers apart zooms IN (distance shrinks)",
+          "detail": "410 -> 82"
+        },
+        {
+          "ok": true,
+          "name": "lifting one finger does not jump the view (re-based drag)",
+          "detail": "moved 0.0 world units on a 5px drag"
+        },
+        {
+          "ok": true,
+          "name": "the rail toolbar is on screen for the touch test",
+          "detail": "212x234 @ 20,150"
+        },
+        {
+          "ok": true,
+          "name": "a touch drag on a window title bar moves the window",
+          "detail": "20,150 -> 100,190"
+        },
+        {
+          "ok": true,
+          "name": "the camera did NOT also pan (the window consumed the touch)",
+          "detail": "{\"x\":128,\"z\":128} -> {\"x\":128,\"z\":128}"
+        },
+        {
+          "ok": true,
+          "name": "wide keeps the full menubar",
+          "detail": "collapsed=false labels=block"
+        },
+        {
+          "ok": true,
+          "name": "tablet hides the menu labels but keeps the menus",
+          "detail": "collapsed=false labels=none"
+        },
+        {
+          "ok": true,
+          "name": "narrow collapses the menubar to a hamburger",
+          "detail": "collapsed=true mode=narrow innerWidth=600"
+        },
+        {
+          "ok": true,
+          "name": "the hamburger is visible when collapsed",
+          "detail": "block"
+        },
+        {
+          "ok": true,
+          "name": "zero JS errors",
+          "detail": ""
+        }
+      ],
+      "stderr": ""
+    },
+    {
+      "name": "v5",
+      "ok": true,
+      "ran": true,
+      "passed": 7,
+      "total": 7,
+      "exitCode": 0,
+      "ms": 131192,
+      "tally": {
+        "passed": 7,
+        "total": 7
+      },
+      "checks": [
+        {
+          "ok": true,
+          "name": "transparency options round-trip through storage",
+          "detail": ""
+        },
+        {
+          "ok": true,
+          "name": "town-name labels toggle off and back on",
+          "detail": ""
+        },
+        {
+          "ok": true,
+          "name": "3D tier honours solid / transparent / invisible",
+          "detail": ""
+        },
+        {
+          "ok": true,
+          "name": "infrastructure options are independent of the 3D ones",
+          "detail": ""
+        },
+        {
+          "ok": true,
+          "name": "tile picking resolves under transparency",
+          "detail": ""
+        },
+        {
+          "ok": true,
+          "name": "the zoom ladder steps as configured",
+          "detail": ""
+        },
+        {
+          "ok": true,
+          "name": "zero JS errors",
+          "detail": "0 errors"
+        }
+      ],
+      "stderr": ""
+    }
+  ]
+}

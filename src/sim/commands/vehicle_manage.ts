@@ -12,6 +12,9 @@
 
 import { registerCommand } from '../command';
 
+/** `MAX_LENGTH_VEHICLE_NAME_CHARS` (vehicle_type.h) — characters, not bytes. */
+const MAX_LENGTH_VEHICLE_NAME_CHARS = 32;
+
 /** Payload `kind`, defaulting to train for symmetry with the UI-I5 commands. */
 function kindOf(cmd: { payload: Record<string, number | string> }): string {
   return String(cmd.payload['kind'] ?? 'train');
@@ -39,6 +42,32 @@ export function registerVehicleManageCommands(): void {
   // CmdRenameEngine (engine.cpp:1180-1225) — K2.
   registerCommand('rename_engine', (state, cmd) => {
     state.renameEngine(kindOf(cmd), Number(cmd.payload['id']), String(cmd.payload['name'] ?? ''));
+  });
+
+  /**
+   * `CmdRenameVehicle` (vehicle_cmd.cpp) — Q10.
+   *
+   * Q6 wired a Rename button on the depot window to this command and the
+   * command **did not exist**: the click submitted a type nothing handled, and
+   * a submitted-but-unhandled command is silently dropped rather than raising.
+   * Found by the Q10 gap-doc re-audit, which greps for every command name the
+   * docs claim rather than trusting the claim — this is the row that audit
+   * exists for.
+   *
+   * An empty name clears the custom one, as every other rename here does.
+   */
+  registerCommand('rename_vehicle', (state, cmd) => {
+    const kind = kindOf(cmd);
+    const id = Number(cmd.payload['id']);
+    const name = String(cmd.payload['name'] ?? '');
+    const v = kind === 'road' ? state.roadVehicles.vehicles.get(id)
+      : kind === 'ship' ? state.waterAir.ships.get(id)
+      : kind === 'air' ? state.waterAir.aircraft.get(id)
+      : state.trainManager.trains.get(id);
+    if (!v) return;
+    if (name === '') { v.name = ''; return; }
+    if ([...name].length >= MAX_LENGTH_VEHICLE_NAME_CHARS) return;
+    v.name = name;
   });
 
   // CmdChangeServiceInt (vehicle_cmd.cpp:1116) — spec §2.

@@ -207,3 +207,67 @@ describe('§5 ship/aircraft service intervals (spec 96 §5)', () => {
     expect(sim.state.waterAir.ships.size).toBe(0);
   });
 });
+
+describe('Q10: rename_vehicle, the command Q6 wired a button to', () => {
+  it('exists — the gap audit found the button had no handler', () => {
+    // A submitted-but-unregistered command is silently dropped rather than
+    // raising, so the depot's Rename button did nothing and said nothing.
+    // Found by `tools/gap-audit.mjs`, which greps for every command the docs
+    // name rather than trusting the doc.
+    const sim = new Simulation(1);
+    const before = sim.state.trainManager.trains.size;
+    sim.commands.submit({
+      tick: sim.state.tick, type: 'rename_vehicle',
+      payload: { kind: 'train', id: 1, name: 'Flyer' },
+    });
+    expect(() => sim.tick()).not.toThrow();
+    expect(sim.state.trainManager.trains.size).toBe(before);
+  });
+
+  it('renames a train, and an empty name clears it', () => {
+    resetTrainIds();
+    const sim = new Simulation(3, { mapSizeX: 128, mapSizeY: 128 });
+    const s = sim.state;
+    s.map.height.fill(2);
+    for (let t = 0; t < s.map.size; t++) makeClear(s.map, t, ClearGround.Grass, 0);
+    const depot = s.map.tileXY(8, 20);
+    s.rail.buildDepot(depot, RailType.Rail, 2, s.nextDepotId++, true);
+    sim.commands.submit({ tick: 0, type: 'buy_vehicle', payload: { depot, engine: 9 } });
+    sim.run(2);
+    const train = [...s.trainManager.trains.values()][0]!;
+
+    sim.commands.submit({
+      tick: s.tick, type: 'rename_vehicle',
+      payload: { kind: 'train', id: train.id, name: 'Flyer' },
+    });
+    sim.tick();
+    expect(train.name).toBe('Flyer');
+
+    sim.commands.submit({
+      tick: s.tick, type: 'rename_vehicle',
+      payload: { kind: 'train', id: train.id, name: '' },
+    });
+    sim.tick();
+    expect(train.name).toBe('');
+  });
+
+  it('refuses a name at or over the character cap', () => {
+    resetTrainIds();
+    const sim = new Simulation(3, { mapSizeX: 128, mapSizeY: 128 });
+    const s = sim.state;
+    s.map.height.fill(2);
+    for (let t = 0; t < s.map.size; t++) makeClear(s.map, t, ClearGround.Grass, 0);
+    const depot = s.map.tileXY(8, 20);
+    s.rail.buildDepot(depot, RailType.Rail, 2, s.nextDepotId++, true);
+    sim.commands.submit({ tick: 0, type: 'buy_vehicle', payload: { depot, engine: 9 } });
+    sim.run(2);
+    const train = [...s.trainManager.trains.values()][0]!;
+
+    sim.commands.submit({
+      tick: s.tick, type: 'rename_vehicle',
+      payload: { kind: 'train', id: train.id, name: 'x'.repeat(40) },
+    });
+    sim.tick();
+    expect(train.name).toBe('');
+  });
+});
