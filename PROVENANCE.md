@@ -277,3 +277,20 @@ Upstream: ref/openttd @ 15.3 (`14ec60f2`)
 Ours: `src/sim/save.ts` (v14 order-list pool), `src/sim/orders_edit.ts`,
 `src/sim/sav_import.ts`, `src/sim/watervehicles.ts`,
 `src/sim/commands/settings.ts`, `src/sim/simulation.ts`.
+
+## Audio assets (Q5)
+
+Not an upstream port — this phase fetches freely-licensed base sets and wires
+them to parsers ported earlier. Full licence detail in `assets/ATTRIBUTION.md`.
+
+- OpenSFX 1.0.3 — CC BY-SA 3.0 / GPL v2+ / CDDL 1.1, https://cdn.openttd.org/opensfx-releases/1.0.3/
+- OpenMSX 0.4.2 — GPL v2, https://cdn.openttd.org/openmsx-releases/0.4.2/
+
+Upstream reference for the formats already ported and now exercised:
+- `src/sound.cpp:40-70` — the `.cat` index (parsed by `src/sim/sound.ts`, P17a)
+- `src/soundloader_wav.cpp:20-110` — the RIFF/WAVE walk
+- `src/base_media_music.h:29-32` — `MusicTrackType`: the set is SMF or MPS
+
+Ours: `tools/fetch-assets.mjs`, `src/audio/bus.ts`,
+`src/audio/music_source.ts` (new), `src/app/audio_boot.ts` (new),
+`src/app/main.ts`, `tools/qa-q5.mjs` (new).

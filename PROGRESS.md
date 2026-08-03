@@ -7417,3 +7417,70 @@ determinism 3/3 · build. Save v14.
 **Deferred, named:** the full ship/aircraft depot-order model. Bay-stop
 `Station` registration was audited rather than rewritten — the removal path
 already avoids assuming one tile, and nothing was found to fix.
+
+## Q5 — Audio live (v0.90.0-q5, 2026-08-03)
+
+J1 built the sound bus and J2 the jukebox, both complete, both tested, and both
+wired to asset loaders that **nothing ever called**. `AudioBus.loadCatalogue`
+had zero callers in the tree, so every effect resolved to silence;
+`MusicPlayer.setSource` had none either, so the jukebox permanently reported
+"no music files installed". Q5 gives them their assets.
+
+**OpenSFX 1.0.3, and it decodes cleanly.** `tools/fetch-assets.mjs` grew a set
+table and a `--only` flag; `--only sfx` fetches the 13 MB catalogue.
+`parseCatalogue`/`readCatSample` — ported in P17a and unit-tested since without
+ever seeing a real file — read all **73 samples** first try, 16-bit 44.1 kHz
+mono throughout, 13.2 MB of PCM.
+
+Two of the 73 decode to zero-length PCM, and that is not a bug: OpenSFX ships
+deliberate placeholder slots whose own embedded names say so — *"Unused/Nothing".
+Trivial empty sound file* at slot 34, and a second at 50 that exists only "to
+force OTTD checksum diff". My first assertion was "every sample has PCM", which
+failed honestly and was wrong; the right assertion is that every sample
+*parses*, with exactly two blanks. Both numbers are now pinned.
+
+**OpenMSX 0.4.2 for the jukebox.** 31 standard-MIDI tracks plus the `.obm`
+that maps catalogue slots to filenames — `theme`, then `old_0..9`, `new_0..9`,
+`ezy_0..9`, which is exactly the index order `music_playlist.ts` documents.
+`OpenMsxMusicSource` parses that mapping and serves track bytes through J2's
+existing `MusicSource` seam, so no window or playlist code changed.
+
+`parseObmFiles` returns a **sparse** array rather than compacting: a set missing
+a slot leaves a hole instead of shifting every later track down, which would
+silently misname them — the kind of bug that surfaces as "the jukebox plays the
+wrong song". There is a test for it.
+
+**What this deliberately does not do: synthesise.** A `.mid` is notation, not
+audio; hearing it needs a synth with an instrument bank, and the freely-licensed
+General MIDI soundfonts run 30-140 MB against OpenMSX's 140 KB — an order of
+magnitude more than every other asset combined, for one feature. So Q5 makes
+the catalogue real without making it audible, and `assets/ATTRIBUTION.md` says
+so under "Not bundled, and why". The seam takes a synth without touching
+anything above it.
+
+**One fetcher bug, found by using it.** The tar walker kept basenames, and
+OpenMSX's archive (unlike OpenGFX's) carries directory entries — whose basename
+is empty, so it tried to write a file with no name and crashed on `EISDIR`.
+Directory entries are now skipped.
+
+**`main.ts` hit its structure cap**, which is what that cap is for. Rather than
+raise it, the whole audio boot moved to `src/app/audio_boot.ts` — the sound bus,
+the gesture unlock, both asset loads and the jukebox wiring, behind one
+`bootAudio(deps)` call.
+
+**Tests are pure; the assets are the QA driver's job.** The catalogue files are
+gitignored (25 MB with OpenGFX), so a vitest that read them would fail on a
+fresh clone. The 12 unit tests cover the `.obm` parser, MIDI detection and the
+player's status contract — including the distinction J2 built deliberately,
+that a source returning null is `not-installed` while a throwing one is
+`error`. `tools/qa-q5.mjs` covers the rest **in the browser**, which is the only
+place the claim can be made: the page fetches 13 MB, walks all 73 samples,
+confirms the two blanks, and reports 31 tracks wired into the jukebox. 8/8.
+
+One QA finding worth recording: the music checks first read 0 tracks, which
+looked like a parser failure and was a **wait window** — 31 sequential fetches
+finish well after the single-file sound catalogue, and the driver was polling
+for both with one timeout sized for the fast one.
+
+Gate: typecheck · lint · **12 new Q5 tests** · full suite 3453/3453 ·
+determinism 3/3 · build · `qa-q5` 8/8.

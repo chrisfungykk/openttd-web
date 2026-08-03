@@ -168,13 +168,11 @@ import {
 } from './autosave';
 // J1: the sim-event -> sound bus, and the effects-volume setting (storage
 // pattern lifted straight from the autosave one above).
-import { AudioBus } from '../audio/bus';
+import { bootAudio } from './audio_boot';
 import {
   MAX_EFFECTS_VOLUME, loadEffectsVolume, saveEffectsVolume, effectsVolumeGain,
 } from '../audio/settings';
 // J2: the jukebox — playlist model + inert player + its own persisted volume.
-import { MusicPlaylistModel } from '../audio/music_playlist';
-import { MusicPlayer } from '../audio/music_player';
 import { MAX_MUSIC_VOLUME, loadMusicVolume, saveMusicVolume } from '../audio/music_settings';
 import { openMusicWindow } from '../ui/pix/window_music';
 import {
@@ -2156,7 +2154,10 @@ async function startGame(sim: Simulation, veil: HTMLElement, visualTier: VisualT
   // unit, height * HEIGHT_STEP). A missing/refused AudioContext or an unloaded
   // sample catalogue both make `audioBus` a no-op rather than a throw.
   let effectsVolume = loadEffectsVolume();
-  const audioBus = new AudioBus({
+  // Q5: the whole audio boot lives in `audio_boot.ts` — adding the asset loads
+  // pushed main.ts past its structure cap, which exists to force exactly this
+  // extraction rather than to be raised.
+  const audio = bootAudio({
     getListener: () => cam.camera.position,
     getAzimuth: () => cam.azimuth,
     getVolume: () => effectsVolumeGain(effectsVolume),
@@ -2165,17 +2166,11 @@ async function startGame(sim: Simulation, veil: HTMLElement, visualTier: VisualT
       y: map.tileSlope(t).minH * HEIGHT_STEP,
       z: map.tileY(t) + 0.5,
     }),
+    events: simEvents,
+    gestureTarget: renderer.domElement,
   });
-  simEvents.on(audioBus.handle);
-  // Browsers autosuspend a fresh AudioContext until a user gesture unlocks it.
-  renderer.domElement.addEventListener('pointerdown', () => audioBus.resume(), { once: true });
-
-  // J2: the jukebox. No soundfont ships with this repo (gated bucket, Roadmap
-  // v5), so `musicPlayer` never gets a `setSource(...)` call yet and every
-  // play attempt reports "not installed" — window + playlist model are ready
-  // for the day one does.
-  const musicModel = new MusicPlaylistModel();
-  const musicPlayer = new MusicPlayer();
+  const musicModel = audio.musicModel;
+  const musicPlayer = audio.musicPlayer;
   let musicVolume = loadMusicVolume();
 
   function loop(now: number): void {

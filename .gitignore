@@ -31,6 +31,9 @@ tools/smoke2.png
 tools/smoke3.png
 tools/contact.png
 
-# OpenGFX base-set assets — freely licensed, fetched by tools/fetch-assets.mjs
+# Base-set assets — all freely licensed, all fetched by tools/fetch-assets.mjs
+# and logged in assets/ATTRIBUTION.md. ~25 MB together, so not committed.
 public/assets/opengfx/
+public/assets/opensfx/
+public/assets/openmsx/
 CLAUDE.zip

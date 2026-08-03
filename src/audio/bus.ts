@@ -31,6 +31,13 @@ export interface AudioBusOptions {
   tileToWorld: (tile: number) => Vec3;
 }
 
+/**
+ * Where `tools/fetch-assets.mjs --only sfx` writes the OpenSFX catalogue.
+ * Relative so it resolves under the app base path (Vite serves `public/` at
+ * the root, and the build uses `base: './'`).
+ */
+export const DEFAULT_SFX_URL = 'assets/opensfx/opensfx.cat';
+
 export class AudioBus {
   private player: SoundPlayer | null;
   private catalogue: { buf: Uint8Array; cat: SoundCatalogue } | null = null;
@@ -51,6 +58,40 @@ export class AudioBus {
       this.catalogue = { buf, cat: parseCatalogue(buf) };
     } catch {
       this.catalogue = null;
+    }
+  }
+
+  /** True once a catalogue is parsed and effects can actually sound. */
+  get hasCatalogue(): boolean {
+    return this.catalogue !== null;
+  }
+
+  /** How many samples the loaded catalogue indexes (0 with none loaded). */
+  get sampleCount(): number {
+    return this.catalogue?.cat.entries.length ?? 0;
+  }
+
+  /**
+   * Q5: fetch the OpenSFX catalogue and load it.
+   *
+   * J1 built the whole bus — event mapping, positional pan, volume — against a
+   * `loadCatalogue` that **nothing ever called**, so every effect resolved to
+   * silence. `tools/fetch-assets.mjs` now places `opensfx.cat`; this is the
+   * other half.
+   *
+   * A missing file is not an error: the asset is fetched by a script rather
+   * than committed (it is 13 MB), so a fresh clone that has not run the
+   * fetcher must still boot — silently, exactly as before. Returns whether a
+   * catalogue is now loaded, so a caller can report it.
+   */
+  async loadCatalogueFrom(url = DEFAULT_SFX_URL): Promise<boolean> {
+    try {
+      const res = await fetch(url);
+      if (!res.ok) return false;
+      this.loadCatalogue(new Uint8Array(await res.arrayBuffer()));
+      return this.hasCatalogue;
+    } catch {
+      return false; // offline, or no fetch in this environment
     }
   }
 
