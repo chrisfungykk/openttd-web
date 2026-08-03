@@ -177,7 +177,20 @@ export class SignalManager {
    * given type on `track` of a plain-rail tile. PBS_ONEWAY/oneway handling:
    * `oneWay` keeps only the along-td signal.
    */
-  build(t: number, track: number, type: SignalType, oneWay = false, execute = true): SignalResult {
+  /**
+   * Build (or, with `convertOnly`, convert) a signal.
+   *
+   * Q6 (spec 97 §6): the signal picker has had a "Convert" toggle since U3
+   * whose tooltip read "not yet implemented" — it set a flag nothing consumed.
+   * Writing the type over an existing signal is what this method already did;
+   * `convertOnly` is the missing half, refusing tiles that have no signal so
+   * that a convert drag modifies the line it is dragged along instead of
+   * building a new signal every N tiles.
+   */
+  build(
+    t: number, track: number, type: SignalType, oneWay = false, execute = true,
+    convertOnly = false,
+  ): SignalResult {
     const map = this.map;
     if (map.getTileType(t) !== TileType.Railway || !isPlainRail(map, t)) {
       return { ok: false, cost: 0, error: 'no track' };
@@ -185,6 +198,12 @@ export class SignalManager {
     const bits = getTrackBits(map, t);
     if (!(bits & (1 << track))) return { ok: false, cost: 0, error: 'no track piece' };
     if (tracksOverlap(bits)) return { ok: false, cost: 0, error: 'tracks overlap' };
+    // Convert mode never *creates*: a tile with no signal on this track is a
+    // no-op, not an error, so dragging across a mixed line converts what is
+    // there and leaves the gaps alone.
+    if (convertOnly && !hasSignalOnTrack(map, t, track)) {
+      return { ok: false, cost: 0, error: 'no signal to convert' };
+    }
 
     const cost = this.prices.computeBase(65); // PR_BUILD_SIGNALS
 

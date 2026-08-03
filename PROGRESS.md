@@ -7484,3 +7484,99 @@ for both with one timeout sized for the fast one.
 
 Gate: typecheck · lint · **12 new Q5 tests** · full suite 3453/3453 ·
 determinism 3/3 · build · `qa-q5` 8/8.
+
+## Q6 — Text input, rename dialogs, console, UI orphan sweep (v0.91.0-q6, 2026-08-03)
+
+K2 shipped eight `rename_*` commands with no way to reach them. The console
+engine had no window. The settings-tree search box was "driven by the
+*keyboard* rather than a text widget the pix engine has" — its own comment. All
+three were the same missing thing: **the UI has never had a text-input
+widget**. Spec `docs/spec/97-text-input-ui-orphans.md`.
+
+### The foundation
+
+**`Textbuf`** (`ui/textbuf.ts`) ports upstream's byte/char accounting. The two
+limits are compared *differently* — bytes with `<` because `max_bytes` includes
+the terminating NUL, chars with `<=` because `max_chars` counts it — and a
+UTF-8 character costs one char and up to four bytes, so a name can hit either
+ceiling first. Our caret is a **character** index rather than a byte offset:
+upstream tracks bytes because it indexes a `std::string`, but JS strings are
+UTF-16 and iterating by code point removes a whole class of mid-character bugs.
+Tests pin an emoji as one character rather than two units, in both insert and
+delete.
+
+**`QueryStringModel`** carries two upstream behaviours that a reimplementation
+gets wrong. "Default" **clears and confirms** — the C++ falls through
+`DEFAULT → OK → CANCEL` (misc_gui.cpp:950-979) — which is not what the label
+suggests. And **cancel is an explicit callback with null**, because `Close`
+reports `std::nullopt` when the OK path did not fire (:1011-1025), so a caller
+can always clean up in one place.
+
+**Signs are deliberately excluded from the rename table.** `signs_gui.cpp`
+runs its own window whose empty-text case *deletes the sign*; folding it into
+the shared dialog would either turn "clear the name" into "delete" for the nine
+other targets or lose sign deletion entirely.
+
+**`TextFocus`** is one keyboard-focus owner. Each text consumer used to bolt
+its own case onto the single `keydown` listener — palette, settings search,
+hotkey capture — and renames plus a console would have made it five. It drops a
+target whose window has closed, because a dialog closed by its own OK button
+has no opportunity to release and a stale holder swallows every later keystroke
+with no error to point at.
+
+### What the sweep closed
+
+**The console was never constructed.** `new Console()` appeared in no file
+outside its own module and its tests, so P17b's registry, its executor and the
+cheat commands behind it were unreachable from a running game. The window and
+`createTextWindows` fix that.
+
+**Rename buttons** on depot, station, town, company and president — plus
+`Close airport`, whose per-station `airportClosed` flag has been saved since
+v12 with nothing able to set it, and `Replace`, opening the autoreplace window
+the depot could never reach.
+
+**Signal convert now converts.** The picker's toggle had a tooltip reading "not
+yet implemented" and set a flag nothing consumed. `SignalManager.build` already
+overwrote an existing signal's type, so `convertOnly` is the missing half — it
+refuses tiles with no signal, so a convert drag modifies the line it is dragged
+along instead of building new signals in the gaps. The phrase "not yet
+implemented" no longer appears anywhere in `src/ui`.
+
+**Train detail tabs** (cargo / info / capacity / total). One function over a
+tab id rather than four, because every tab is a projection of the same consist.
+A train is the only vehicle type with tabs — it is the only one with a consist.
+
+**Five settings rows** for keys later phases added with no way to reach them:
+ship/aircraft breakdowns, service intervals, fences, tile animation and GRF
+gameplay. The last two had no `set_setting` handler at all. `tileAnimation` is
+deliberately **one-way**: the animated-tile set is map state, and turning it off
+mid-game would leave tiles marked animated with nothing advancing them.
+
+### Three bugs the tests and driver caught
+
+None came from review.
+
+1. **Tab completion re-derived its prefix from a line it had already
+   rewritten**, so after one completion the line read `help ` and matched
+   nothing — every subsequent Tab stuck on the first candidate.
+2. **The console's refresh provider called `mgr.refresh()`**, which invokes
+   every window's refresh provider, which called it again — the stack blew on
+   the driver's first run. `applyContent` alone is what a keystroke needs.
+3. **The QA driver's synthetic events carried `key` but not `code`.** Text
+   input reads `key`; the hotkey registry reads `code`, because every upstream
+   binding is physical (spec 48 §1). Typing worked and no hotkey ever fired,
+   which looked exactly like a focus leak — a driver bug wearing a code bug's
+   clothes.
+
+`main.ts` hit its structure cap twice; `app/text_windows.ts` and
+`app/keyboard.ts` are the extractions rather than a raised cap. The keyboard
+router's *ordering* is the whole content of that module, so it is stated once
+at the top and enforced below.
+
+Gate: typecheck · lint · **55 new Q6 tests** · full suite 3508/3508 ·
+determinism 3/3 · build · `qa-q6` 9/9.
+
+**Deferred, named:** depot drag-reorder (needs a drag gesture the pix matrix
+does not have), the orders shared-vehicle list, waypoint view, highscore,
+custom-currency and textfile-viewer windows. All carried to the Q10 ledger.

@@ -54,6 +54,7 @@ import { openVehicleDetails } from '../../ui/pix/window_vehicledetails';
 import {
   serviceIntervalLine, nextServiceInterval,
   vehicleDetailLines, simpleVehicleDetailLines,
+  TrainDetailTab, TRAIN_DETAIL_TAB_NAMES, trainDetailTabLines, type ConsistPart,
 } from '../../ui/vehicle_details';
 import { newsHistoryRows, newsItemText, type NewsHistoryItem } from '../../ui/news_history';
 import { openIndustryView } from '../../ui/pix/window_industryview';
@@ -82,7 +83,7 @@ export function createWindowRegistry(
   ctx: WindowContext,
   toolbars: ToolbarOpeners,
 ): WindowRegistry {
-  const { sim, map, pixMgr, openOnce, submitCmd, cam, catchmentOverlay } = ctx;
+  const { sim, map, pixMgr, openOnce, submitCmd, cam, catchmentOverlay, rename } = ctx;
   const {
     openLand, openSmallmapWindow, openRail, openRoad, openWater, openAir, openEditor,
   } = toolbars;
@@ -96,6 +97,26 @@ export function createWindowRegistry(
         ? s.trainManager.trains.get(id) : [...s.trainManager.trains.values()][0];
       const t0 = trainOf();
       const title = t0 ? `Train #${t0.id}` : 'Vehicle';
+      // Q6 (spec 97 §6): the train detail tabs (`WID_VD_DETAILS_*`). A train
+      // is the only vehicle type with them, because it is the only one with a
+      // consist — the other three show their details flat.
+      let detailTab = TrainDetailTab.CargoCarried;
+      const consistParts = (): ConsistPart[] => {
+        const t = trainOf();
+        if (!t) return [];
+        const priceOf = (base: number): number => s.prices.computeBase(base);
+        return t.parts.map((p) => ({
+          name: p.spec.name,
+          ageDays: s.tick - t.buildTick,
+          runningCost: engineRunningCost(p.spec, priceOf),
+          cargo: p.refitCargo ?? p.spec.cargo,
+          capacity: p.spec.capacity,
+          carried: t.cargo
+            .filter((c) => c.type === (p.refitCargo ?? p.spec.cargo))
+            .reduce((n, c) => n + c.amount, 0),
+        }));
+      };
+
       const provider = (): string[] => {
         const t = trainOf();
         if (!t) return [];
@@ -127,6 +148,11 @@ export function createWindowRegistry(
             t.servintIsCustom,
             t.servintIsPercent,
           ),
+        ).concat(
+          // Q6: the selected tab's rows, under the summary.
+          '',
+          `— ${TRAIN_DETAIL_TAB_NAMES[detailTab]} —`,
+          ...trainDetailTabLines(consistParts(), detailTab),
         );
       };
       // pU: the ± servicing-interval arrows (WID_VD_INCREASE/DECREASE_SERVICING_
@@ -144,6 +170,11 @@ export function createWindowRegistry(
       };
       const actions = t0
         ? [
+            // Q6: one button per tab, projecting the same consist.
+            ...TRAIN_DETAIL_TAB_NAMES.map((name, i) => ({
+              text: name,
+              onClick: (): void => { detailTab = i as TrainDetailTab; },
+            })),
             { text: 'Orders', onClick: (): void => R['__openOrders']!(t0.id) },
             { text: 'Start/Stop', onClick: (): void => submitCmd('vehicle_start_stop', { train: t0.id }) },
             { text: 'Depot', onClick: (): void => submitCmd('vehicle_send_to_depot', { train: t0.id }) },
@@ -326,6 +357,15 @@ export function createWindowRegistry(
         { text: 'Fund builds', onClick: (): void => act(5) },
         { text: 'Buy rights', onClick: (): void => act(6) },
         { text: 'Bribe', onClick: (): void => act(7) },
+        // Q6 (spec 97 §4): town_gui.cpp:491's rename button — K2's
+        // `rename_town` has had no way to reach it.
+        {
+          text: 'Rename',
+          onClick: (): void => {
+            const t = townOf();
+            if (t) rename('town', t.name, { town: t.id });
+          },
+        },
       ];
       openOnce(`townauth:${t0.id}`, () => openTownAuthority(pixMgr, title, provider, actions));
     },
@@ -389,6 +429,27 @@ export function createWindowRegistry(
                 (x, y) => map.tileXY(x, y),
               ));
             },
+          },
+          // Q6 (spec 97 §4, §6): rename — station_gui.cpp:1995's WID_SV_RENAME,
+          // which K2's `rename_station` command has had no button for since it
+          // shipped. And close-airport over K1's `open_close_airport`, whose
+          // per-station `airportClosed` flag has been saved since v12 with
+          // nothing able to set it.
+          {
+            text: 'Rename',
+            onClick: (): void => {
+              const st = stationOf();
+              if (!st) return;
+              rename('station', st.name ?? '', { station: st.id });
+            },
+          },
+          {
+            text: 'Close airport',
+            onClick: (): void => {
+              const st = stationOf();
+              if (!st) return;
+              submitCmd('open_close_airport', { id: st.id });
+            },
           }]
         : [];
       openOnce(`stationview:${st0?.id ?? '-'}`, () => openStationView(pixMgr, title, provider, actions));
@@ -449,6 +510,18 @@ export function createWindowRegistry(
           onClick: (): void => submitCmd('vehicle_mass_start_stop', { kind: 'train', start: 0, tile: depotTile }) },
         { text: 'Refit', enabled: () => btns().sell,
           onClick: (): void => { const v = sel(); if (v) R['__openRefit']!(v.id); } },
+        // Q6 (spec 97 §6): the two depot buttons upstream has and we did not.
+        // `depotButtons` has reported `rename` since pW with nothing to open —
+        // the dialog exists now (spec 97 §4).
+        { text: 'Rename', enabled: () => btns().rename,
+          onClick: (): void => {
+            const v = sel();
+            if (!v) return;
+            const t = sim.state.trainManager.trains.get(v.id);
+            rename('vehicle', t?.name ?? '', { kind: 'train', id: v.id });
+          } },
+        { text: 'Replace', enabled: () => true,
+          onClick: (): void => R['__openAutoreplace']!() },
       ];
       openOnce(`depot:${depotTile}`, () => openDepotWindow(
         pixMgr,

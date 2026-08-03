@@ -14,6 +14,9 @@ import {
   MAX_LENGTH, QueryStringFlag, QueryStringModel, RENAME_TARGETS,
 } from '../../src/ui/query_string';
 import { ConsoleModel } from '../../src/ui/console_model';
+import {
+  TRAIN_DETAIL_TAB_NAMES, TrainDetailTab, trainDetailTabLines, type ConsistPart,
+} from '../../src/ui/vehicle_details';
 
 describe('§1 UTF-8 accounting', () => {
   it('costs 1-4 bytes per character', () => {
@@ -418,5 +421,53 @@ describe('§5 the console (console_gui.cpp:147-379)', () => {
     c.input.assign('help');
     c.handleKey('Enter');
     expect(exec).toHaveBeenCalledWith('help');
+  });
+});
+
+describe('§6 train detail tabs (vehicle_gui.cpp TrainDetailsWindowTabs)', () => {
+  const parts: ConsistPart[] = [
+    { name: 'Engine', ageDays: 800, runningCost: 500, cargo: null, capacity: 0, carried: 0 },
+    { name: 'Wagon A', ageDays: 400, runningCost: 100, cargo: 'coal', capacity: 30, carried: 12 },
+    { name: 'Wagon B', ageDays: 400, runningCost: 100, cargo: 'coal', capacity: 30, carried: 30 },
+  ];
+
+  it('the cargo tab names what each unit carries', () => {
+    const rows = trainDetailTabLines(parts, TrainDetailTab.CargoCarried);
+    expect(rows[0]).toContain('no cargo'); // the engine has no capacity
+    expect(rows[1]).toContain('12/30 coal');
+  });
+
+  it('the info tab reports age in whole years', () => {
+    const rows = trainDetailTabLines(parts, TrainDetailTab.Info);
+    expect(rows[0]).toContain('age 2y'); // 800 days
+    expect(rows[0]).toContain('500/yr');
+  });
+
+  it('the capacity tab shows a dash for a unit that carries nothing', () => {
+    const rows = trainDetailTabLines(parts, TrainDetailTab.Capacity);
+    expect(rows[0]).toBe('1. Engine: -');
+    expect(rows[1]).toBe('2. Wagon A: 30 coal');
+  });
+
+  it('the total tab sums per cargo, which is why it exists', () => {
+    // A 20-wagon train's per-unit list is unreadable; this is the whole point
+    // of the fourth tab.
+    const rows = trainDetailTabLines(parts, TrainDetailTab.TotalCargo);
+    expect(rows).toEqual(['coal: 42/60']);
+  });
+
+  it('an empty consist reads as empty in every tab', () => {
+    for (const tab of [0, 1, 2, 3] as TrainDetailTab[]) {
+      expect(trainDetailTabLines([], tab)).toEqual(['(empty consist)']);
+    }
+  });
+
+  it('a consist with no capacity says so in the total tab', () => {
+    const engineOnly = [parts[0]!];
+    expect(trainDetailTabLines(engineOnly, TrainDetailTab.TotalCargo)).toEqual(['(no capacity)']);
+  });
+
+  it('has a name per tab', () => {
+    expect(TRAIN_DETAIL_TAB_NAMES).toHaveLength(4);
   });
 });

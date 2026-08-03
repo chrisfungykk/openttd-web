@@ -1016,6 +1016,23 @@ async function startGame(sim: Simulation, veil: HTMLElement, visualTier: VisualT
       e('perTypeCatchment', 'Economy', 'Per-type station catchment',
         'Each station type has its own catchment radius instead of a flat one',
         SC_ADVANCED, s.stationManager.perTypeCatchmentEnabled),
+      // Q6 (spec 97 §6): rows for the settings keys later phases added with no
+      // way to reach them from the tree.
+      e('waBreakdowns', 'Vehicles', 'Ship and aircraft breakdowns',
+        'Ships and aircraft age and break down, like trains and road vehicles',
+        SC_BASIC, s.waterAir.breakdownsEnabled),
+      e('serviceIntervals', 'Vehicles', 'Ship and aircraft servicing',
+        'Ships and aircraft are serviced when their interval elapses at a stop',
+        SC_ADVANCED, s.waterAir.serviceIntervalsEnabled),
+      e('fences', 'Landscape', 'Field and track fences',
+        'Farmland grows fences, and rail tiles fence against neighbouring fields',
+        SC_ADVANCED, s.fencesEnabled),
+      e('tileAnimation', 'Graphics', 'Animated tiles',
+        'NewGRF houses, industries and stations animate', SC_ADVANCED,
+        s.tileAnimation.enabled),
+      e('grfGameplay', 'Graphics', 'NewGRF gameplay effects',
+        'Loaded NewGRFs affect town growth and industry behaviour, not just graphics',
+        SC_EXPERT, s.townManager.grfHousesEnabled),
     ];
   };
   /** The settings window while its search box has focus (spec 51 §3). */
@@ -1679,7 +1696,9 @@ async function startGame(sim: Simulation, veil: HTMLElement, visualTier: VisualT
       openOnce('paymentrates', () => openGraph(pixMgr, 'Cargo Payment Rates', () => ({ series: paymentRateSeries() })));
     },
     'win.subsidies': () => openOnce('w-sub', () => openSubsidies(pixMgr, sim)),
-    'win.company': () => openOnce('w-co', () => openCompany(pixMgr, sim, { setTool })),
+    'win.company': () => openOnce('w-co', () => openCompany(pixMgr, sim, {
+      setTool, rename: (k, n, p2) => textWindows.rename(k as never, n, p2),
+    })),
     'win.costats': () => gwin['__openCompanyStats']!(),
     'win.infrastructure': () => gwin['__openInfrastructure']!(),
     'win.fleet': () => gwin['__openFleet']!(),
@@ -1877,6 +1896,8 @@ async function startGame(sim: Simulation, veil: HTMLElement, visualTier: VisualT
       highlightStation: () => highlightStation,
       setHighlightStation: (id) => { highlightStation = id; },
       setPendingInsert: (p) => { pendingInsert = p; },
+      rename: (kind, currentName, payload) =>
+        textWindows.rename(kind as Parameters<typeof textWindows.rename>[0], currentName, payload),
     },
     { openLand, openSmallmapWindow, openRail, openRoad, openWater, openAir, openEditor },
   );

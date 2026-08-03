@@ -42,4 +42,14 @@ export interface WindowContext {
   setHighlightStation: (id: number | null) => void;
   /** The armed order insert-stop, consumed by main.ts's viewport click handler. */
   setPendingInsert: (p: PendingInsert | null) => void;
+  /**
+   * Q6 (spec 97 §4): open a rename dialog. Passed in rather than reached
+   * through the registry because the registry's openers take at most one
+   * argument, and a rename needs three (kind, current name, payload).
+   */
+  rename: (
+    kind: string,
+    currentName: string,
+    payload: Record<string, number | string>,
+  ) => void;
 }

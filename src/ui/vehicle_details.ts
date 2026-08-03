@@ -185,3 +185,84 @@ export function serviceIntervalDropdownIndex(isCustom: boolean, isPercent: boole
   if (!isCustom) return 0;
   return isPercent ? 2 : 1;
 }
+
+/* ------------------------------------------------------ Q6 (spec 97 §6) */
+
+/**
+ * `WID_VD_DETAILS_*` — the train detail window's four tabs
+ * (vehicle_gui.cpp, `TrainDetailsWindowTabs`).
+ *
+ * A train is the only vehicle type with tabs, because it is the only one with
+ * a *consist*: the other three have one unit, so upstream shows their details
+ * flat. That asymmetry is why this enum is train-specific rather than general.
+ */
+export enum TrainDetailTab {
+  /** Per-unit cargo carried. */
+  CargoCarried = 0,
+  /** Per-unit name, age, running cost. */
+  Info = 1,
+  /** Per-unit capacity. */
+  Capacity = 2,
+  /** Whole-consist totals, one row per cargo. */
+  TotalCargo = 3,
+}
+
+export const TRAIN_DETAIL_TAB_NAMES: readonly string[] = [
+  'Cargo', 'Info', 'Capacity', 'Total cargo',
+];
+
+/** One unit of a consist, as the tabs read it. */
+export interface ConsistPart {
+  name: string;
+  /** Days since built. */
+  ageDays: number;
+  /** Yearly running cost. */
+  runningCost: number;
+  cargo: string | null;
+  capacity: number;
+  /** Units currently aboard this part. */
+  carried: number;
+}
+
+/**
+ * The rows for one tab (`TrainDetailsCargoTab` and its three siblings).
+ *
+ * Every tab is a projection of the same consist, which is exactly why they are
+ * one function over a tab id rather than four: a change to how a unit is
+ * described has one place to land.
+ */
+export function trainDetailTabLines(parts: readonly ConsistPart[], tab: TrainDetailTab): string[] {
+  if (parts.length === 0) return ['(empty consist)'];
+
+  switch (tab) {
+    case TrainDetailTab.CargoCarried:
+      return parts.map((p, i) => (p.cargo === null || p.capacity === 0
+        ? `${i + 1}. ${p.name}: no cargo`
+        : `${i + 1}. ${p.name}: ${p.carried}/${p.capacity} ${p.cargo}`));
+
+    case TrainDetailTab.Info:
+      return parts.map((p, i) => `${i + 1}. ${p.name}  age ${Math.floor(p.ageDays / 365)}y  ${p.runningCost}/yr`);
+
+    case TrainDetailTab.Capacity:
+      return parts.map((p, i) => (p.capacity === 0
+        ? `${i + 1}. ${p.name}: -`
+        : `${i + 1}. ${p.name}: ${p.capacity} ${p.cargo ?? ''}`.trimEnd()));
+
+    case TrainDetailTab.TotalCargo: {
+      // One row per cargo across the whole consist — the tab that exists
+      // because a 20-wagon train's per-unit list is unreadable.
+      const totals = new Map<string, { carried: number; capacity: number }>();
+      for (const p of parts) {
+        if (p.cargo === null || p.capacity === 0) continue;
+        const t = totals.get(p.cargo) ?? { carried: 0, capacity: 0 };
+        t.carried += p.carried;
+        t.capacity += p.capacity;
+        totals.set(p.cargo, t);
+      }
+      if (totals.size === 0) return ['(no capacity)'];
+      return [...totals.entries()]
+        .sort(([a], [b]) => a.localeCompare(b))
+        .map(([cargo, t]) => `${cargo}: ${t.carried}/${t.capacity}`);
+    }
+  }
+}

@@ -294,3 +294,31 @@ Upstream reference for the formats already ported and now exercised:
 Ours: `tools/fetch-assets.mjs`, `src/audio/bus.ts`,
 `src/audio/music_source.ts` (new), `src/app/audio_boot.ts` (new),
 `src/app/main.ts`, `tools/qa-q5.mjs` (new).
+
+## Text input, rename dialogs, console (Q6, spec 97)
+
+Upstream: ref/openttd @ 15.3 (`14ec60f2`)
+
+- `src/textbuf_type.h:30-83` — the `Textbuf` field set
+- `src/textbuf.cpp:51-107` — `DeleteChar` (the byte-vs-char accounting)
+- `src/textbuf.cpp:128-144` — `InsertChar` (two limits, two comparisons)
+- `src/textbuf.cpp:363-457` — `MovePos`, `Assign`, `UpdateSize`
+- `src/textbuf.cpp:475-514` — `HandleKeyPress`
+- `src/querystring_gui.h:20-50` — `QueryString`, the ACTION_* sentinels
+- `src/textbuf_gui.h:18-25` — `QueryStringFlag`
+- `src/misc_gui.cpp:902-1046` — `QueryStringWindow` (the DEFAULT→OK→CANCEL fallthrough)
+- `src/misc_gui.cpp:1064` — `ShowQueryString` (chars vs bytes)
+- `src/window.cpp:2564-2629` — `Window::HandleEditBoxKey`
+- `src/signs_gui.cpp:384-389` — `RenameSign` (why signs stay separate)
+- `src/console_gui.cpp:147-379` — `IConsoleWindow`
+- `src/console_gui.cpp:74-107` — `ConsoleAutoCompletion`
+- `src/console_gui.cpp:476-487` — `IConsoleHistoryNavigate`
+- `src/console.cpp:90,269` — `IConsolePrint`, `IConsoleCmdExec`
+- The `ShowQueryString` call-site table (station/waypoint/town/depot/engine/
+  vehicle/company/president/group) is in spec 97 §4 with per-site line numbers.
+
+Ours: `src/ui/textbuf.ts`, `src/ui/query_string.ts`, `src/ui/console_model.ts`,
+`src/ui/pix/text_focus.ts`, `src/ui/pix/window_query.ts`,
+`src/ui/pix/window_console.ts`, `src/app/keyboard.ts`,
+`src/app/text_windows.ts` (all new), plus `src/sim/signals.ts`,
+`src/ui/vehicle_details.ts` and the window call sites.

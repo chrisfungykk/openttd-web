@@ -92,6 +92,9 @@ export function signalToolOpts(
     oneway: 0,
     spacing: s.density,
     track,
+    // Q6 (spec 97 §6): the convert toggle now reaches the command. Before
+    // this it set a flag nothing read, and the tooltip said so.
+    convert: s.convert ? 1 : 0,
   };
 }
 

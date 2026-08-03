@@ -57,16 +57,30 @@ export function openSubsidies(mgr: PixWindowManager, sim: Simulation): PixWindow
 export function openCompany(
   mgr: PixWindowManager,
   sim: Simulation,
-  hooks: { setTool: (kind: string) => void },
+  hooks: {
+    setTool: (kind: string) => void;
+    /** Q6 (spec 97 §4): company_gui.cpp:2173-2178's two name buttons. */
+    rename?: (kind: string, currentName: string, payload: Record<string, number | string>) => void;
+  },
 ): PixWindow {
+  // The local company, when the multi-company registry is on (S4). Without it
+  // the single implicit company has no stored name, so the dialog opens empty
+  // and the command still applies — which is the pre-S4 shape.
+  const co = () => sim.state.companies.all()[0];
   const win = add(mgr, 'Company', 180, 120, [
     label('Company', { minWidth: W, minHeight: 16 }),
     line(`cash ${money(sim.state.money)}`),
     line(`loan ${money(sim.state.loan)}`),
     line(`HQ: ${sim.state.hqTile === null ? 'not built' : `tile ${sim.state.hqTile}`}`),
     hbox([textBtn(1, 'Build HQ', { minWidth: W, minHeight: 18 })], { space: 2 }),
+    hbox([
+      textBtn(2, 'Company name', { minWidth: 92, minHeight: 18 }),
+      textBtn(3, 'President', { minWidth: 92, minHeight: 18 }),
+    ], { space: 2 }),
   ]);
   win.onClick(1, () => hooks.setTool('hq'));
+  win.onClick(2, () => hooks.rename?.('company', co()?.name ?? '', { id: co()?.id ?? 0 }));
+  win.onClick(3, () => hooks.rename?.('president', co()?.presidentName ?? '', { id: co()?.id ?? 0 }));
   return win;
 }
 

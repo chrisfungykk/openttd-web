@@ -88,7 +88,7 @@ export function openSignalPicker(
     }
     win.setTooltip(DENSITY_DEC, 'Place drag-built signals closer together');
     win.setTooltip(DENSITY_INC, 'Place drag-built signals further apart');
-    win.setTooltip(CONVERT, 'Convert existing signals (not yet implemented)');
+    win.setTooltip(CONVERT, 'Modify existing signals to the selected type instead of building new ones');
     win.onClick(DENSITY_DEC, () => { state = stepDensity(state, -1); apply(); });
     win.onClick(DENSITY_INC, () => { state = stepDensity(state, +1); apply(); });
     win.onClick(CONVERT, () => { state = { ...state, convert: !state.convert }; apply(); });

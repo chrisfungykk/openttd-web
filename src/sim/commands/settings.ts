@@ -29,6 +29,16 @@ export function registerSettingsCommands(): void {
         if (on) state.roadVehicles.enableBreakdowns(state.seed);
         else state.roadVehicles.breakdownsEnabled = false;
         break;
+      // Q6: the two opt-ins Q2 and Q3 added, which had no settings key.
+      case 'tileAnimation':
+        // One-way: the animated-tile set is map state, so turning it *off*
+        // mid-game would leave tiles marked animated with nothing advancing
+        // them. Off is the default; a game that wants it says so once.
+        if (on) state.enableTileAnimation();
+        break;
+      case 'grfGameplay':
+        if (on) state.enableGrfGameplay();
+        break;
       // Q4 (spec 96 §5): ship/aircraft service intervals, which have been a
       // saved field since pV with nothing reading them.
       case 'serviceIntervals':

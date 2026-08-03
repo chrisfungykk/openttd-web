@@ -14,6 +14,8 @@ export function registerSignalCommands(): void {
       Number(cmd.payload['sigtype'] ?? 0) as SignalType,
       cmd.payload['oneway'] === 1,
       true,
+      // Q6: convert mode (spec 97 §6) — modify existing signals only.
+      cmd.payload['convert'] === 1,
     );
     if (res.ok) {
       state.spend(res.cost);
