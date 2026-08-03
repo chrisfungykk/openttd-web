@@ -6,6 +6,7 @@
  * with a goal it points at.
  */
 
+import { str } from '../lang/strings';
 import { PixWindow, type PixWindowManager } from './window';
 import { vbox, hbox, label, textBtn } from './widget';
 import { elementPrefix, StoryElementType, type StoryPageRow, type StoryElementRow } from '../gs_windows';
@@ -56,7 +57,7 @@ export function openStoryBook(mgr: PixWindowManager, hooks: StoryBookHooks): Pix
   };
 
   let current = build();
-  const win = new PixWindow(current.root, { title: 'Story Book', persistKey: 'storybook' });
+  const win = new PixWindow(current.root, { title: str('STR_STORY_BOOK'), persistKey: 'storybook' });
 
   const apply = (): void => {
     current = build();
@@ -66,8 +67,8 @@ export function openStoryBook(mgr: PixWindowManager, hooks: StoryBookHooks): Pix
   win.refresh = apply;
 
   function wire(): void {
-    win.setTooltip(PREV, 'Previous page');
-    win.setTooltip(NEXT, 'Next page');
+    win.setTooltip(PREV, str('STR_PREVIOUS_PAGE'));
+    win.setTooltip(NEXT, str('STR_NEXT_PAGE'));
     win.onClick(PREV, () => { if (index > 0) { index--; apply(); } });
     win.onClick(NEXT, () => { if (index < current.pages.length - 1) { index++; apply(); } });
     current.elements.forEach((e: StoryElementRow, i: number) => {

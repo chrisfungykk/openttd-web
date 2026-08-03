@@ -6,6 +6,7 @@
  * editor-only, matching upstream's assert (`:193-201`).
  */
 
+import { str } from '../lang/strings';
 import { PixWindow, type PixWindowManager } from './window';
 import { vbox, hbox, label, textBtn } from './widget';
 import {
@@ -59,10 +60,10 @@ export function openTreePicker(
     const modeBtn = (m: PlantMode, text: string) =>
       btn(MODE_BASE + m, `${state.mode === m ? '▣ ' : ''}${text}`, 62);
     const children = [
-      label('Tree type', { minWidth: 200, minHeight: 14 }),
+      label(str('STR_TREE_TYPE'), { minWidth: 200, minHeight: 14 }),
       ...grid,
       hbox([btn(RANDOM_TYPE, `${state.type === TREE_INVALID ? '▣ ' : ''}Random type`, 194)], { space: 2 }),
-      label('Planting mode', { minHeight: 14 }),
+      label(str('STR_PLANTING_MODE'), { minHeight: 14 }),
       hbox(
         editor
           ? [modeBtn(PlantMode.Normal, 'Single'), modeBtn(PlantMode.ForestSmall, 'Forest S'), modeBtn(PlantMode.ForestLarge, 'Forest L')]
@@ -76,7 +77,7 @@ export function openTreePicker(
     return vbox(children, { space: 2, pad: [3, 3, 3, 3] });
   };
 
-  const win = new PixWindow(build(), { title: 'Tree Planting', persistKey: 'treepicker' });
+  const win = new PixWindow(build(), { title: str('STR_TREE_PLANTING'), persistKey: 'treepicker' });
 
   const apply = (): void => {
     win.applyContent(build());
@@ -93,7 +94,7 @@ export function openTreePicker(
       win.setTooltip(TYPE_BASE + i, `Plant tree type ${t}`);
       win.onClick(TYPE_BASE + i, () => { state = toggleType(state, t); apply(); });
     });
-    win.setTooltip(RANDOM_TYPE, 'Plant a random tree type');
+    win.setTooltip(RANDOM_TYPE, str('STR_PLANT_A_RANDOM_TREE_TYPE'));
     win.onClick(RANDOM_TYPE, () => { state = toggleType(state, TREE_INVALID); apply(); });
     for (const m of [PlantMode.Normal, PlantMode.ForestSmall, PlantMode.ForestLarge]) {
       if (!modeAvailable(m, hooks.editor())) continue;
@@ -105,7 +106,7 @@ export function openTreePicker(
         apply();
       });
     }
-    win.setTooltip(MANY_RANDOM, 'Scatter trees across the whole map');
+    win.setTooltip(MANY_RANDOM, str('STR_SCATTER_TREES_ACROSS_THE_WHOLE_MAP'));
     win.onClick(MANY_RANDOM, () => hooks.onManyRandom?.());
   }
   wire();

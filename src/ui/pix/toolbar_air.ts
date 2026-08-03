@@ -9,6 +9,7 @@
  * offers an International airport that would not exist for another 60 years.
  */
 
+import { str } from '../lang/strings';
 import { PixWindow, type PixWindowManager } from './window';
 import { vbox, hbox, label, textBtn } from './widget';
 import { availableAirports, type AirportSpec } from '../../sim';
@@ -54,13 +55,13 @@ export function openAirToolbar(
   }
   const root = vbox(
     [
-      label('Airport type', { minWidth: 206, minHeight: 16 }),
+      label(str('STR_AIRPORT_TYPE'), { minWidth: 206, minHeight: 16 }),
       ...rows,
-      hbox([textBtn(100, 'Hangar list', { minWidth: 206, minHeight: 18 })], { space: 2 }),
+      hbox([textBtn(100, str('STR_HANGAR_LIST'), { minWidth: 206, minHeight: 18 })], { space: 2 }),
     ],
     { space: 2, pad: [3, 3, 3, 3] },
   );
-  const win = new PixWindow(root, { title: 'Airports', x: 20, y: 150 });
+  const win = new PixWindow(root, { title: str('STR_AIRPORTS'), x: 20, y: 150 });
   choices.forEach((s) => win.onClick(s.id + 1, () => hooks.setTool('airport', { type: s.id })));
   win.onClick(100, () => hooks.openHangar?.());
   mgr.add(win);

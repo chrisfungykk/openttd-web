@@ -10,14 +10,16 @@
  * here from `signal_type.h:22-33`, which `src/sim/signals.ts` also mirrors.
  */
 
+import { str } from '../lang/strings';
+
 /** `SignalType` (signal_type.h:24-29). */
 export const SIGNAL_TYPES = [
-  { type: 0, label: 'Block', tooltip: 'Block signal' },
-  { type: 1, label: 'Entry', tooltip: 'Pre-signal block entry' },
-  { type: 2, label: 'Exit', tooltip: 'Pre-signal block exit' },
-  { type: 3, label: 'Combo', tooltip: 'Pre-signal inter-block' },
-  { type: 4, label: 'Path', tooltip: 'Path signal' },
-  { type: 5, label: '1-way', tooltip: 'One-way path signal (no entry)' },
+  { type: 0, label: 'Block', tooltip: str('STR_BLOCK_SIGNAL') },
+  { type: 1, label: 'Entry', tooltip: str('STR_PRESIGNAL_BLOCK_ENTRY') },
+  { type: 2, label: 'Exit', tooltip: str('STR_PRESIGNAL_BLOCK_EXIT') },
+  { type: 3, label: 'Combo', tooltip: str('STR_PRESIGNAL_INTERBLOCK') },
+  { type: 4, label: 'Path', tooltip: str('STR_PATH_SIGNAL') },
+  { type: 5, label: '1-way', tooltip: str('STR_ONEWAY_PATH_SIGNAL') },
 ] as const;
 
 /** `SIGTYPE_END` — the number of signal types (signal_type.h:31). */

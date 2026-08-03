@@ -3,6 +3,7 @@
  * a snapshot; presentation-only. Spec docs/spec/33-windows.md.
  */
 
+import { str } from '../lang/strings';
 import { PixWindow, type PixWindowManager } from './window';
 import { vbox, hbox, label, textBtn } from './widget';
 import type { Simulation } from '../../sim';
@@ -18,7 +19,7 @@ export function openNews(mgr: PixWindowManager, sim: Simulation): PixWindow {
   const rows = items.length
     ? items.map((it) => line(`[${it.tick}] ${it.text ?? `news #${it.type}`}`))
     : [line('(no news yet)')];
-  return add(mgr, 'News', 150, 90, [label('Message history', { minWidth: W, minHeight: 16 }), ...rows]);
+  return add(mgr, 'News', 150, 90, [label(str('STR_MESSAGE_HISTORY'), { minWidth: W, minHeight: 16 }), ...rows]);
 }
 
 /** W3 — finance graphs + company league. */
@@ -30,7 +31,7 @@ export function openGraphs(mgr: PixWindowManager, sim: Simulation): PixWindow {
   );
   const mm = led.incomeMinMax();
   return add(mgr, 'Finances', 160, 100, [
-    label('Income graph (recent quarters)', { minWidth: W, minHeight: 16 }),
+    label(str('STR_INCOME_GRAPH'), { minWidth: W, minHeight: 16 }),
     ...rows,
     line(`min/max quarterly net: ${money(mm.min)} / ${money(mm.max)}`),
     line(`cash ${money(sim.state.money)}   loan ${money(sim.state.loan)}`),
@@ -48,7 +49,7 @@ export function openSubsidies(mgr: PixWindowManager, sim: Simulation): PixWindow
       )
     : [line('(no subsidies)')];
   return add(mgr, 'Subsidies', 170, 110, [
-    label('Subsidies', { minWidth: W, minHeight: 16 }),
+    label(str('STR_SUBSIDIES'), { minWidth: W, minHeight: 16 }),
     ...rows,
   ]);
 }
@@ -68,14 +69,14 @@ export function openCompany(
   // and the command still applies — which is the pre-S4 shape.
   const co = () => sim.state.companies.all()[0];
   const win = add(mgr, 'Company', 180, 120, [
-    label('Company', { minWidth: W, minHeight: 16 }),
+    label(str('STR_COMPANY'), { minWidth: W, minHeight: 16 }),
     line(`cash ${money(sim.state.money)}`),
     line(`loan ${money(sim.state.loan)}`),
     line(`HQ: ${sim.state.hqTile === null ? 'not built' : `tile ${sim.state.hqTile}`}`),
-    hbox([textBtn(1, 'Build HQ', { minWidth: W, minHeight: 18 })], { space: 2 }),
+    hbox([textBtn(1, str('STR_BUILD_HQ'), { minWidth: W, minHeight: 18 })], { space: 2 }),
     hbox([
-      textBtn(2, 'Company name', { minWidth: 92, minHeight: 18 }),
-      textBtn(3, 'President', { minWidth: 92, minHeight: 18 }),
+      textBtn(2, str('STR_COMPANY_NAME'), { minWidth: 92, minHeight: 18 }),
+      textBtn(3, str('STR_PRESIDENT'), { minWidth: 92, minHeight: 18 }),
     ], { space: 2 }),
   ]);
   win.onClick(1, () => hooks.setTool('hq'));
@@ -100,14 +101,14 @@ export function openSettings(
   // a refresh provider rebuilds it (day-boundary) after the set_setting lands.
   const onOff = (v: boolean): string => (v ? '[on]' : '[off]');
   const build = (): Parameters<typeof vbox>[0] => [
-    label('Settings', { minWidth: W, minHeight: 16 }),
+    label(str('STR_SETTINGS'), { minWidth: W, minHeight: 16 }),
     line('Toggle optional mechanics:'),
     hbox([btn(1, `Train breakdowns ${onOff(s.trainManager.breakdownsEnabled)}`)], { space: 2 }),
     hbox([btn(2, `Aircraft terminal FSM ${onOff(s.waterAir.airportFsmDepthEnabled)}`)], { space: 2 }),
     hbox([btn(4, `Town builds ${onOff(s.townManager.townBuildsEnabled)}`)], { space: 2 }),
     hbox([btn(3, 'Save game')], { space: 2 }),
   ];
-  const win = new PixWindow(vbox(build(), { space: 2, pad: [3, 3, 3, 3] }), { title: 'Settings', x: 190, y: 130 });
+  const win = new PixWindow(vbox(build(), { space: 2, pad: [3, 3, 3, 3] }), { title: str('STR_SETTINGS'), x: 190, y: 130 });
   win.refresh = (): void => win.applyContent(vbox(build(), { space: 2, pad: [3, 3, 3, 3] }));
   // UI-I5: read the current flag, then submit set_setting with the toggled value
   // (windows_w.ts previously mutated state directly — a desync-risk bypass).
@@ -124,7 +125,7 @@ export function openSettings(
 /** W6 — help / hotkeys. */
 export function openHelp(mgr: PixWindowManager): PixWindow {
   return add(mgr, 'Help', 200, 140, [
-    label('Hotkeys', { minWidth: W, minHeight: 16 }),
+    label(str('STR_HOTKEYS'), { minWidth: W, minHeight: 16 }),
     line('Space pause · 1/2/4 speed · P perf'),
     line('Land/Rail/Road/Water/Air build toolbars'),
     line('Left-drag build · right-click / Esc cancel'),

@@ -10,6 +10,7 @@
  * printable keys here (the same arrangement the command palette uses).
  */
 
+import { str } from '../lang/strings';
 import { PixWindow, type PixWindowManager } from './window';
 import { vbox, hbox, inset, scrollbar, textBtn, dropdown, spacer } from './widget';
 import { drawText, drawBevel } from './draw';
@@ -89,7 +90,7 @@ export function openSettingsTree(
     );
 
   const win = new PixWindow(build(), {
-    title: 'Settings',
+    title: str('STR_SETTINGS'),
     persistKey: 'settingstree',
     resizable: true,
   });
@@ -109,10 +110,10 @@ export function openSettingsTree(
   };
 
   function wire(): void {
-    win.setTooltip(RESTRICT_ID, 'Show only settings in this category');
-    win.setTooltip(SEARCH_ID, 'Click, then type to filter by name or description');
-    win.setTooltip(CLEAR_ID, 'Clear the search');
-    win.setTooltip(LIST_ID, 'Click a page to fold it, a setting to change it');
+    win.setTooltip(RESTRICT_ID, str('STR_SHOW_ONLY_SETTINGS_IN_THIS_CATEGORY'));
+    win.setTooltip(SEARCH_ID, str('STR_CLICK_THEN_TYPE_TO_FILTER_BY'));
+    win.setTooltip(CLEAR_ID, str('STR_CLEAR_THE_SEARCH'));
+    win.setTooltip(LIST_ID, str('STR_CLICK_A_PAGE_TO_FOLD_IT'));
 
     win.onDropdown(RESTRICT_ID, () => ({
       items: RESTRICT_LABELS.map((l, i) => ({ label: l, value: i })),

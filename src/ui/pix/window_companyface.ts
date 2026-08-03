@@ -9,6 +9,7 @@
  * so the window is the editor, not the renderer.
  */
 
+import { str } from '../lang/strings';
 import { PixWindow, type PixWindowManager } from './window';
 import { vbox, hbox, label, textBtn, panel } from './widget';
 import {
@@ -77,9 +78,9 @@ export function openCompanyFace(
         ], { space: 2 }),
       ], { space: 4 }),
       hbox([
-        textBtn(RANDOM, 'Random', { minWidth: 76, minHeight: 20 }),
-        textBtn(CANCEL, 'Cancel', { minWidth: 76, minHeight: 20 }),
-        textBtn(ACCEPT, 'Accept', { minWidth: 76, minHeight: 20 }),
+        textBtn(RANDOM, str('STR_RANDOM'), { minWidth: 76, minHeight: 20 }),
+        textBtn(CANCEL, str('STR_BUTTON_CANCEL'), { minWidth: 76, minHeight: 20 }),
+        textBtn(ACCEPT, str('STR_ACCEPT'), { minWidth: 76, minHeight: 20 }),
       ], { space: 4 }),
     ], { space: 3, pad: [4, 4, 4, 4] });
 
@@ -110,7 +111,7 @@ export function openCompanyFace(
   };
 
   let current = build();
-  const win = new PixWindow(current.root, { title: 'Company Manager Face', x: 260, y: 100 });
+  const win = new PixWindow(current.root, { title: str('STR_COMPANY_MANAGER_FACE'), x: 260, y: 100 });
   win.postDraw = current.postDraw;
 
   const apply = (): void => {
@@ -129,8 +130,8 @@ export function openCompanyFace(
   };
 
   function wire(): void {
-    win.setTooltip(STYLE_PREV, 'Previous face style');
-    win.setTooltip(STYLE_NEXT, 'Next face style');
+    win.setTooltip(STYLE_PREV, str('STR_PREVIOUS_FACE_STYLE'));
+    win.setTooltip(STYLE_NEXT, str('STR_NEXT_FACE_STYLE'));
     win.onClick(STYLE_PREV, () => stepStyle(-1));
     win.onClick(STYLE_NEXT, () => stepStyle(+1));
     win.onClick(RANDOM, () => {

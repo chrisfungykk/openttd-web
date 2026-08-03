@@ -7580,3 +7580,75 @@ determinism 3/3 · build · `qa-q6` 9/9.
 **Deferred, named:** depot drag-reorder (needs a drag gesture the pix matrix
 does not have), the orders shared-vehicle list, waypoint view, highscore,
 custom-currency and textfile-viewer windows. All carried to the Q10 ledger.
+
+## Q7 — Localization: the full migration (v0.92.0-q7, 2026-08-03)
+
+H4 built the framework and migrated the handful of call sites it needed to
+prove itself; ROADMAP recorded the rest as "the one structural UI gap". Q7
+closes it. The string table goes from **77 ids to 293**, and a structural test
+keeps every future window honest. Spec
+`docs/spec/98-localization-migration.md`.
+
+**The sweep is mechanical because by hand it is unreliable, not merely slow.**
+~114 files, and the failure mode is a missed literal nobody notices until a
+translator asks why one button is still English. `tools/loc-migrate.mjs` does
+the rewrite and its *output* is reviewed rather than each edit.
+
+**It went wrong twice, and both mistakes are general.**
+
+*Capitalisation is not evidence.* The first `isCandidate` accepted any
+capitalised phrase, and the sweep rewrote `key === 'ArrowUp'` into
+`key === str('STR_ARROWUP')` across the console and the text buffer — turning
+keyboard **comparisons** into translated labels. Reverted with
+`git checkout src/ui/`, which is why the sweep was run against a clean tree
+rather than a working one. The tool now decides by **syntactic position**: a
+literal is migrated only in a label context (`label(`, `textBtn(id,`, `title:`,
+`tooltip:`) and never on a line that compares, switches or annotates a type.
+
+*An over-broad guard hides the thing it guards.* The type-annotation rule also
+matched `title: 'Error',` — an object property, not a type — so the corrected
+tool found **nothing**. Narrowed to unions, `type`/`interface` lines and
+`readonly` fields.
+
+727 raw candidates → 223 in real label positions → 201 distinct ids across 50
+files. Twenty more were rejected by the punctuation filter (`Bridge / Tunnel`,
+`(no signs placed)`) and migrated explicitly in `tools/loc-finish.py`: a
+filter's false negatives deserve a list, not a loosened rule that would then
+admit real code. One of those twenty was also a text fix — the build-vehicle
+tooltip read "needs a text field — U5", a limitation Q6 removed.
+
+**Four format codes, and one deliberate refusal.**
+
+`{DECIMAL}` **splits rather than divides** (strings.cpp:1332-1346): 1234 with 2
+digits is `12.34`, and it takes two parameters. It also forced a real fix —
+the decimal separator is a *separate* language field from the group separator,
+and conflating them is how a European build renders `1.234` as `1,234`.
+
+The four date forms differ exactly as upstream's do, with the month **0-based**
+throughout. Upstream takes a packed `TimerGameCalendar::Date`; we take
+`{year, month, day}` because our sim has no equivalent to pack into — the
+shapes are upstream's, the numbers are ours.
+
+`{G}` **stays a stub, deliberately.** Upstream's gender machinery is two-pass:
+`{G=DER}` emits an invisible marker at a string's start, and `{G 0 Der Die
+Das}` re-formats the referenced parameter with `_scan_for_gender_data` set,
+reads the marker back, and picks by it. That needs `##gender` pragmas in packs
+we do not have, and it changes nothing for English — whose pack declares no
+genders, so upstream's own English build takes the first word, exactly as ours
+does. Porting it now would be speculative work with no language to test it
+against. The mechanism is written down in spec 98 §2 so it can be ported when a
+pack arrives. `{STRING.case}` is left for the same reason.
+
+**The language picker** holds metadata, not loaded packs: a picker that loaded
+every language to show its own name would download all of them to render a
+menu. A failed fetch leaves the current pack in place, because half a UI in a
+new language is worse than all of it in the old one.
+
+**The structural test** asserts every id resolves, **no two ids share a text**
+(that would be two translation jobs for one label), no raw literal sits in a
+label position outside a short allowlist, and the allowlist names only files
+that exist — a stale entry would silently exempt nothing.
+
+Gate: typecheck · lint · **20 new Q7 tests** · full suite 3528/3528 ·
+determinism 3/3 · build · `qa-q6` 9/9 re-run after the sweep, since 50 files
+were rewritten and the browser is where a broken lookup would show.

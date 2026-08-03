@@ -4,16 +4,17 @@
  * app layer computes the fact strings (keeping this pix window sim-free).
  */
 
+import { str } from '../lang/strings';
 import { PixWindow, type PixWindowManager } from './window';
 import { vbox, label } from './widget';
 
 export function openLandInfo(mgr: PixWindowManager, rows: string[]): PixWindow {
   const body = rows.map((s) => label(s, { minWidth: 220, minHeight: 14 }));
   const root = vbox(
-    [label('Land Area Information', { minWidth: 220, minHeight: 16 }), ...body],
+    [label(str('STR_LAND_AREA_INFORMATION'), { minWidth: 220, minHeight: 16 }), ...body],
     { space: 2, pad: [3, 3, 3, 3] },
   );
-  const win = new PixWindow(root, { title: 'Land Info', x: 140, y: 140 });
+  const win = new PixWindow(root, { title: str('STR_LAND_INFO'), x: 140, y: 140 });
   mgr.add(win);
   return win;
 }

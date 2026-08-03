@@ -13,6 +13,7 @@
  * column it fell under.
  */
 
+import { str } from '../lang/strings';
 import { PixWindow, type PixWindowManager } from './window';
 import { vbox, hbox, imgBtn, panel } from './widget';
 import { drawBevel, drawText } from './draw';
@@ -41,7 +42,7 @@ export function openTransparencyToolbar(
     ],
     { space: 2, pad: [3, 3, 3, 3] },
   );
-  const win = new PixWindow(root, { title: 'Transparency options', x: 24, y: 96 });
+  const win = new PixWindow(root, { title: str('STR_TRANSPARENCY_OPTIONS'), x: 24, y: 96 });
 
   TRANSPARENCY_OPTIONS.forEach((o, i) => {
     win.onClickMod(WID_TT_BEGIN + i, ({ ctrl }) => {

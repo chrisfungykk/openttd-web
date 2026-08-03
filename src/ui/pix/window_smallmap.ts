@@ -13,6 +13,7 @@
  * approach the chart windows use.
  */
 
+import { str } from '../lang/strings';
 import { PixWindow, type PixWindowManager } from './window';
 import { vbox, hbox, label, textBtn, panel } from './widget';
 import type { NWidgetPart } from './types';
@@ -111,8 +112,8 @@ export function openSmallmap(
       panel({ id: WID_LEGEND, minWidth: off.width, minHeight: legend.length * LEGEND_ROW_H }),
       hbox(
         [
-          textBtn(WID_SHOW_ALL, 'Show all', { minWidth: 62, minHeight: 16 }),
-          textBtn(WID_HIDE_ALL, 'Hide all', { minWidth: 62, minHeight: 16 }),
+          textBtn(WID_SHOW_ALL, str('STR_SHOW_ALL'), { minWidth: 62, minHeight: 16 }),
+          textBtn(WID_HIDE_ALL, str('STR_HIDE_ALL'), { minWidth: 62, minHeight: 16 }),
           textBtn(WID_TOWN_NAMES, `Towns ${overlays.townNames ? '●' : '○'}`, { minWidth: 64, minHeight: 16 }),
           textBtn(WID_HEIGHTS, `Height ${overlays.heights ? '●' : '○'}`, { minWidth: 64, minHeight: 16 }),
         ],
@@ -130,7 +131,7 @@ export function openSmallmap(
     );
   };
 
-  const win = new PixWindow(build(), { title: 'Map', persistKey: 'smallmap' });
+  const win = new PixWindow(build(), { title: str('STR_MAP'), persistKey: 'smallmap' });
 
   const rebuild = (): void => {
     dirty = true;
@@ -149,9 +150,9 @@ export function openSmallmap(
         rebuild();
       },
     }));
-    win.setTooltip(WID_MODE, 'Select the smallmap view mode');
-    win.setTooltip(WID_MAP, 'Click or drag to centre the main view');
-    win.setTooltip(WID_LEGEND, 'Click a row to hide it · ctrl-click to isolate it');
+    win.setTooltip(WID_MODE, str('STR_SELECT_THE_SMALLMAP_VIEW_MODE'));
+    win.setTooltip(WID_MAP, str('STR_CLICK_OR_DRAG_TO_CENTRE_THE'));
+    win.setTooltip(WID_LEGEND, str('STR_CLICK_A_ROW_TO_HIDE_IT'));
     win.onClick(WID_SHOW_ALL, () => { legend = setAllShown(legend, true); rebuild(); });
     win.onClick(WID_HIDE_ALL, () => { legend = setAllShown(legend, false); rebuild(); });
     win.onClick(WID_TOWN_NAMES, () => { overlays.townNames = !overlays.townNames; rebuild(); });

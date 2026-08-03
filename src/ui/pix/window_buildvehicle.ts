@@ -9,6 +9,7 @@
  * is layout, scrolling and click routing.
  */
 
+import { str } from '../lang/strings';
 import { PixWindow, type PixWindowManager } from './window';
 import { vbox, hbox, inset, scrollbar, textBtn, dropdown, spacer } from './widget';
 import { drawText, drawBevel } from './draw';
@@ -94,9 +95,9 @@ export function openBuildVehicle(
         inset('', { id: PANEL_ID, minWidth: WIDTH, minHeight: PANEL_ROWS * ROW_H }),
         hbox(
           [
-            textBtn(BUILD_ID, 'Build', { minWidth: 116, minHeight: 18 }),
-            textBtn(HIDE_ID, 'Hide', { minWidth: 116, minHeight: 18 }),
-            textBtn(RENAME_ID, 'Rename', { minWidth: 116, minHeight: 18 }),
+            textBtn(BUILD_ID, str('STR_BUILD'), { minWidth: 116, minHeight: 18 }),
+            textBtn(HIDE_ID, str('STR_HIDE'), { minWidth: 116, minHeight: 18 }),
+            textBtn(RENAME_ID, str('STR_BUTTON_RENAME'), { minWidth: 116, minHeight: 18 }),
           ],
           { space: 2 },
         ),
@@ -131,14 +132,14 @@ export function openBuildVehicle(
   };
 
   function wire(): void {
-    win.setTooltip(ORDER_ID, 'Sort ascending / descending');
-    win.setTooltip(SORT_ID, 'Sort the engine list by');
-    win.setTooltip(CARGO_ID, 'Show only engines carrying this cargo');
-    win.setTooltip(HIDDEN_ID, 'Include engines you have hidden');
-    win.setTooltip(LIST_ID, 'Click an engine to see its specification');
-    win.setTooltip(BUILD_ID, 'Buy the selected engine');
-    win.setTooltip(HIDE_ID, 'Hide the selected engine from this list');
-    win.setTooltip(RENAME_ID, 'Rename the selected engine (needs a text field — U5)');
+    win.setTooltip(ORDER_ID, str('STR_SORT_ORDER_TOOLTIP'));
+    win.setTooltip(SORT_ID, str('STR_SORT_THE_ENGINE_LIST_BY'));
+    win.setTooltip(CARGO_ID, str('STR_SHOW_ONLY_ENGINES_CARRYING_THIS_CARGO'));
+    win.setTooltip(HIDDEN_ID, str('STR_INCLUDE_ENGINES_YOU_HAVE_HIDDEN'));
+    win.setTooltip(LIST_ID, str('STR_CLICK_AN_ENGINE_TO_SEE_ITS'));
+    win.setTooltip(BUILD_ID, str('STR_BUY_THE_SELECTED_ENGINE'));
+    win.setTooltip(HIDE_ID, str('STR_HIDE_THE_SELECTED_ENGINE_FROM_THIS'));
+    win.setTooltip(RENAME_ID, str('STR_RENAME_ENGINE_TOOLTIP'));
 
     win.onDrag(SCROLL_ID, (localY): void => {
       const track = win.widgetRect(SCROLL_ID)?.h ?? panelH;

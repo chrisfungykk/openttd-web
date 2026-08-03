@@ -8,6 +8,7 @@
  * render target.
  */
 
+import { str } from '../lang/strings';
 import { PixWindow, type PixWindowManager } from './window';
 import { vbox, hbox, inset, textBtn, spacer } from './widget';
 import { drawText } from './draw';
@@ -84,8 +85,8 @@ export function openExtraViewport(
           [
             textBtn(ZOOM_IN_ID, dis.in ? '(+)' : '+', { minWidth: 30, minHeight: 18 }),
             textBtn(ZOOM_OUT_ID, dis.out ? '(−)' : '−', { minWidth: 30, minHeight: 18 }),
-            textBtn(MAIN_TO_VIEW_ID, 'Main → here', { minWidth: 96, minHeight: 18 }),
-            textBtn(VIEW_TO_MAIN_ID, 'Here → main', { minWidth: 96, minHeight: 18 }),
+            textBtn(MAIN_TO_VIEW_ID, str('STR_MAIN_HERE'), { minWidth: 96, minHeight: 18 }),
+            textBtn(VIEW_TO_MAIN_ID, str('STR_HERE_MAIN'), { minWidth: 96, minHeight: 18 }),
           ],
           { space: 2 },
         ),
@@ -106,11 +107,11 @@ export function openExtraViewport(
   };
 
   function wire(): void {
-    win.setTooltip(BODY_ID, 'Click to scroll this view');
-    win.setTooltip(ZOOM_IN_ID, 'Zoom this view in');
-    win.setTooltip(ZOOM_OUT_ID, 'Zoom this view out');
-    win.setTooltip(MAIN_TO_VIEW_ID, 'Move the main view to this view');
-    win.setTooltip(VIEW_TO_MAIN_ID, 'Move this view to the main view');
+    win.setTooltip(BODY_ID, str('STR_CLICK_TO_SCROLL_THIS_VIEW'));
+    win.setTooltip(ZOOM_IN_ID, str('STR_ZOOM_THIS_VIEW_IN'));
+    win.setTooltip(ZOOM_OUT_ID, str('STR_ZOOM_THIS_VIEW_OUT'));
+    win.setTooltip(MAIN_TO_VIEW_ID, str('STR_MOVE_THE_MAIN_VIEW_TO_THIS'));
+    win.setTooltip(VIEW_TO_MAIN_ID, str('STR_MOVE_THIS_VIEW_TO_THE_MAIN'));
     win.onClick(ZOOM_IN_ID, () => { view = zoomStep(view, -1, mapSize); apply(); });
     win.onClick(ZOOM_OUT_ID, () => { view = zoomStep(view, +1, mapSize); apply(); });
     win.onClick(MAIN_TO_VIEW_ID, () => hooks.scrollMainTo(view.cx, view.cy));

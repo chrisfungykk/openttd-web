@@ -6,6 +6,7 @@
  * can show "£1.2M" while sorting on the raw number.
  */
 
+import { str } from '../lang/strings';
 import { PixWindow, type PixWindowManager } from './window';
 import { vbox, hbox, label, textBtn } from './widget';
 import type { LeagueRow } from '../gs_windows';
@@ -66,7 +67,7 @@ export function openLeague(mgr: PixWindowManager, hooks: LeagueHooks): PixWindow
   };
 
   let current = build();
-  const win = new PixWindow(current.root, { title: 'League Table', persistKey: 'league' });
+  const win = new PixWindow(current.root, { title: str('STR_LEAGUE_TABLE'), persistKey: 'league' });
 
   const apply = (): void => {
     current = build();
@@ -76,8 +77,8 @@ export function openLeague(mgr: PixWindowManager, hooks: LeagueHooks): PixWindow
   win.refresh = apply;
 
   function wire(): void {
-    win.setTooltip(PREV, 'Previous table');
-    win.setTooltip(NEXT, 'Next table');
+    win.setTooltip(PREV, str('STR_PREVIOUS_TABLE'));
+    win.setTooltip(NEXT, str('STR_NEXT_TABLE'));
     win.onClick(PREV, () => { if (index > 0) { index--; apply(); } });
     win.onClick(NEXT, () => { if (index < current.tables.length - 1) { index++; apply(); } });
     const table = current.table;

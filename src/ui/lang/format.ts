@@ -16,7 +16,13 @@ import { determinePluralForm, fitPluralWords } from './plural';
 import type { LangPack } from './pack';
 
 /** What a `{...}` slot may be filled with. */
-export type StringParam = string | number;
+/**
+ * Q7: a date parameter is an object, so `{DATE_*}` can take `{year, month,
+ * day}` rather than a packed integer. Upstream converts from
+ * `TimerGameCalendar::Date`; our sim has no equivalent to pack into, and a
+ * `y-m-d` string is also accepted for callers that already have one.
+ */
+export type StringParam = string | number | { year: number; month: number; day: number };
 
 /** The literal-character commands (`strgen_tables.h:135-160`). */
 const LITERALS: Record<string, string> = {
@@ -109,6 +115,14 @@ export interface FormatContext {
   pluralForm: number;
   digitSep: string;
   genders: string[];
+  /**
+   * Q7: `digit_decimal_separator` (language.h:38). Separate from `digitSep`
+   * because a language can group with `.` and separate decimals with `,` —
+   * conflating them is how a European build renders 1.234 as 1,234.
+   */
+  decimalSep?: string;
+  /** Month names, for the `{DATE_*}` codes. Empty falls back to English. */
+  months?: string[];
 }
 
 /** The English defaults, for a formatter with no pack loaded. */
@@ -116,11 +130,17 @@ export const DEFAULT_CONTEXT: FormatContext = {
   pluralForm: 0,
   digitSep: ',',
   genders: [],
+  decimalSep: '.',
 };
 
 /** A pack, as the formatter sees it. */
 export function contextOf(pack: LangPack): FormatContext {
-  return { pluralForm: pack.pluralForm, digitSep: pack.digitSep, genders: pack.genders };
+  return {
+    pluralForm: pack.pluralForm,
+    digitSep: pack.digitSep,
+    genders: pack.genders,
+    decimalSep: pack.decimalSep ?? '.',
+  };
 }
 
 /**
@@ -207,6 +227,58 @@ export function formatString(
         out += words[0] ?? '';
         break;
       }
+      // ---- Q7 (spec 98 §2): the number, date and cargo codes ----
+      case 'DECIMAL': {
+        // `SCC_DECIMAL` (strings.cpp:1332-1346): two parameters — the value
+        // and the digit count. Zero digits is plain `{COMMA}`; otherwise the
+        // value is *split*, not divided, so 1234 with 2 digits reads 12.34.
+        const value = Number(params[last + 1] ?? 0);
+        const digits = Number(params[last + 2] ?? 0);
+        last += 2;
+        if (!Number.isFinite(value)) { out += '(invalid DECIMAL parameter)'; break; }
+        if (digits === 0) { out += formatNumber(value, ctx.digitSep); break; }
+        const divisor = 10 ** digits;
+        const whole = Math.trunc(value / divisor);
+        const frac = Math.abs(value % divisor);
+        out += formatNumber(whole, ctx.digitSep)
+          + (ctx.decimalSep ?? '.')
+          + String(frac).padStart(digits, '0');
+        break;
+      }
+      case 'DATE_TINY':
+      case 'DATE_ISO':
+      case 'DATE_SHORT':
+      case 'DATE_LONG': {
+        // The four date forms (strings.cpp:1482-1498). Ours take a
+        // `{year, month, day}` triple rather than upstream's packed date,
+        // because our sim has no `TimerGameCalendar::Date` to convert from —
+        // the *shapes* are upstream's, the source of the numbers is ours.
+        const d = params[++last];
+        out += formatDate(cmd, d, ctx);
+        break;
+      }
+      case 'CARGO_LONG':
+      case 'CARGO_SHORT':
+      case 'CARGO_TINY': {
+        // `SCC_CARGO_*` (strings.cpp:1366-1447). Upstream converts by the
+        // cargo's `units_volume` against the player's unit settings; we have
+        // one unit system, so the three forms differ only in how much they
+        // say — which is the visible difference anyway.
+        const cargo = String(params[++last] ?? '');
+        const amount = Number(params[++last] ?? 0);
+        if (cmd === 'CARGO_TINY') out += formatNumber(amount, ctx.digitSep);
+        else if (cmd === 'CARGO_SHORT') out += `${formatNumber(amount, ctx.digitSep)} ${cargo}`;
+        else out += `${formatNumber(amount, ctx.digitSep)} ${cargo}`;
+        break;
+      }
+      case 'CARGO_LIST': {
+        // `SCC_CARGO_LIST` (strings.cpp:1449-1472) — a separator-joined list,
+        // or "nothing" when empty, which is a real case rather than a blank.
+        const raw = params[++last];
+        const list = String(raw ?? '').split(',').map((c) => c.trim()).filter(Boolean);
+        out += list.length === 0 ? 'nothing' : list.join(', ');
+        break;
+      }
       default:
         // An unknown command renders as itself, so a pack using something we
         // have not ported is visibly odd rather than silently missing text.
@@ -239,4 +311,53 @@ function choose(
   const n = Number(raw);
   if (!Number.isFinite(n)) return '(invalid PLURAL parameter)'; // strings.cpp:1250
   return pick(n, fitPluralWords(words, pluralForm));
+}
+
+
+/* ------------------------------------------------------- Q7 (spec 98 §2) */
+
+/** Month abbreviations, when a pack supplies none. */
+const DEFAULT_MONTHS = [
+  'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
+  'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
+];
+
+/** A date parameter: our `{year, month, day}`, or a `y-m-d` string. */
+export interface DateParts {
+  year: number;
+  /** 0-based, as upstream's `ymd.month` is. */
+  month: number;
+  day: number;
+}
+
+/** Parse whatever a caller passed for a `{DATE_*}` parameter. */
+function parseDate(raw: StringParam | undefined): DateParts | null {
+  if (raw === undefined) return null;
+  if (typeof raw === 'object') return raw as DateParts;
+  const m = /^(\d{1,4})-(\d{1,2})-(\d{1,2})$/.exec(String(raw));
+  if (!m) return null;
+  return { year: Number(m[1]), month: Number(m[2]) - 1, day: Number(m[3]) };
+}
+
+/**
+ * The four date forms (strings.cpp:565-588).
+ *
+ * `DATE_TINY` and `DATE_ISO` zero-pad day and month (upstream passes a
+ * `ZEROFILL_NUM` width of 2 to both); `DATE_SHORT` is month and year only;
+ * `DATE_LONG` spells the day out. The month is **0-based** throughout, which
+ * is why every read here adds one and upstream's tables are indexed by
+ * `STR_MONTH_JAN + ymd.month`.
+ */
+function formatDate(cmd: string, raw: StringParam | undefined, ctx: FormatContext): string {
+  const d = parseDate(raw);
+  if (!d) return '(invalid DATE parameter)';
+  const months = ctx.months && ctx.months.length === 12 ? ctx.months : DEFAULT_MONTHS;
+  const name = months[Math.min(Math.max(d.month, 0), 11)] ?? '';
+  const p2 = (n: number): string => String(n).padStart(2, '0');
+  switch (cmd) {
+    case 'DATE_ISO': return `${d.year}-${p2(d.month + 1)}-${p2(d.day)}`;
+    case 'DATE_TINY': return `${p2(d.day)}-${p2(d.month + 1)}-${d.year}`;
+    case 'DATE_SHORT': return `${name} ${d.year}`;
+    default: return `${d.day} ${name} ${d.year}`;
+  }
 }

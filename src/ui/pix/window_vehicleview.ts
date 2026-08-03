@@ -7,6 +7,7 @@
  * pins to the vehicle every frame.
  */
 
+import { str } from '../lang/strings';
 import { PixWindow, type PixWindowManager } from './window';
 import { vbox, hbox, inset, textBtn, spacer } from './widget';
 import { drawText } from './draw';
@@ -84,7 +85,7 @@ export function openVehicleView(
   };
 
   function wire(): void {
-    win.setTooltip(FOLLOW_ID, 'Keep the main view centred on this vehicle');
+    win.setTooltip(FOLLOW_ID, str('STR_KEEP_THE_MAIN_VIEW_CENTRED_ON'));
     win.onClick(FOLLOW_ID, () => {
       hooks.onFollow(!hooks.following());
       apply();

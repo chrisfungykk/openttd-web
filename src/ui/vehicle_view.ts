@@ -12,6 +12,7 @@
  * only trains get force-proceed.
  */
 
+import { str } from './lang/strings';
 import { VehType, toPercent16 } from './engine_list';
 
 export { VehType };
@@ -33,13 +34,13 @@ export function vehicleActions(type: VehType): VehicleAction[] {
   const actions: VehicleAction[] = [
     {
       id: 'startStop', label: 'Start / Stop',
-      tooltip: 'Start or stop this vehicle',
+      tooltip: str('STR_START_OR_STOP_THIS_VEHICLE'),
       command: 'vehicle_mass_start_stop',
     },
-    { id: 'locate', label: 'Locate', tooltip: 'Centre the main view on this vehicle' },
+    { id: 'locate', label: 'Locate', tooltip: str('STR_CENTRE_THE_MAIN_VIEW_ON_THIS') },
     {
       id: 'depot', label: 'Send to depot',
-      tooltip: 'Send this vehicle to a depot',
+      tooltip: str('STR_SEND_THIS_VEHICLE_TO_A_DEPOT'),
       command: 'send_to_depot',
     },
   ];
@@ -47,20 +48,20 @@ export function vehicleActions(type: VehType): VehicleAction[] {
   if (type === VehType.Road) {
     actions.push({
       id: 'turn', label: 'Turn around',
-      tooltip: 'Turn this vehicle around',
+      tooltip: str('STR_TURN_THIS_VEHICLE_AROUND'),
       command: 'rv_turn',
     });
   } else {
-    actions.push({ id: 'refit', label: 'Refit', tooltip: 'Refit this vehicle to another cargo' });
+    actions.push({ id: 'refit', label: 'Refit', tooltip: str('STR_REFIT_THIS_VEHICLE_TO_ANOTHER_CARGO') });
   }
-  actions.push({ id: 'orders', label: 'Orders', tooltip: 'Show this vehicle’s orders' });
-  actions.push({ id: 'details', label: 'Details', tooltip: 'Show this vehicle’s details' });
-  actions.push({ id: 'clone', label: 'Clone', tooltip: 'Build a copy of this vehicle' });
+  actions.push({ id: 'orders', label: 'Orders', tooltip: str('STR_SHOW_THIS_VEHICLES_ORDERS') });
+  actions.push({ id: 'details', label: 'Details', tooltip: str('STR_SHOW_THIS_VEHICLES_DETAILS') });
+  actions.push({ id: 'clone', label: 'Clone', tooltip: str('STR_BUILD_A_COPY_OF_THIS_VEHICLE') });
   // WID_VV_FORCE_PROCEED_SEL: trains only.
   if (type === VehType.Train) {
     actions.push({
       id: 'reverse', label: 'Reverse',
-      tooltip: 'Reverse the direction of this train',
+      tooltip: str('STR_REVERSE_THE_DIRECTION_OF_THIS_TRAIN'),
       command: 'train_reverse',
     });
   }

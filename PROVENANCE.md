@@ -322,3 +322,22 @@ Ours: `src/ui/textbuf.ts`, `src/ui/query_string.ts`, `src/ui/console_model.ts`,
 `src/ui/pix/window_console.ts`, `src/app/keyboard.ts`,
 `src/app/text_windows.ts` (all new), plus `src/sim/signals.ts`,
 `src/ui/vehicle_details.ts` and the window call sites.
+
+## Localization migration (Q7, spec 98)
+
+Upstream: ref/openttd @ 15.3 (`14ec60f2`)
+
+- `src/strings.cpp:1332-1346` — `SCC_DECIMAL` (splits, two parameters)
+- `src/strings.cpp:565-588,1482-1498` — the four `SCC_DATE_*` forms
+- `src/strings.cpp:1366-1472` — `SCC_CARGO_TINY`/`SHORT`/`LONG`/`LIST`
+- `src/strings.cpp:469-515` — `FormatNumber`, `FormatCommaNumber`, `GetDecimalSeparator`
+- `src/strings.cpp:590-639` — `FormatGenericCurrency`
+- `src/strings.cpp:1191-1236` — `SCC_GENDER_LIST` / `SCC_GENDER_INDEX` (the
+  two-pass resolve Q7 deliberately does not port — see spec 98 §2)
+- `src/strings.cpp:1260-1286` — `SCC_SET_CASE` / `SCC_SWITCH_CASE`
+- `src/strgen/strgen_base.cpp:275-312` — the `{G=...}` / `{G ...}` emitters
+- `src/strgen/strgen_base.cpp:342-358` — `.case` parsing
+- `src/language.h:24-84` — `LanguagePackHeader` (the separator fields Q7 split)
+
+Ours: `src/ui/lang/format.ts`, `src/ui/lang/strings.ts`, 50 rewritten `src/ui`
+files, `tools/loc-migrate.mjs`, `tools/loc-finish.py`, `tools/loc-audit.py`.

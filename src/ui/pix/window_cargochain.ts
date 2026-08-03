@@ -6,6 +6,7 @@
  * Layout lives in `src/ui/cargo_chain.ts` (pure).
  */
 
+import { str } from '../lang/strings';
 import { PixWindow, type PixWindowManager } from './window';
 import { vbox, hbox, inset, scrollbar, dropdown, spacer } from './widget';
 import { drawText, drawBevel } from './draw';
@@ -96,7 +97,7 @@ export function openCargoChain(
     );
 
   const win = new PixWindow(build(), {
-    title: 'Industry Chains',
+    title: str('STR_INDUSTRY_CHAINS'),
     persistKey: 'cargochain',
     resizable: true,
   });
@@ -116,8 +117,8 @@ export function openCargoChain(
   };
 
   function wire(): void {
-    win.setTooltip(IND_DD, 'Centre the chain on an industry');
-    win.setTooltip(CARGO_DD, 'Centre the chain on a cargo');
+    win.setTooltip(IND_DD, str('STR_CENTRE_THE_CHAIN_ON_AN_INDUSTRY'));
+    win.setTooltip(CARGO_DD, str('STR_CENTRE_THE_CHAIN_ON_A_CARGO'));
     win.onDropdown(IND_DD, () => {
       const all = hooks.industries();
       return {

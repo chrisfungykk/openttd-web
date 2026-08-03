@@ -10,6 +10,7 @@
  * so `src/ui/pix` keeps its no-sim-internals boundary.
  */
 
+import { str } from '../lang/strings';
 import { PixWindow, type PixWindowManager } from './window';
 import { vbox, hbox, inset, scrollbar, textBtn, spacer } from './widget';
 import { drawText, drawBevel } from './draw';
@@ -72,8 +73,8 @@ export function openHotkeyWindow(
       ),
       hbox(
         [
-          textBtn(CLEAR_ID, 'Unbind', { minWidth: 90, minHeight: 16 }),
-          textBtn(RESET_ID, 'Reset all defaults', { minWidth: 160, minHeight: 16 }),
+          textBtn(CLEAR_ID, str('STR_UNBIND'), { minWidth: 90, minHeight: 16 }),
+          textBtn(RESET_ID, str('STR_RESET_ALL_DEFAULTS'), { minWidth: 160, minHeight: 16 }),
         ],
         { space: 2 },
       ),
@@ -82,14 +83,14 @@ export function openHotkeyWindow(
   );
 
   const win = new PixWindow(root, {
-    title: 'Hotkeys',
+    title: str('STR_HOTKEYS'),
     persistKey: 'hotkeys',
     resizable: true,
   });
 
-  win.setTooltip(PANEL_ID, 'Click a command, then press the key to bind it (Esc cancels)');
-  win.setTooltip(CLEAR_ID, 'Remove the selected command’s binding');
-  win.setTooltip(RESET_ID, 'Restore every hotkey to its default');
+  win.setTooltip(PANEL_ID, str('STR_HOTKEY_BIND_HINT'));
+  win.setTooltip(CLEAR_ID, str('STR_REMOVE_THE_SELECTED_COMMANDS_BINDING'));
+  win.setTooltip(RESET_ID, str('STR_RESTORE_EVERY_HOTKEY_TO_ITS_DEFAULT'));
 
   win.refresh = (): void => {
     rows = hooks.rows();

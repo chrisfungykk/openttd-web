@@ -3,6 +3,7 @@
  * Snapshot at open time.
  */
 
+import { str } from '../lang/strings';
 import { PixWindow, type PixWindowManager } from './window';
 import { vbox, label } from './widget';
 import type { Simulation } from '../../sim';
@@ -14,12 +15,12 @@ export function openHangarList(mgr: PixWindowManager, sim: Simulation): PixWindo
       ? planes.map((p) =>
           label(`#${p.id}  airport ${p.atStation}  (${p.state})`, { minWidth: 240, minHeight: 14 }),
         )
-      : [label('(no aircraft)', { minWidth: 240, minHeight: 14 })];
+      : [label(str('STR_NO_AIRCRAFT'), { minWidth: 240, minHeight: 14 })];
   const root = vbox(
-    [label('Aircraft / hangars', { minWidth: 240, minHeight: 16 }), ...rows],
+    [label(str('STR_AIRCRAFT_HANGARS'), { minWidth: 240, minHeight: 16 }), ...rows],
     { space: 2, pad: [3, 3, 3, 3] },
   );
-  const win = new PixWindow(root, { title: 'Hangars', x: 130, y: 130 });
+  const win = new PixWindow(root, { title: str('STR_HANGARS'), x: 130, y: 130 });
   mgr.add(win);
   return win;
 }

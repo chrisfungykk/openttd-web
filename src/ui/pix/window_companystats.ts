@@ -6,6 +6,7 @@
  * plotted series (from the company ledger); the chart maths live in `chart.ts`.
  */
 
+import { str } from '../lang/strings';
 import { PixWindow, type PixWindowManager } from './window';
 import { vbox, label, panel } from './widget';
 import { drawChart, type ChartSeries, type ChartRect } from './chart';
@@ -31,7 +32,7 @@ export function openCompanyStats(
     const { rows, series = [], xLabels } = provider();
     const hasData = series.some((s) => s.values.length > 0);
     const body = rows.map((s) => label(s, { minWidth: CHART_W, minHeight: 14 }));
-    const children = [label('Company League', { minWidth: CHART_W, minHeight: 16 })];
+    const children = [label(str('STR_COMPANY_LEAGUE'), { minWidth: CHART_W, minHeight: 16 })];
     if (hasData) {
       children.push(panel({ id: CHART_ID, minWidth: CHART_W, minHeight: CHART_H }));
     }
@@ -57,7 +58,7 @@ export function openCompanyStats(
   };
 
   const first = build();
-  const win = new PixWindow(first.root, { title: 'Company', x: 210, y: 80 });
+  const win = new PixWindow(first.root, { title: str('STR_COMPANY'), x: 210, y: 80 });
   win.postDraw = first.postDraw;
   win.refresh = (): void => {
     const b = build();

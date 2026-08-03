@@ -4,6 +4,7 @@
  * per-cargo rows (keeping this pix window sim-free).
  */
 
+import { str } from '../lang/strings';
 import { PixWindow, type PixWindowManager } from './window';
 import { vbox, hbox, label, textBtn } from './widget';
 import type { NWidgetPart } from './types';
@@ -30,7 +31,7 @@ export function openStationView(
     children.push(...body);
     return vbox(children, { space: 2, pad: [3, 3, 3, 3] });
   };
-  const win = new PixWindow(build(), { title: 'Station', x: 180, y: 120 });
+  const win = new PixWindow(build(), { title: str('STR_STATION'), x: 180, y: 120 });
   win.refresh = (): void => win.applyContent(build());
   actions.forEach((a, i) => win.onClick(i + 1, a.onClick));
   mgr.add(win);

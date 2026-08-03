@@ -6,6 +6,7 @@
  * live fact rows + the action callbacks (which enqueue commands).
  */
 
+import { str } from '../lang/strings';
 import { PixWindow, type PixWindowManager } from './window';
 import { vbox, hbox, label, textBtn } from './widget';
 import type { NWidgetPart } from './types';
@@ -38,7 +39,7 @@ export function openTownAuthority(
     }
     return vbox(children, { space: 2, pad: [3, 3, 3, 3] });
   };
-  const win = new PixWindow(build(), { title: 'Local Authority', x: 200, y: 90 });
+  const win = new PixWindow(build(), { title: str('STR_LOCAL_AUTHORITY'), x: 200, y: 90 });
   win.refresh = (): void => win.applyContent(build());
   actions.forEach((a, i) => win.onClick(i + 1, a.onClick));
   mgr.add(win);

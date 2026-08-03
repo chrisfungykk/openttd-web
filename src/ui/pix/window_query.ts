@@ -6,6 +6,7 @@
  * them since they shipped; this is it.
  */
 
+import { str } from '../lang/strings';
 import { PixWindow, type PixWindowManager } from './window';
 import { vbox, hbox, label, textBtn, inset } from './widget';
 import type { TextFocus } from './text_focus';
@@ -60,10 +61,10 @@ export function openQueryString(
       }),
       label(`${model.text.charCount}/${model.text.maxChars}`, { minWidth: 260, minHeight: 12 }),
       hbox([
-        ...(model.showDefaultButton ? [textBtn(WID_DEFAULT, 'Default', { minWidth: 70, minHeight: 16 })] : []),
-        ...(model.showMoveButton ? [textBtn(WID_MOVE, 'Move sign', { minWidth: 80, minHeight: 16 })] : []),
-        textBtn(WID_CANCEL, 'Cancel', { minWidth: 70, minHeight: 16 }),
-        textBtn(WID_OK, 'OK', { minWidth: 70, minHeight: 16 }),
+        ...(model.showDefaultButton ? [textBtn(WID_DEFAULT, str('STR_BUTTON_DEFAULT'), { minWidth: 70, minHeight: 16 })] : []),
+        ...(model.showMoveButton ? [textBtn(WID_MOVE, str('STR_MOVE_SIGN'), { minWidth: 80, minHeight: 16 })] : []),
+        textBtn(WID_CANCEL, str('STR_BUTTON_CANCEL'), { minWidth: 70, minHeight: 16 }),
+        textBtn(WID_OK, str('STR_BUTTON_OK'), { minWidth: 70, minHeight: 16 }),
       ], { space: 4 }),
     ],
     { space: 4, pad: [4, 4, 4, 4] },

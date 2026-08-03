@@ -9,6 +9,8 @@
  * The scripted tutorial is Roadmap P4, over the P3 GS host.
  */
 
+import { str } from './lang/strings';
+
 /** The slice of game state the hints test. */
 export interface OnboardingSnapshot {
   railTiles: number;
@@ -48,7 +50,7 @@ export const HINT_RULES: ReadonlyArray<{
   {
     hint: {
       id: 'build-track',
-      title: 'Lay some track',
+      title: str('STR_LAY_SOME_TRACK'),
       body: 'Open the rail toolbar and drag a line between two industries.',
       action: 'build.rail',
       actionLabel: 'Rail toolbar',
@@ -58,7 +60,7 @@ export const HINT_RULES: ReadonlyArray<{
   {
     hint: {
       id: 'build-station',
-      title: 'Add a station at each end',
+      title: str('STR_ADD_A_STATION_AT_EACH_END'),
       body: 'A train only earns when it loads at one station and unloads at another.',
       action: 'build.rail',
       actionLabel: 'Rail toolbar',
@@ -68,7 +70,7 @@ export const HINT_RULES: ReadonlyArray<{
   {
     hint: {
       id: 'build-depot',
-      title: 'Build a depot',
+      title: str('STR_BUILD_A_DEPOT'),
       body: 'Vehicles are bought in a depot. Put one on a siding off your line.',
       action: 'build.rail',
       actionLabel: 'Rail toolbar',
@@ -78,7 +80,7 @@ export const HINT_RULES: ReadonlyArray<{
   {
     hint: {
       id: 'buy-vehicle',
-      title: 'Buy a train',
+      title: str('STR_BUY_A_TRAIN'),
       body: 'Pick an engine from the purchase list, then a wagon for your cargo.',
       action: 'win.buildvehicle',
       actionLabel: 'New vehicles',
@@ -88,7 +90,7 @@ export const HINT_RULES: ReadonlyArray<{
   {
     hint: {
       id: 'give-orders',
-      title: 'Give it orders',
+      title: str('STR_GIVE_IT_ORDERS'),
       body: 'Tell the train where to load and where to unload, then start it.',
       action: 'win.fleet',
       actionLabel: 'Vehicle list',
@@ -98,7 +100,7 @@ export const HINT_RULES: ReadonlyArray<{
   {
     hint: {
       id: 'check-finances',
-      title: 'Watch the money',
+      title: str('STR_WATCH_THE_MONEY'),
       body: 'Nothing came in last quarter. The graphs show which routes pay.',
       action: 'win.finances',
       actionLabel: 'Finances',

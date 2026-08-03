@@ -7,6 +7,7 @@
  * (spec 58 §9); everything else is the real dialog.
  */
 
+import { str } from '../lang/strings';
 import { PixWindow, type PixWindowManager } from './window';
 import { vbox, hbox, label, textBtn, panel } from './widget';
 import { formatMoney, type BuyCompanyView } from '../company_windows';
@@ -52,8 +53,8 @@ export function openBuyCompany(
       ], { space: 2 }),
     ], { space: 4 }),
     hbox([
-      textBtn(NO, 'No', { minWidth: 80, minHeight: 20 }),
-      textBtn(YES, 'Yes', { minWidth: 80, minHeight: 20 }),
+      textBtn(NO, str('STR_NO'), { minWidth: 80, minHeight: 20 }),
+      textBtn(YES, str('STR_YES'), { minWidth: 80, minHeight: 20 }),
     ], { space: 6 }),
   ], { space: 4, pad: [4, 4, 4, 4] });
 
@@ -81,8 +82,8 @@ export function openBuyCompany(
     ctx.restore();
   };
 
-  win.setTooltip(YES, 'Buy this company');
-  win.setTooltip(NO, 'Decline the offer');
+  win.setTooltip(YES, str('STR_BUY_THIS_COMPANY'));
+  win.setTooltip(NO, str('STR_DECLINE_THE_OFFER'));
   win.onClick(YES, () => { hooks.buy(view.targetId, view.hostile); win.close(); });
   win.onClick(NO, () => win.close());
 

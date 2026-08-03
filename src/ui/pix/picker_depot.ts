@@ -7,6 +7,7 @@
  * keeps its plain button.
  */
 
+import { str } from '../lang/strings';
 import { PixWindow, type PixWindowManager } from './window';
 import { vbox, hbox, label, textBtn } from './widget';
 
@@ -37,7 +38,7 @@ export function openDepotPicker(
   const build = () =>
     vbox(
       [
-        label('Depot orientation', { minWidth: 200, minHeight: 14 }),
+        label(str('STR_DEPOT_ORIENTATION'), { minWidth: 200, minHeight: 14 }),
         hbox(
           DEPOT_DIRS.map((d) =>
             textBtn(DIR_BASE + d.dir, `${dir === d.dir ? '▣ ' : ''}${d.label}`, {

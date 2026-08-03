@@ -7,6 +7,8 @@
  * series + x-axis dates from the company ledger.
  */
 
+import { str } from '../lang/strings';
+
 import { PixWindow, type PixWindowManager } from './window';
 import { vbox, label, panel, textBtn } from './widget';
 import {
@@ -65,7 +67,7 @@ export function openGraph(
     if (hasData) {
       children.push(panel({ id: CHART_ID, minWidth: CHART_W, minHeight: CHART_H }));
     } else {
-      children.push(label('(no data yet)', { minWidth: CHART_W, minHeight: 14 }));
+      children.push(label(str('STR_NO_DATA_YET'), { minWidth: CHART_W, minHeight: 14 }));
     }
     const root = vbox(children, { space: 2, pad: [3, 3, 3, 3] });
     if (!hasData) { legendBoxes = []; return { root }; }

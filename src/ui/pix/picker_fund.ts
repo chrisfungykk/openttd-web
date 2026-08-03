@@ -6,6 +6,7 @@
  * layout selection and a cost readout. Both were editor-only before U3.
  */
 
+import { str } from '../lang/strings';
 import { PixWindow, type PixWindowManager } from './window';
 import { vbox, hbox, label, inset, textBtn, spacer } from './widget';
 import { drawText, drawBevel } from './draw';
@@ -67,19 +68,19 @@ export function openFundIndustry(
           { space: 2, fill: { x: 1, y: 1 } },
         ),
         inset('', { id: INFO_ID, minWidth: 300, minHeight: INFO_ROWS * ROW_H }),
-        hbox([textBtn(FUND_ID, 'Fund new industry', { minWidth: 314, minHeight: 18 })], { space: 2 }),
+        hbox([textBtn(FUND_ID, str('STR_FUND_NEW_INDUSTRY'), { minWidth: 314, minHeight: 18 })], { space: 2 }),
       ],
       { space: 2, pad: [3, 3, 3, 3] },
     );
 
   const win = new PixWindow(build(), {
-    title: 'Fund New Industry',
+    title: str('STR_FUND_NEW_INDUSTRY_2'),
     persistKey: 'fundindustry',
     resizable: true,
   });
 
-  win.setTooltip(LIST_ID, 'Choose an industry to fund');
-  win.setTooltip(FUND_ID, 'Pay the construction cost and place the industry');
+  win.setTooltip(LIST_ID, str('STR_CHOOSE_AN_INDUSTRY_TO_FUND'));
+  win.setTooltip(FUND_ID, str('STR_PAY_THE_CONSTRUCTION_COST_AND_PLACE'));
 
   win.refresh = (): void => {
     rows = hooks.candidates();
@@ -174,11 +175,11 @@ export function openFoundTown(
       btn(LAYOUT_BASE + i, `${state.layout === i ? '▣ ' : ''}${lbl}`, 96));
     return vbox(
       [
-        label('Town size', { minWidth: 306, minHeight: 14 }),
+        label(str('STR_TOWN_SIZE'), { minWidth: 306, minHeight: 14 }),
         hbox(sizes.slice(0, 2), { space: 2 }),
         hbox(sizes.slice(2), { space: 2 }),
         hbox([btn(CITY_ID, `${state.city ? '▣ ' : ''}City`, 152)], { space: 2 }),
-        label('Road layout', { minHeight: 14 }),
+        label(str('STR_ROAD_LAYOUT'), { minHeight: 14 }),
         hbox(layouts.slice(0, 3), { space: 2 }),
         hbox(layouts.slice(3), { space: 2 }),
         label(
@@ -191,7 +192,7 @@ export function openFoundTown(
     );
   };
 
-  const win = new PixWindow(build(), { title: 'Found Town', persistKey: 'foundtown' });
+  const win = new PixWindow(build(), { title: str('STR_FOUND_TOWN'), persistKey: 'foundtown' });
 
   const apply = (): void => {
     win.applyContent(build());
@@ -214,7 +215,7 @@ export function openFoundTown(
         apply();
       });
     });
-    win.setTooltip(CITY_ID, 'Found a city — grows faster and starts larger');
+    win.setTooltip(CITY_ID, str('STR_FOUND_A_CITY_GROWS_FASTER_AND'));
     win.onClick(CITY_ID, () => { state = { ...state, city: !state.city }; apply(); });
     TOWN_LAYOUT_LABELS.forEach((lbl, i) => {
       win.setTooltip(LAYOUT_BASE + i, `${lbl} road layout`);

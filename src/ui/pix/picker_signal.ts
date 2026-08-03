@@ -5,6 +5,7 @@
  * (rail_gui.cpp:1490-1660). State lives in `src/ui/pickers/signal_picker.ts`.
  */
 
+import { str } from '../lang/strings';
 import { PixWindow, type PixWindowManager } from './window';
 import { vbox, hbox, label, textBtn } from './widget';
 import {
@@ -48,11 +49,11 @@ export function openSignalPicker(
     const dis = densityDisabled(state);
     return vbox(
       [
-        label('Semaphore signals', { minWidth: 340, minHeight: 14 }),
+        label(str('STR_SEMAPHORE_SIGNALS'), { minWidth: 340, minHeight: 14 }),
         row(1 /* SIG_SEMAPHORE */),
-        label('Electric signals', { minHeight: 14 }),
+        label(str('STR_ELECTRIC_SIGNALS'), { minHeight: 14 }),
         row(SIG_ELECTRIC),
-        label('Drag-signal spacing', { minHeight: 14 }),
+        label(str('STR_DRAGSIGNAL_SPACING'), { minHeight: 14 }),
         hbox([
           btn(DENSITY_DEC, dis.dec ? '–' : '−', 30),
           label(String(state.density), { minWidth: 40, minHeight: 18 }),
@@ -66,7 +67,7 @@ export function openSignalPicker(
   };
 
   const win = new PixWindow(build(), {
-    title: 'Signal Selection',
+    title: str('STR_SIGNAL_SELECTION'),
     persistKey: 'signalpicker',
   });
 
@@ -86,9 +87,9 @@ export function openSignalPicker(
         apply();
       });
     }
-    win.setTooltip(DENSITY_DEC, 'Place drag-built signals closer together');
-    win.setTooltip(DENSITY_INC, 'Place drag-built signals further apart');
-    win.setTooltip(CONVERT, 'Modify existing signals to the selected type instead of building new ones');
+    win.setTooltip(DENSITY_DEC, str('STR_PLACE_DRAGBUILT_SIGNALS_CLOSER_TOGETHER'));
+    win.setTooltip(DENSITY_INC, str('STR_PLACE_DRAGBUILT_SIGNALS_FURTHER_APART'));
+    win.setTooltip(CONVERT, str('STR_MODIFY_EXISTING_SIGNALS_TO_THE_SELECTED'));
     win.onClick(DENSITY_DEC, () => { state = stepDensity(state, -1); apply(); });
     win.onClick(DENSITY_INC, () => { state = stepDensity(state, +1); apply(); });
     win.onClick(CONVERT, () => { state = { ...state, convert: !state.convert }; apply(); });

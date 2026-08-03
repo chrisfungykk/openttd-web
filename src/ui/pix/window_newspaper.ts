@@ -9,6 +9,7 @@
  * the paper texture does not exist.
  */
 
+import { str } from '../lang/strings';
 import { PixWindow, type PixWindowManager } from './window';
 import { vbox, hbox, label, inset, textBtn, spacer } from './widget';
 import { drawText, drawBevel } from './draw';
@@ -61,8 +62,8 @@ export function openNewspaper(
       inset('', { id: BODY_ID, minWidth: geo.w, minHeight: geo.rows * ROW_H + 18 }),
       hbox(
         [
-          textBtn(GOTO_ID, 'Locate', { minWidth: 90, minHeight: 18 }),
-          textBtn(CLOSE_ID, 'Dismiss', { minWidth: 90, minHeight: 18 }),
+          textBtn(GOTO_ID, str('STR_LOCATE'), { minWidth: 90, minHeight: 18 }),
+          textBtn(CLOSE_ID, str('STR_DISMISS'), { minWidth: 90, minHeight: 18 }),
         ],
         { space: 2 },
       ),
@@ -74,8 +75,8 @@ export function openNewspaper(
     title: NEWS_TYPE_NAMES[hooks.type] ?? 'News',
   });
 
-  win.setTooltip(GOTO_ID, 'Centre the view on what this is about');
-  win.setTooltip(CLOSE_ID, 'Dismiss this message');
+  win.setTooltip(GOTO_ID, str('STR_CENTRE_THE_VIEW_ON_WHAT_THIS'));
+  win.setTooltip(CLOSE_ID, str('STR_DISMISS_THIS_MESSAGE'));
   win.onClick(CLOSE_ID, () => win.close());
   win.onClick(GOTO_ID, () => {
     hooks.onGoto?.();
@@ -141,7 +142,7 @@ export function openNewsSettings(
     const cur = hooks.get();
     return vbox(
       [
-        label('Message display', { minWidth: 320, minHeight: 16 }),
+        label(str('STR_MESSAGE_DISPLAY'), { minWidth: 320, minHeight: 16 }),
         ...NEWS_TYPE_NAMES.map((name, i) =>
           hbox(
             [
@@ -158,13 +159,13 @@ export function openNewsSettings(
   };
 
   const win = new PixWindow(build(), {
-    title: 'Message Options',
+    title: str('STR_MESSAGE_OPTIONS'),
     persistKey: 'newssettings',
   });
 
   const wire = (): void => {
     NEWS_TYPE_NAMES.forEach((_, i) => {
-      win.setTooltip(SETTINGS_BASE + i, 'Off · status-bar ticker · full newspaper');
+      win.setTooltip(SETTINGS_BASE + i, str('STR_OFF_STATUSBAR_TICKER_FULL_NEWSPAPER'));
       win.onClick(SETTINGS_BASE + i, () => {
         hooks.cycle(i);
         win.applyContent(build());

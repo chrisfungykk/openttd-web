@@ -5,6 +5,7 @@
  * stacks the strings (honours the pix no-sim-internals boundary).
  */
 
+import { str } from '../lang/strings';
 import { PixWindow, type PixWindowManager } from './window';
 import { vbox, hbox, label, textBtn } from './widget';
 import type { NWidgetPart } from './types';
@@ -33,7 +34,7 @@ export function openVehicleDetails(
     children.push(...body);
     return vbox(children, { space: 2, pad: [3, 3, 3, 3] });
   };
-  const win = new PixWindow(build(), { title: 'Vehicle Details', x: 170, y: 100 });
+  const win = new PixWindow(build(), { title: str('STR_VEHICLE_DETAILS_CAPTION'), x: 170, y: 100 });
   win.refresh = (): void => win.applyContent(build());
   actions.forEach((a, i) => win.onClick(i + 1, a.onClick));
   mgr.add(win);

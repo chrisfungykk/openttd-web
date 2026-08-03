@@ -6,6 +6,7 @@
  * Clicking a row selects that type for the bridge tool.
  */
 
+import { str } from '../lang/strings';
 import { PixWindow, type PixWindowManager } from './window';
 import { vbox, hbox, inset, scrollbar, textBtn, dropdown, spacer } from './widget';
 import { drawText, drawBevel } from './draw';
@@ -69,14 +70,14 @@ export function openBridgePicker(
     );
 
   const win = new PixWindow(build(), {
-    title: 'Select Bridge',
+    title: str('STR_SELECT_BRIDGE'),
     persistKey: 'bridgepicker',
     resizable: true,
   });
 
-  win.setTooltip(ORDER_ID, 'Sort ascending / descending');
-  win.setTooltip(CRITERIA_ID, 'Sort by');
-  win.setTooltip(PANEL_ID, 'Click a bridge type to build it');
+  win.setTooltip(ORDER_ID, str('STR_SORT_ORDER_TOOLTIP'));
+  win.setTooltip(CRITERIA_ID, str('STR_SORT_BY'));
+  win.setTooltip(PANEL_ID, str('STR_CLICK_A_BRIDGE_TYPE_TO_BUILD'));
 
   win.refresh = (): void => {
     rows = hooks.candidates(sort, descending);

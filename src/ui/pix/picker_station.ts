@@ -7,6 +7,7 @@
  * click routing, and hands the resulting tool opts back to the app.
  */
 
+import { str } from '../lang/strings';
 import { PixWindow, type PixWindowManager } from './window';
 import { vbox, hbox, label, textBtn } from './widget';
 import {
@@ -48,17 +49,17 @@ export function openStationPicker(
       btn(LEN_BASE + i, String(i + 1)));
     return vbox(
       [
-        label('Direction', { minWidth: 200, minHeight: 14 }),
+        label(str('STR_DIRECTION'), { minWidth: 200, minHeight: 14 }),
         hbox([
           btn(DIR_X, state.axis === 0 ? '▶ X' : 'X', 96),
           btn(DIR_Y, state.axis === 1 ? '▶ Y' : 'Y', 96),
         ], { space: 2 }),
-        label('Number of platforms', { minHeight: 14 }),
+        label(str('STR_NUMBER_OF_PLATFORMS'), { minHeight: 14 }),
         hbox(nums, { space: 1 }),
-        label('Platform length', { minHeight: 14 }),
+        label(str('STR_PLATFORM_LENGTH'), { minHeight: 14 }),
         hbox(lens, { space: 1 }),
         hbox([btn(DRAGDROP, state.dragdrop ? '▣ Drag to size' : 'Drag to size', 194)], { space: 2 }),
-        label('Coverage area highlight', { minHeight: 14 }),
+        label(str('STR_COVERAGE_AREA_HIGHLIGHT'), { minHeight: 14 }),
         hbox([
           btn(COVERAGE_OFF, state.coverage ? 'Off' : '▣ Off', 96),
           btn(COVERAGE_ON, state.coverage ? '▣ On' : 'On', 96),
@@ -70,7 +71,7 @@ export function openStationPicker(
   };
 
   const win = new PixWindow(build(), {
-    title: 'Rail Station Selection',
+    title: str('STR_RAIL_STATION_SELECTION'),
     persistKey: 'stationpicker',
   });
 
@@ -88,10 +89,10 @@ export function openStationPicker(
   };
 
   function wire(): void {
-    win.setTooltip(DIR_X, 'Platforms run along the X axis');
-    win.setTooltip(DIR_Y, 'Platforms run along the Y axis');
-    win.setTooltip(DRAGDROP, 'Size the station by dragging instead of the buttons');
-    win.setTooltip(COVERAGE_ON, 'Show the catchment area the station would cover');
+    win.setTooltip(DIR_X, str('STR_PLATFORMS_RUN_ALONG_THE_X_AXIS'));
+    win.setTooltip(DIR_Y, str('STR_PLATFORMS_RUN_ALONG_THE_Y_AXIS'));
+    win.setTooltip(DRAGDROP, str('STR_SIZE_THE_STATION_BY_DRAGGING_INSTEAD'));
+    win.setTooltip(COVERAGE_ON, str('STR_SHOW_THE_CATCHMENT_AREA_THE_STATION'));
     win.onClick(DIR_X, () => { state = { ...state, axis: 0 }; apply(); });
     win.onClick(DIR_Y, () => { state = { ...state, axis: 1 }; apply(); });
     for (let i = 0; i < MAX_PLATFORMS; i++) {

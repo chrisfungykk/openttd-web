@@ -15,6 +15,7 @@
  * (music_gui.cpp:761-762) — ours just has three fallback states instead of one.
  */
 
+import { str } from '../lang/strings';
 import { PixWindow, type PixWindowManager } from './window';
 import {
   vbox, hbox, label, textBtn, imgBtn, inset, scrollbar,
@@ -115,7 +116,7 @@ export function openMusicWindow(mgr: PixWindowManager, hooks: MusicWindowHooks):
   };
 
   const win = new PixWindow(build(), {
-    title: 'Music Player',
+    title: str('STR_MUSIC_PLAYER'),
     persistKey: 'music',
     resizable: true,
   });
@@ -136,12 +137,12 @@ export function openMusicWindow(mgr: PixWindowManager, hooks: MusicWindowHooks):
   };
 
   function wire(): void {
-    win.setTooltip(PREV, 'Previous track');
-    win.setTooltip(PLAY, 'Play');
-    win.setTooltip(STOP, 'Stop');
-    win.setTooltip(NEXT, 'Next track');
-    win.setTooltip(SHUFFLE, 'Shuffle the current playlist');
-    win.setTooltip(VOLUME, 'Music volume');
+    win.setTooltip(PREV, str('STR_PREVIOUS_TRACK'));
+    win.setTooltip(PLAY, str('STR_PLAY'));
+    win.setTooltip(STOP, str('STR_STOP'));
+    win.setTooltip(NEXT, str('STR_NEXT_TRACK'));
+    win.setTooltip(SHUFFLE, str('STR_SHUFFLE_THE_CURRENT_PLAYLIST'));
+    win.setTooltip(VOLUME, str('STR_MUSIC_VOLUME'));
 
     win.onClick(PREV, () => { hooks.model.prev(); restartIfPlaying(); refresh(); });
     win.onClick(NEXT, () => { hooks.model.next(); restartIfPlaying(); refresh(); });

@@ -6,6 +6,7 @@
  * "available GRFs" pane), and the parameter editor for the selected entry.
  */
 
+import { str } from '../lang/strings';
 import { PixWindow, type PixWindowManager } from './window';
 import { vbox, hbox, label, textBtn } from './widget';
 import { stepParam, type GrfRow, type ParamRow } from '../newgrf_manager';
@@ -67,23 +68,23 @@ export function openNewGrfManager(
 
     const root = vbox([
       hbox([
-        label('NewGRF', { minWidth: NAME_W, minHeight: 14 }),
-        label('GRF ID', { minWidth: ID_W, minHeight: 14 }),
-        label('Status', { minWidth: STATUS_W, minHeight: 14 }),
+        label(str('STR_NEWGRF'), { minWidth: NAME_W, minHeight: 14 }),
+        label(str('STR_GRF_ID'), { minWidth: ID_W, minHeight: 14 }),
+        label(str('STR_STATUS'), { minWidth: STATUS_W, minHeight: 14 }),
       ], { space: 2 }),
       ...(listRows.length > 0
         ? listRows
-        : [label('No NewGRFs loaded', { minWidth: NAME_W, minHeight: 16 })]),
+        : [label(str('STR_NO_NEWGRFS_LOADED'), { minWidth: NAME_W, minHeight: 16 })]),
       label(hooks.summary(), { minWidth: NAME_W + ID_W + STATUS_W, minHeight: 14 }),
       hbox([
-        textBtn(ADD, 'Add file…', { minWidth: 84, minHeight: 20 }),
+        textBtn(ADD, str('STR_ADD_FILE'), { minWidth: 84, minHeight: 20 }),
         textBtn(MOVE_UP, btns.moveUp ? 'Move up' : '·Move up', { minWidth: 78, minHeight: 20 }),
         textBtn(MOVE_DOWN, btns.moveDown ? 'Move down' : '·Move down', { minWidth: 92, minHeight: 20 }),
         textBtn(REMOVE, btns.remove ? 'Remove' : '·Remove', { minWidth: 78, minHeight: 20 }),
-        textBtn(APPLY, 'Apply', { minWidth: 66, minHeight: 20 }),
+        textBtn(APPLY, str('STR_APPLY'), { minWidth: 66, minHeight: 20 }),
       ], { space: 2 }),
       ...(paramWidgets.length > 0
-        ? [label('Parameters', { minWidth: NAME_W, minHeight: 14 }), ...paramWidgets]
+        ? [label(str('STR_PARAMETERS'), { minWidth: NAME_W, minHeight: 14 }), ...paramWidgets]
         : []),
     ], { space: 2, pad: [3, 3, 3, 3] });
 
@@ -91,7 +92,7 @@ export function openNewGrfManager(
   };
 
   let current = build();
-  const win = new PixWindow(current.root, { title: 'NewGRF Settings', persistKey: 'newgrf' });
+  const win = new PixWindow(current.root, { title: str('STR_NEWGRF_SETTINGS'), persistKey: 'newgrf' });
 
   const apply = (): void => {
     current = build();
@@ -105,8 +106,8 @@ export function openNewGrfManager(
       win.setTooltip(ROW_BASE + i, `${r.name} (${r.grfId}) — ${r.statusText}`);
       win.onClick(ROW_BASE + i, () => { selected = i; hooks.select(i); apply(); });
     });
-    win.setTooltip(ADD, 'Load a .grf file from your computer');
-    win.setTooltip(APPLY, 'Re-apply the whole list to the running game');
+    win.setTooltip(ADD, str('STR_LOAD_A_GRF_FILE_FROM_YOUR'));
+    win.setTooltip(APPLY, str('STR_REAPPLY_THE_WHOLE_LIST_TO_THE'));
     win.onClick(ADD, () => hooks.add());
     win.onClick(MOVE_UP, () => {
       if (selected === null || !current.btns.moveUp) return;

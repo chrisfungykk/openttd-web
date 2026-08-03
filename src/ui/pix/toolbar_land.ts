@@ -4,6 +4,7 @@
  * tool FSM. Spec docs/spec/31-build-tools.md §5.
  */
 
+import { str } from '../lang/strings';
 import { PixWindow, type PixWindowManager } from './window';
 import { vbox, hbox, label, textBtn } from './widget';
 
@@ -25,7 +26,7 @@ export function openLandToolbar(
 ): PixWindow {
   const root = vbox(
     [
-      label('Landscaping', { minWidth: 150, minHeight: 14 }),
+      label(str('STR_LANDSCAPING'), { minWidth: 150, minHeight: 14 }),
       hbox([tb(1, 'Raise'), tb(2, 'Lower')], { space: 2 }),
       hbox([tb(3, 'Level'), tb(4, 'Trees')], { space: 2 }),
       hbox([tb(5, 'Dynamite', 122)], { space: 2 }),
@@ -36,7 +37,7 @@ export function openLandToolbar(
     ],
     { space: 2, pad: [3, 3, 3, 3] },
   );
-  const win = new PixWindow(root, { title: 'Landscaping', x: 20, y: 150 });
+  const win = new PixWindow(root, { title: str('STR_LANDSCAPING'), x: 20, y: 150 });
   win.onClick(1, () => hooks.setTool('terraform', { up: 1 }));
   win.onClick(2, () => hooks.setTool('terraform', { up: 0 }));
   win.onClick(3, () => hooks.setTool('level', { mode: 0 }));
@@ -49,9 +50,9 @@ export function openLandToolbar(
   win.onClick(9, () => hooks.openTreePicker?.());
   win.onClick(10, () => hooks.openFundIndustry?.());
   win.onClick(11, () => hooks.openFoundTown?.());
-  win.setTooltip(9, 'Tree type grid + forest modes');
-  win.setTooltip(10, 'Fund a new industry');
-  win.setTooltip(11, 'Found a new town');
+  win.setTooltip(9, str('STR_TREE_PICKER_TOOLTIP'));
+  win.setTooltip(10, str('STR_FUND_A_NEW_INDUSTRY'));
+  win.setTooltip(11, str('STR_FOUND_A_NEW_TOWN'));
   mgr.add(win);
   return win;
 }

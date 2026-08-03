@@ -8,6 +8,7 @@
  * and makes it follow LS_DEFAULT again.
  */
 
+import { str } from '../lang/strings';
 import { PixWindow, type PixWindowManager } from './window';
 import { vbox, hbox, label, textBtn, panel } from './widget';
 import {
@@ -67,9 +68,9 @@ export function openCompanyColour(
     const root = vbox([
       tabs,
       hbox([
-        label('Scheme', { minWidth: NAME_W, minHeight: 14 }),
-        label('Primary', { minWidth: SWATCH_W + COL_W + 3, minHeight: 14 }),
-        label('Secondary', { minWidth: SWATCH_W + COL_W + 3, minHeight: 14 }),
+        label(str('STR_SCHEME'), { minWidth: NAME_W, minHeight: 14 }),
+        label(str('STR_PRIMARY'), { minWidth: SWATCH_W + COL_W + 3, minHeight: 14 }),
+        label(str('STR_SECONDARY'), { minWidth: SWATCH_W + COL_W + 3, minHeight: 14 }),
       ], { space: 3 }),
       ...body,
     ], { space: 2, pad: [3, 3, 3, 3] });
@@ -91,7 +92,7 @@ export function openCompanyColour(
   };
 
   let current = build();
-  const win = new PixWindow(current.root, { title: 'Company Colour', persistKey: 'companycolour' });
+  const win = new PixWindow(current.root, { title: str('STR_COMPANY_COLOUR'), persistKey: 'companycolour' });
   win.postDraw = current.postDraw;
 
   const apply = (): void => {

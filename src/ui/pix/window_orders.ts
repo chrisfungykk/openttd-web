@@ -7,6 +7,7 @@
  * no-sim-internals boundary (flags are passed as plain strings).
  */
 
+import { str } from '../lang/strings';
 import { PixWindow, type PixWindowManager } from './window';
 import { vbox, hbox, label, inset, textBtn } from './widget';
 import type { NWidgetPart } from './types';
@@ -45,10 +46,10 @@ const B_SKIP = 23;
 const B_INSERT = 28;
 const B_COND = 29;
 const FLAG_BTNS: { id: number; text: string; flag: string }[] = [
-  { id: 24, text: 'Full', flag: 'fullLoad' },
-  { id: 25, text: 'NoLoad', flag: 'noLoad' },
-  { id: 26, text: 'NoUnld', flag: 'noUnload' },
-  { id: 27, text: 'Xfer', flag: 'transfer' },
+  { id: 24, text: str('STR_FULL'), flag: 'fullLoad' },
+  { id: 25, text: str('STR_NOLOAD'), flag: 'noLoad' },
+  { id: 26, text: str('STR_NOUNLD'), flag: 'noUnload' },
+  { id: 27, text: str('STR_XFER'), flag: 'transfer' },
 ];
 
 export function openOrders(
@@ -63,7 +64,7 @@ export function openOrders(
   let pos = 0;
 
   const build = (): NWidgetPart => {
-    const children: NWidgetPart[] = [label('Orders', { minWidth: WIDTH, minHeight: 16 })];
+    const children: NWidgetPart[] = [label(str('STR_VEHICLE_ORDERS'), { minWidth: WIDTH, minHeight: 16 })];
     if (actions.length > 0) {
       children.push(
         hbox(

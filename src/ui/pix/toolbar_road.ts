@@ -3,6 +3,7 @@
  * tile road commands via the tool FSM. Spec docs/spec/31-build-tools.md §5.
  */
 
+import { str } from '../lang/strings';
 import { PixWindow, type PixWindowManager } from './window';
 import { vbox, hbox, label, textBtn } from './widget';
 
@@ -26,22 +27,22 @@ export function openRoadToolbar(
   let bridgeType = 0;
   const root = vbox(
     [
-      label('Road / tram', { minWidth: 190, minHeight: 14 }),
+      label(str('STR_ROAD_TRAM'), { minWidth: 190, minHeight: 14 }),
       row([tb(1, 'Road'), tb(2, 'Tram'), tb(3, 'Remove')]),
-      label('Depot orientation', { minHeight: 14 }),
+      label(str('STR_DEPOT_ORIENTATION'), { minHeight: 14 }),
       row([tb(10, 'NE', 40), tb(11, 'SE', 40), tb(12, 'SW', 40), tb(13, 'NW', 40), tb(14, '⋯', 24)]),
-      label('Bay stops', { minHeight: 14 }),
+      label(str('STR_BAY_STOPS'), { minHeight: 14 }),
       row([tb(20, 'Bus'), tb(21, 'Truck'), tb(22, 'Dir ↻')]),
-      label('Drive-through', { minHeight: 14 }),
+      label(str('STR_DRIVETHROUGH'), { minHeight: 14 }),
       row([tb(30, 'Bus'), tb(31, 'Truck'), tb(32, 'Axis ↻')]),
-      label('One-way', { minHeight: 14 }),
+      label(str('STR_ONEWAY'), { minHeight: 14 }),
       row([tb(40, '1-way ↻', 90)]),
-      label('Bridge / Tunnel', { minHeight: 14 }),
+      label(str('STR_BRIDGE_TUNNEL'), { minHeight: 14 }),
       row([tb(50, 'Bridge', 60), tb(51, 'Tunnel', 60), tb(52, 'Type ↻', 60), tb(53, '⋯', 24)]),
     ],
     { space: 2, pad: [3, 3, 3, 3] },
   );
-  const win = new PixWindow(root, { title: 'Road Construction', x: 20, y: 150 });
+  const win = new PixWindow(root, { title: str('STR_ROAD_CONSTRUCTION'), x: 20, y: 150 });
   win.onClick(1, () => hooks.setTool('road'));
   win.onClick(2, () => hooks.setTool('tram'));
   win.onClick(3, () => hooks.setTool('road_remove'));
@@ -68,8 +69,8 @@ export function openRoadToolbar(
   // U3 (spec 49): the real picker windows.
   win.onClick(14, () => hooks.openDepotPicker?.());
   win.onClick(53, () => hooks.openBridgePicker?.());
-  win.setTooltip(14, 'Depot orientation picker');
-  win.setTooltip(53, 'Bridge type list');
+  win.setTooltip(14, str('STR_DEPOT_ORIENTATION_PICKER'));
+  win.setTooltip(53, str('STR_BRIDGE_TYPE_LIST'));
   mgr.add(win);
   return win;
 }

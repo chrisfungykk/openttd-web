@@ -8,6 +8,7 @@
  * timetabled one are the same number but not the same promise.
  */
 
+import { str } from '../lang/strings';
 import { PixWindow, type PixWindowManager } from './window';
 import { vbox, hbox, label, textBtn, panel } from './widget';
 import {
@@ -69,10 +70,10 @@ export function openTimetable(
 
     const root = vbox([
       hbox([
-        label('Timetable', { minWidth: NAME_W, minHeight: 14 }),
-        label('Scheduled', { minWidth: SCHED_W, minHeight: 14 }),
+        label(str('STR_TIMETABLE'), { minWidth: NAME_W, minHeight: 14 }),
+        label(str('STR_SCHEDULED'), { minWidth: SCHED_W, minHeight: 14 }),
       ], { space: 2 }),
-      ...(rowWidgets.length > 0 ? rowWidgets : [label('No orders', { minWidth: NAME_W, minHeight: ROW_H })]),
+      ...(rowWidgets.length > 0 ? rowWidgets : [label(str('STR_NO_ORDERS'), { minWidth: NAME_W, minHeight: ROW_H })]),
       panel({ id: LIST, minWidth: NAME_W + SCHED_W, minHeight: 2 }),
       ...timetableSummary(d.legs, d.lateness, d.autofill)
         .map((s) => label(s, { minWidth: NAME_W, minHeight: 14 })),
@@ -83,9 +84,9 @@ export function openTimetable(
         textBtn(CLEAR_SPEED, btns.clearSpeed ? 'Clear speed' : '·Clear speed', { minWidth: 96, minHeight: 18 }),
       ], { space: 2 }),
       hbox([
-        textBtn(RESET_LATENESS, 'Reset lateness', { minWidth: 108, minHeight: 18 }),
+        textBtn(RESET_LATENESS, str('STR_RESET_LATENESS'), { minWidth: 108, minHeight: 18 }),
         textBtn(AUTOFILL, d.autofill ? '▣ Autofill' : 'Autofill', { minWidth: 88, minHeight: 18 }),
-        textBtn(START_DATE, 'Start date', { minWidth: 88, minHeight: 18 }),
+        textBtn(START_DATE, str('STR_START_DATE'), { minWidth: 88, minHeight: 18 }),
       ], { space: 2 }),
     ], { space: 2, pad: [3, 3, 3, 3] });
 
@@ -93,7 +94,7 @@ export function openTimetable(
   };
 
   let current = build();
-  const win = new PixWindow(current.root, { title: 'Timetable', persistKey: 'timetable' });
+  const win = new PixWindow(current.root, { title: str('STR_TIMETABLE'), persistKey: 'timetable' });
 
   const apply = (): void => {
     current = build();
@@ -110,10 +111,10 @@ export function openTimetable(
       win.onClick(ROW_BASE + i, () => { selected = i; apply(); });
       win.setTooltip(ROW_BASE + i, r.timetabled ? 'Timetabled' : 'Estimated from the last run');
     });
-    win.setTooltip(CHANGE_TIME, 'Add a second to the selected leg');
-    win.setTooltip(CLEAR_TIME, 'Clear the selected leg’s time');
-    win.setTooltip(AUTOFILL, 'Fill the timetable from the times the vehicle takes');
-    win.setTooltip(RESET_LATENESS, 'Declare this vehicle on time');
+    win.setTooltip(CHANGE_TIME, str('STR_ADD_A_SECOND_TO_THE_SELECTED'));
+    win.setTooltip(CLEAR_TIME, str('STR_CLEAR_THE_SELECTED_LEGS_TIME'));
+    win.setTooltip(AUTOFILL, str('STR_FILL_THE_TIMETABLE_FROM_THE_TIMES'));
+    win.setTooltip(RESET_LATENESS, str('STR_DECLARE_THIS_VEHICLE_ON_TIME'));
     win.onClick(CHANGE_TIME, () => {
       if (selected === null || !current.btns.changeTime) return;
       const { order, wait } = rowToOrder(selected);

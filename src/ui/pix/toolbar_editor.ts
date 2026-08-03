@@ -5,6 +5,7 @@
  * tools via the tool FSM.
  */
 
+import { str } from '../lang/strings';
 import { PixWindow, type PixWindowManager } from './window';
 import { vbox, hbox, label, textBtn } from './widget';
 
@@ -27,7 +28,7 @@ export function openEditorToolbar(mgr: PixWindowManager, hooks: EditorToolbarHoo
   let indSpec = 0;
   const root = vbox(
     [
-      label('Scenario Editor', { minWidth: 168, minHeight: 14 }),
+      label(str('STR_SCENARIO_EDITOR'), { minWidth: 168, minHeight: 14 }),
       hbox([tb(1, hooks.isEditor() ? 'Editor: ON' : 'Editor: OFF', 168)], { space: 2 }),
       hbox([tb(2, 'Place town'), tb(3, 'Place industry', 104)], { space: 2 }),
       hbox([tb(4, `Industry: ${EDITOR_INDUSTRY_SPECS[0]}`, 168)], { space: 2 }),
@@ -39,7 +40,7 @@ export function openEditorToolbar(mgr: PixWindowManager, hooks: EditorToolbarHoo
     ],
     { space: 2, pad: [3, 3, 3, 3] },
   );
-  const win = new PixWindow(root, { title: 'Scenario Editor', x: 20, y: 120 });
+  const win = new PixWindow(root, { title: str('STR_SCENARIO_EDITOR'), x: 20, y: 120 });
   win.onClick(1, () => hooks.submit('set_editor_mode', { on: hooks.isEditor() ? 0 : 1 }));
   win.onClick(2, () => hooks.setTool('place_town'));
   win.onClick(3, () => hooks.setTool('place_industry', { spec: indSpec }));

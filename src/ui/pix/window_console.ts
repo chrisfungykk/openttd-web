@@ -11,6 +11,7 @@
  * paint surface — same information, same order.
  */
 
+import { str } from '../lang/strings';
 import { PixWindow, type PixWindowManager } from './window';
 import { vbox, label, inset } from './widget';
 import type { TextFocus } from './text_focus';
@@ -53,7 +54,7 @@ export function openConsole(
     );
   };
 
-  const win = new PixWindow(build(), { title: 'Console', x: 60, y: 60 });
+  const win = new PixWindow(build(), { title: str('STR_CONSOLE'), x: 60, y: 60 });
 
   /**
    * Rebuild this window's content.

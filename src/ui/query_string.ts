@@ -13,6 +13,7 @@
  *   src/window.cpp:2564-2629      (Window::HandleEditBoxKey)
  */
 
+import { str } from './lang/strings';
 import { CharSetFilter, KeyPressResult, Textbuf } from './textbuf';
 
 /** `QueryStringFlag` (textbuf_gui.h:18-25). */
@@ -201,13 +202,13 @@ export interface RenameTarget {
  * for all nine other targets, or silently lose sign deletion.
  */
 export const RENAME_TARGETS: Readonly<Record<string, RenameTarget>> = {
-  station: { caption: 'Rename station', maxSize: MAX_LENGTH.STATION_NAME, command: 'rename_station', canMove: true },
-  waypoint: { caption: 'Rename waypoint', maxSize: MAX_LENGTH.STATION_NAME, command: 'rename_waypoint', canMove: true },
-  town: { caption: 'Rename town', maxSize: MAX_LENGTH.TOWN_NAME, command: 'rename_town' },
-  depot: { caption: 'Rename depot', maxSize: MAX_LENGTH.DEPOT_NAME, command: 'rename_depot' },
-  engine: { caption: 'Rename engine type', maxSize: MAX_LENGTH.ENGINE_NAME, command: 'rename_engine' },
-  vehicle: { caption: 'Rename vehicle', maxSize: MAX_LENGTH.VEHICLE_NAME, command: 'rename_vehicle' },
-  company: { caption: 'Company name', maxSize: MAX_LENGTH.COMPANY_NAME, command: 'rename_company' },
-  president: { caption: 'President name', maxSize: MAX_LENGTH.PRESIDENT_NAME, command: 'rename_president' },
-  group: { caption: 'Rename group', maxSize: MAX_LENGTH.GROUP_NAME, command: 'rename_group' },
+  station: { caption: str('STR_RENAME_STATION'), maxSize: MAX_LENGTH.STATION_NAME, command: 'rename_station', canMove: true },
+  waypoint: { caption: str('STR_RENAME_WAYPOINT'), maxSize: MAX_LENGTH.STATION_NAME, command: 'rename_waypoint', canMove: true },
+  town: { caption: str('STR_RENAME_TOWN'), maxSize: MAX_LENGTH.TOWN_NAME, command: 'rename_town' },
+  depot: { caption: str('STR_RENAME_DEPOT'), maxSize: MAX_LENGTH.DEPOT_NAME, command: 'rename_depot' },
+  engine: { caption: str('STR_RENAME_ENGINE_TYPE'), maxSize: MAX_LENGTH.ENGINE_NAME, command: 'rename_engine' },
+  vehicle: { caption: str('STR_RENAME_VEHICLE'), maxSize: MAX_LENGTH.VEHICLE_NAME, command: 'rename_vehicle' },
+  company: { caption: str('STR_COMPANY_NAME'), maxSize: MAX_LENGTH.COMPANY_NAME, command: 'rename_company' },
+  president: { caption: str('STR_PRESIDENT_NAME'), maxSize: MAX_LENGTH.PRESIDENT_NAME, command: 'rename_president' },
+  group: { caption: str('STR_RENAME_GROUP'), maxSize: MAX_LENGTH.GROUP_NAME, command: 'rename_group' },
 };

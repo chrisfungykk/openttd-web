@@ -3,6 +3,7 @@
  * industry view (industry_gui.cpp). Pure presentation: the app computes the rows.
  */
 
+import { str } from '../lang/strings';
 import { PixWindow, type PixWindowManager } from './window';
 import { vbox, label } from './widget';
 import type { NWidgetPart } from './types';
@@ -22,7 +23,7 @@ export function openIndustryView(
       { space: 2, pad: [3, 3, 3, 3] },
     );
   };
-  const win = new PixWindow(build(), { title: 'Industry', x: 200, y: 110 });
+  const win = new PixWindow(build(), { title: str('STR_INDUSTRY_VIEW_CAPTION'), x: 200, y: 110 });
   win.refresh = (): void => win.applyContent(build());
   mgr.add(win);
   return win;

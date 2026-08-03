@@ -7,6 +7,7 @@
  * the ones the script's mask offered.
  */
 
+import { str } from '../lang/strings';
 import { PixWindow, type PixWindowManager } from './window';
 import { vbox, hbox, label, textBtn } from './widget';
 import type { GoalRow, QuestionView } from '../gs_windows';
@@ -39,10 +40,10 @@ export function openGoals(mgr: PixWindowManager, hooks: GoalsHooks): PixWindow {
 
     const root = vbox([
       hbox([
-        label('Goal', { minWidth: TEXT_W, minHeight: 14 }),
-        label('Progress', { minWidth: PROGRESS_W, minHeight: 14 }),
+        label(str('STR_GOAL'), { minWidth: TEXT_W, minHeight: 14 }),
+        label(str('STR_PROGRESS'), { minWidth: PROGRESS_W, minHeight: 14 }),
       ], { space: 2 }),
-      ...(listed.length > 0 ? listed : [label('No goals', { minWidth: TEXT_W, minHeight: 16 })]),
+      ...(listed.length > 0 ? listed : [label(str('STR_NO_GOALS'), { minWidth: TEXT_W, minHeight: 16 })]),
       label(hooks.summary(), { minWidth: TEXT_W + PROGRESS_W, minHeight: 14 }),
     ], { space: 2, pad: [3, 3, 3, 3] });
 
@@ -50,7 +51,7 @@ export function openGoals(mgr: PixWindowManager, hooks: GoalsHooks): PixWindow {
   };
 
   let current = build();
-  const win = new PixWindow(current.root, { title: 'Goals', persistKey: 'goals' });
+  const win = new PixWindow(current.root, { title: str('STR_GOALS'), persistKey: 'goals' });
 
   const apply = (): void => {
     current = build();

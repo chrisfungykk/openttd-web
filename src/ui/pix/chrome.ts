@@ -12,6 +12,8 @@
  * Pure geometry — unit-testable without a canvas.
  */
 
+import { str } from '../lang/strings';
+
 /** Chrome widget ids (negative — content ids are non-negative). */
 export const CHROME_CLOSE = -1;
 export const CHROME_SHADE = -2;
@@ -66,7 +68,7 @@ export function chromeBoxes(
   const pad = Math.floor((TITLE_H - BOX) / 2);
   const cy = y + pad;
   const out: ChromeBox[] = [
-    { id: CHROME_CLOSE, x: x + pad, y: cy, w: BOX, h: BOX, glyph: '×', tooltip: 'Close window' },
+    { id: CHROME_CLOSE, x: x + pad, y: cy, w: BOX, h: BOX, glyph: '×', tooltip: str('STR_CLOSE_WINDOW') },
   ];
   // Right group, laid out inward from the right edge: sticky, defsize, shade.
   let rx = x + w - pad - BOX;
@@ -74,12 +76,12 @@ export function chromeBoxes(
     id: CHROME_STICKY,
     x: rx, y: cy, w: BOX, h: BOX,
     glyph: o.sticky ? '📌' : '⚲',
-    tooltip: 'Pin window (ctrl-click: remember)',
+    tooltip: str('STR_PIN_WINDOW'),
   });
   rx -= BOX + 1;
   out.push({
     id: CHROME_DEFSIZE, x: rx, y: cy, w: BOX, h: BOX,
-    glyph: '▫', tooltip: 'Default size',
+    glyph: '▫', tooltip: str('STR_DEFAULT_SIZE'),
   });
   rx -= BOX + 1;
   out.push({
@@ -94,7 +96,7 @@ export function chromeBoxes(
       w: RESIZE_W,
       h: RESIZE_W,
       glyph: '◢',
-      tooltip: 'Resize window',
+      tooltip: str('STR_RESIZE_WINDOW'),
     });
   }
   return out;
