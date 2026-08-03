@@ -35,9 +35,11 @@ describe('airport layouts', () => {
   });
 
   it('airportCapacity = terminals + helipads (min 1)', () => {
+    // Q1 renumbered these ids to upstream's AirportTypes (spec 93 §4):
+    // International moved 3 → 4 and Heliport 5 → 2.
     expect(airportCapacity(0)).toBe(3); // Small 2+1
-    expect(airportCapacity(3)).toBe(8); // International 6+2
-    expect(airportCapacity(5)).toBe(1); // Heliport 0+1 → min 1
+    expect(airportCapacity(4)).toBe(8); // International 6+2
+    expect(airportCapacity(2)).toBe(1); // Heliport 0+1 → min 1
   });
 });
 

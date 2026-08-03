@@ -30,10 +30,12 @@ describe('V6b catchment radii', () => {
   });
 
   it('airport catchment varies per spec (small < intl, clamped ≤10)', () => {
+    // Q1 (spec 93 §4): International is id 4 now, and there are ten types.
     expect(airportCatchment(0)).toBe(4); // Small
-    expect(airportCatchment(3)).toBe(8); // International
-    expect(airportCatchment(3)).toBeGreaterThan(airportCatchment(0));
-    for (let id = 0; id < 7; id++) expect(airportCatchment(id)).toBeLessThanOrEqual(10);
+    expect(airportCatchment(4)).toBe(8); // International
+    expect(airportCatchment(4)).toBeGreaterThan(airportCatchment(0));
+    // The intercontinental's raw catchment is 10 — the clamp's exact boundary.
+    for (let id = 0; id < 10; id++) expect(airportCatchment(id)).toBeLessThanOrEqual(10);
   });
 
   it('flag-off uses CA_TRAIN; flag-on uses the per-type radius', () => {

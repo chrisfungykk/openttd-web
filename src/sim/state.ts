@@ -812,6 +812,11 @@ export class GameState {
     // station would have a `grain` entry and no `wheat` one, and its farms
     // could never deliver (spec 79 §1).
     this.stationManager.climate = this.landscape;
+    // Q1 (spec 93 §5): the *vehicle* rosters are climate-gated by the same
+    // flag. `EngineInfo::climates` has been carried by all three tables since
+    // they were ported and read by nothing — a toyland map offered steam
+    // engines that upstream never lists there.
+    this.trainManager.enableClimateEngines(this.landscape);
   }
 
   /** Turn aircraft crashes on (P4g) — opt-in, dedicated crash RNG. */

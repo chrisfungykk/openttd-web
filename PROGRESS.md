@@ -7042,3 +7042,117 @@ to blocking is a Q10 question, not a Q0 one.
 
 Gate: typecheck · lint · 3261/3261 · determinism 3/3 · build. No source
 changes, so no new oracles and no determinism movement.
+
+## Q1 — NewGRF load-wiring + registries (v0.86.0-q1, 2026-08-03)
+
+Roadmap v5 shipped nine Action 0 feature parsers. Every one of them was
+correct and **none of them was reachable from gameplay** — the only caller of
+any `scan*Specs` in the tree was a test. Q1 is the boundary that was missing,
+plus the four gaps that boundary exposed. Spec
+`docs/spec/93-newgrf-load-wiring.md`.
+
+**The disable flag now has a reader.** Z1 added `grfDisabled` to all eight
+registries and said, correctly, that nothing should read it until there was a
+load path to read it in. `newgrf_load.ts` is that path: `GrfErrorList` with
+upstream's dedup-by-`nfo_line` rule (newgrf.cpp:148-152 — `find` then
+`emplace`, so the *first* error on a line wins and a property list that trips
+repeatedly reports once), `ChangeInfoResult` as the enum our booleans were
+encoding all along, and `handleChangeInfoResult` mapping it exactly as
+act0.cpp:112-139 does. The one asymmetry worth naming: `CIR_UNKNOWN` stamps
+`param_value[1] = property` and `CIR_INVALID_ID` does not, because an invalid
+id has no offending property to blame — a test pins that rather than letting a
+later tidy-up "fix" it.
+
+**The manager window shows the errors** (P1's deferral, which was waiting for
+exactly this). `GrfConfig` carries `errors`, and `grfErrorRows` formats
+upstream's messages with upstream's parameter numbering — `{4:HEX}` is the
+property, `{3:NUM}` the sprite line. Our train decode stops at the first
+unknown property without recording *which*, so that path reports property 0;
+rather than print a plausible-looking `0x00`, the formatter omits the number
+and says so. The feature scanners report properly.
+
+**Road stops, feature 0x14** — the ninth parser, built to Z1's instruction:
+`grfDisabled` from the first commit, prop 0x16 covered. Three findings, all
+upstream's:
+
+- **The property family ends at 0x16, not 0x1A.** The plan said 0x08..0x1A;
+  `RoadStopChangeInfo` (act0_roadstops.cpp:90-178) has no 0x17-0x1A, so those
+  land in `CIR_UNKNOWN` and disable — which is right for a GRF written against
+  a newer spec. Two tests assert that.
+- **Props 0x13/0x14 read past their array on purpose.** `bridgeable_info` is
+  `std::array<..., 6>` and the declared tile count may exceed it; upstream
+  reads every byte and stores six (`} else { buf.ReadByte(); }`, :145-148).
+  Reading fewer would desynchronise the stream, so the oracle checks a
+  following property still lands after a 9-tile overflow.
+- **0x16 *is* in the ignore table here.** Z1 pinned that houses and industry
+  tiles omit their badge case while objects and industries carry theirs; road
+  stops carry theirs too, so a badge list on an unallocated road-stop id must
+  not disable the GRF. Tested against exactly that case.
+
+**Cross-GRF id translation.** `OverrideManager` ports `OverrideManagerBase`
+(newgrf_commons.h:198-227) with its real field names (`maxEntities`, not
+`max_new_entities`) — allocation starts at `maxOffset` so originals keep their
+ids, and the same local id from two GRFs is two entities. The interesting part
+is that the six derived managers **do not agree**, and the differences are
+load-bearing: House, IndustryTile, Airport and AirportTile all run the claim
+loop, but **only House omits `enabled = false`** on the overridden original
+(a house override replaces the graphics of a house that stays in rotation; an
+overridden industry tile is withdrawn). Industry has no loop at all — it
+resolves first and finishes by *enabling*. Object has no loop either and
+defaults its substitute to `OBJECT_TRANSMITTER` rather than reading one from
+the spec, plus `CheckValidNewID` rejects 0xFF. All of that is in the spec and
+under test.
+
+**The airport table was wrong in a way that could not be fixed by editing the
+table.** B7 shipped seven entries in an order of our own; upstream has ten, and
+**our Metropolitan sat on upstream's Heliport id**. Renumbering alone would
+have been a silent save corruption, because the ids are load-bearing in three
+places: `FTA_BY_TYPE` is positional, the air toolbar sends `{ type: i }`
+positionally, and `WaterAirManager.airportType` is *saved*. So the renumber
+ships with save **v13** and a remap: `restoreState` takes the loaded version
+and rewrites pre-v13 ids through `LEGACY_AIRPORT_ID_REMAP`. A round-trip
+oracle forges a v12 save holding the old Metropolitan id and asserts it loads
+as a 6x6 Metropolitan rather than a 1x1 Heliport with aircraft parked on tiles
+the spec says do not exist.
+
+The table also gained upstream's real `min_year`/`max_year`/`noise`/
+`maint_cost`, so airports are now year-gated — a 1930 game offers only the
+country airfield, and that airfield *closes* in 1959 rather than staying
+available forever. The toolbar reads `availableAirports(year)` instead of a
+hand-kept name list, which is what let the two orders drift apart unnoticed in
+the first place; widget ids are now the airport type, not a list index, so a
+filtered list still dispatches correctly. Intercontinental, helistation and
+oil rig have no FTA graph of their own yet and borrow the nearest — named as
+an approximation in both the code and the spec, not claimed as parity.
+
+**Per-climate rosters.** All three roster tables have carried
+`EngineInfo::climates` since they were ported and **nothing has ever read it**,
+so a toyland map offered steam engines upstream never lists there. The test
+lands at `isEngineBuildable`, the shared gate for purchase and autoreplace,
+with the landscape as an **optional** argument — omitting it is byte-identical
+to before, which is what keeps the determinism corpus stable, and
+`GameState.enableClimateRosters()` now turns it on alongside the industry and
+station rosters it already flipped. `buyVehicle` deliberately calls
+`engineInClimate` rather than `isEngineBuildable`: the latter also gates on
+introduction date, which `buyVehicle` has never done, and slipping that in
+would be a real behaviour change wearing a climate change's clothes.
+
+**GRF string ids** resolve through `mapGrfStringId`'s three ranges
+(0xD800-0xFFFF general, 0xD000-0xD7FF callback with the 0x400 bit masked out,
+everything else an original-TTD reference) in a two-phase pass, because a name
+property may reference an Action 4 string appearing *later* in the same file.
+`TTDPStringIDToOTTDStringIDMapping`'s table is not ported — there is no TTD
+string table here to map into — so such a reference resolves to a visible
+marker rather than silently blank.
+
+Five existing tests needed updating and all five were the renumber's honest
+fallout (airport capacity/catchment ids, the FTA table length, and K1's
+`SAVE_VERSION === 12`, now a `>=` since the assertion was about K1's fields
+surviving a round trip, not about the version number).
+
+Gate: typecheck · lint · **70 new Q1 tests** · full suite 3331/3331 ·
+determinism 3/3 · build. Save v13.
+
+**Deferred to Q3, deliberately:** applying the resolved house / industry /
+airport / object specs to live gameplay. Q1 stops at loadable, translated and
+named. Road-stop rendering and the class picker are Q6.

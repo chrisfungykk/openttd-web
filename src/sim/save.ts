@@ -65,7 +65,13 @@ import type { DisasterManagerSave } from './disasters';
 // company's `blockPreview` counter (absent = 0), and the subsidy manager's
 // `variantsEnabled` flag + each `Subsidy`'s optional `srcIsTown`/`dstIsTown`
 // (absent = the pre-K4 industry-only shape). A v12 save simply lacks them.
-export const SAVE_VERSION = 12;
+// v13 (Q1): airport type ids renumbered to upstream's `AirportTypes`
+// (spec 93 §4). No new *field* — the meaning of an existing one changed, which
+// is exactly what a version bump is for. `WaterAirManager.restoreState` takes
+// the loaded version and remaps `airportType` through
+// `LEGACY_AIRPORT_ID_REMAP` below v13; without it a saved Metropolitan (old 2)
+// would load as a Heliport (new 2) and shrink from 6×6 to 1×1.
+export const SAVE_VERSION = 13;
 /** Oldest save version this build can load. */
 const MIN_SAVE_VERSION = 4;
 
@@ -685,7 +691,8 @@ export function loadGame(bytes: Uint8Array): Simulation {
   }
 
   // Ships + aircraft (P13c) + water/air breakdown flags (P4f)
-  if (data.waterAirMeta) s.waterAir.restoreState(data.waterAirMeta);
+  // The version is passed so pre-v13 airport type ids get remapped (spec 93 §4).
+  if (data.waterAirMeta) s.waterAir.restoreState(data.waterAirMeta, data.version);
   for (const shd of data.ships ?? []) {
     const spec = SHIP_ENGINES.find((e) => e.id === shd['engineId']);
     if (!spec) continue;

@@ -32,7 +32,10 @@ import {
   changeServiceInterval, isValidVehicleName, refitCost, refitCostFactor, refitMask,
 } from './vehicle_manage';
 import { DEFAULT_GROUP } from './groups';
-import { AIRPORT_SPECS, airportCapacity, airportCatchment } from './data/airports';
+import {
+  AIRPORT_SPECS, airportCapacity, airportCatchment, remapLegacyAirportId,
+  SAVE_VERSION_AIRPORT_RENUMBER,
+} from './data/airports';
 import { AirportBlocks, BLOCK_AIRPORT_BUSY, BLOCK_NONE, AHeading } from './data/airport_fta';
 // S3 (spec 57): the FTA movement driver.
 import {
@@ -472,7 +475,14 @@ export class WaterAirManager {
       timetablesEnabled: this.timetablesEnabled,
     };
   }
-  restoreState(st: WaterAirManagerState): void {
+  /**
+   * `saveVersion` is the version the file was written at. It exists for one
+   * reason: Q1 renumbered airport type ids to upstream's `AirportTypes`
+   * (spec 93 §4), and `airportType` is a *saved* map of station → type. Below
+   * `SAVE_VERSION_AIRPORT_RENUMBER` the stored ids are B7's order and must be
+   * remapped, or a saved Metropolitan loads as a 1×1 Heliport.
+   */
+  restoreState(st: WaterAirManagerState, saveVersion = Number.MAX_SAFE_INTEGER): void {
     this.breakdownsEnabled = st.breakdownsEnabled ?? false;
     this.breakdownSeed = st.breakdownSeed ?? 0;
     this.bdTick = st.bdTick ?? 0;
@@ -492,7 +502,12 @@ export class WaterAirManager {
       this._crashRng = null;
     }
     // E1: airport layout types + FSM-depth flag (?? defaults for pre-v6 saves).
-    this.airportType = new Map(st.airportType ?? []);
+    // Q1: pre-renumber saves carry B7's type ids — remap them (spec 93 §4).
+    this.airportType = new Map(
+      saveVersion < SAVE_VERSION_AIRPORT_RENUMBER
+        ? (st.airportType ?? []).map(([station, type]) => [station, remapLegacyAirportId(type)] as [number, number])
+        : (st.airportType ?? []),
+    );
     this.airportFsmDepthEnabled = st.airportFsmDepthEnabled ?? false;
     this.airportFtaEnabled = st.airportFtaEnabled ?? false;
     this.timetablesEnabled = st.timetablesEnabled ?? false;

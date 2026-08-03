@@ -11,6 +11,7 @@ import {
   type GrfConfig, type GrfConfigList,
 } from '../sim/newgrf_manager';
 import { GrfParamType, paramValueLabel, type GrfParamInfo } from '../sim/newgrf_act14';
+import { GrfErrorSeverity, type GrfLoadError } from '../sim/newgrf_load';
 
 /** One row of the GRF list. */
 export interface GrfRow {
@@ -110,6 +111,61 @@ export function grfButtons(list: GrfConfigList, selected: number | null): GrfBut
   };
 }
 
+/**
+ * One line of the error pane, already formatted.
+ *
+ * Q1 (spec 93 §1) closes P1's deferral: the manager window had a status column
+ * saying "Disabled" and nothing that said why. Upstream's messages are
+ * `STR_NEWGRF_ERROR_UNKNOWN_PROPERTY` ("Unknown Action 0 property {4:HEX}
+ * (sprite {3:NUM})") and `STR_NEWGRF_ERROR_INVALID_ID` ("Attempt to use
+ * invalid ID (sprite {3:NUM})"), wrapped by a severity string
+ * (english.txt:3610-3613, :3627-3628).
+ */
+export interface GrfErrorRow {
+  severity: GrfErrorSeverity;
+  /** e.g. "Fatal" — the severity's own label. */
+  severityText: string;
+  /** The message with its parameters substituted. */
+  text: string;
+}
+
+const SEVERITY_TEXT: readonly string[] = ['Info', 'Warning', 'Error', 'Fatal'];
+
+/**
+ * Upstream's message text for the ids we can raise. Kept here rather than
+ * inlined at the call site so Q7's localization sweep has one place to move.
+ */
+function errorText(e: GrfLoadError): string {
+  const hex = `0x${e.params[1].toString(16).toUpperCase().padStart(2, '0')}`;
+  switch (e.stringId) {
+    case 'STR_NEWGRF_ERROR_UNKNOWN_PROPERTY':
+      // param[1] === 0 means our train decode did not capture which property
+      // (see makeGrfConfig) — say so rather than printing a false "0x00".
+      return e.params[1] === 0
+        ? `Unknown Action 0 property (sprite ${e.params[0]})`
+        : `Unknown Action 0 property ${hex} (sprite ${e.params[0]})`;
+    case 'STR_NEWGRF_ERROR_INVALID_ID':
+      return `Attempt to use invalid ID (sprite ${e.params[0]})`;
+    case 'STR_NEWGRF_ERROR_TOO_MANY_NEWGRFS_LOADED':
+      return 'Too many NewGRFs are loaded';
+    case 'STR_NEWGRF_ERROR_READ_BOUNDS':
+      return `Read past end of pseudo-sprite (sprite ${e.params[0]})`;
+    case 'STR_NEWGRF_ERROR_UNEXPECTED_SPRITE':
+      return `Unexpected sprite (sprite ${e.params[0]})`;
+    default:
+      return e.stringId;
+  }
+}
+
+/** The error pane for one GRF — empty for a clean file. */
+export function grfErrorRows(config: GrfConfig): GrfErrorRow[] {
+  return config.errors.map((e) => ({
+    severity: e.severity,
+    severityText: SEVERITY_TEXT[e.severity] ?? 'Unknown',
+    text: errorText(e),
+  }));
+}
+
 /** The summary line under the list. */
 export function grfSummary(list: GrfConfigList): string {
   const n = list.items.length;
@@ -119,5 +175,5 @@ export function grfSummary(list: GrfConfigList): string {
   return `${n} NewGRF${n === 1 ? '' : 's'} loaded${suffix} — later entries override earlier ones`;
 }
 
-export { GrfStatus };
+export { GrfStatus, GrfErrorSeverity };
 export type { GrfConfig, GrfConfigList };

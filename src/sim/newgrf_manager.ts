@@ -13,6 +13,7 @@ import {
   type GrfStaticInfo, type GrfParamInfo,
 } from './newgrf_act14';
 import { RAIL_ENGINES, type RailEngineSpec } from './data/rail_engines';
+import { GrfErrorList, GrfErrorSeverity, type GrfLoadError } from './newgrf_load';
 
 /** `GRFStatus` (newgrf_config.h:33-38). */
 export enum GrfStatus {
@@ -37,6 +38,13 @@ export interface GrfConfig {
   staticInfo: GrfStaticInfo;
   /** The GRF's parameter dwords. */
   params: number[];
+  /**
+   * Q1 (spec 93 §1): `GRFConfig::errors` (newgrf_config.h:167) — what
+   * `DisableGrf` recorded, deduplicated by source line. Empty for a clean GRF.
+   * The manager window shows these, which is what P1 deferred until there was
+   * something to show.
+   */
+  errors: GrfLoadError[];
 }
 
 /**
@@ -67,6 +75,17 @@ export function makeGrfConfig(data: Uint8Array, filename: string): GrfConfig {
   const info = parseGrf(data, RAIL_ENGINES);
   const a14 = findAction14(data);
   const staticInfo = a14 ? parseAction14(a14) : emptyStaticInfo();
+
+  // Q1: a rejected decode now records *why*, not just that it happened. Our
+  // train decode stops at the first unknown property without reporting which
+  // one, so the property parameter is 0 here — the message shape is upstream's
+  // and the number is the honest "not captured" rather than a guess. The
+  // feature scanners in `newgrf_load.ts` report their property number properly.
+  const errors = new GrfErrorList();
+  if (info.disabled) {
+    errors.add(GrfErrorSeverity.Fatal, 0, 'STR_NEWGRF_ERROR_UNKNOWN_PROPERTY');
+  }
+
   return {
     data,
     filename,
@@ -77,6 +96,7 @@ export function makeGrfConfig(data: Uint8Array, filename: string): GrfConfig {
     info,
     staticInfo,
     params: setParameterDefaults(staticInfo),
+    errors: errors.errors,
   };
 }
 

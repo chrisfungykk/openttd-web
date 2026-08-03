@@ -53,6 +53,12 @@ export { IndustryManager, Industry, Economy, isIndustryTile, INDUSTRY_PRODUCE_TI
 export { INDUSTRY_SPECS } from './data/industries';
 export { WaterAirManager, Ship, Aircraft, VState, resetWaterAirIds, stationTypeAt } from './watervehicles';
 export { SHIP_ENGINES, AIRCRAFT_ENGINES } from './data/water_air_engines';
+// Q1: the airport table is now year-gated, so the build toolbar needs it —
+// through the public index, since `src/ui/pix` may not reach into sim internals.
+export {
+  AIRPORT_SPECS, availableAirports, isAirportAvailable, airportCapacity, airportCatchment,
+  type AirportSpec,
+} from './data/airports';
 export { LinkGraph, FleetManager, DistributionMode } from './linkgraph';
 export { CARGO_SPECS, transportedGoodsIncome, CARGO_AGING_TICKS } from './data/cargo';
 export {

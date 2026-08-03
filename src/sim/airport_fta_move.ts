@@ -23,13 +23,28 @@ import {
 export { AHeading, BLOCK_NONE };
 
 /**
- * Airport type id → its FTA graph, in `AIRPORT_SPECS` order
- * (data/airports.ts:18-26): Small, City, Metropolitan, International,
- * Commuter, Heliport, Helidepot. "Small" is upstream's *country* airfield.
+ * Airport type id → its FTA graph, in `AIRPORT_SPECS` order.
+ *
+ * **Q1 reordered this** with the table (spec 93 §4): the ids are now upstream's
+ * `AirportTypes` (airport.h:28-44), so the array reads Small, City, Heliport,
+ * Metropolitan, International, Commuter, Helidepot, Intercontinental,
+ * Helistation, Oil rig. "Small" is upstream's *country* airfield.
+ *
+ * The last three have no graph of their own yet. Upstream's
+ * `_airportfta_intercontinental`, `_airportfta_helistation` and
+ * `_airportfta_oilrig` are separate tables; until they are transcribed, each
+ * borrows the nearest existing graph — intercontinental the international one
+ * (same shape, more terminals), helistation and oil rig the heliport's. That
+ * is an approximation and is named as one: an intercontinental airport will
+ * accept aircraft and route them correctly, but through 6 terminals rather
+ * than 8, and the oil rig's single helipad is upstream's shape anyway.
  */
 export const FTA_BY_TYPE: readonly (readonly FtaRow[])[] = [
-  COUNTRY_FTA, CITY_FTA, METROPOLITAN_FTA, INTERNATIONAL_FTA,
-  COMMUTER_FTA, HELIPORT_FTA, HELIDEPOT_FTA,
+  COUNTRY_FTA, CITY_FTA, HELIPORT_FTA, METROPOLITAN_FTA,
+  INTERNATIONAL_FTA, COMMUTER_FTA, HELIDEPOT_FTA,
+  INTERNATIONAL_FTA, // 7 intercontinental — approximated, see above
+  HELIPORT_FTA, // 8 helistation
+  HELIPORT_FTA, // 9 oil rig
 ];
 
 /** The graph for an airport type, falling back to the country airfield. */

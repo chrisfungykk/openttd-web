@@ -66,6 +66,47 @@ export interface RenewEngine {
   refitMask: readonly string[];
   /** The engine's own default cargo (null = no capacity). */
   defaultCargo: string | null;
+  /**
+   * Q1 (spec 93 §5): `EngineInfo::climates` (engine_type.h:204) — the
+   * `LandscapeTypes` bitmask from `table/engines.h`. Bit `1 << landscape`,
+   * with `Temperate = 0, Arctic = 1, Tropic = 2, Toyland = 3`
+   * (landscape_type.h:16-22).
+   *
+   * All three roster tables have carried this mask since they were ported, and
+   * nothing has ever read it. Optional here so that a caller not passing a
+   * landscape behaves exactly as before — see `isEngineBuildable`.
+   */
+  climates?: number;
+}
+
+/** `LandscapeType` (landscape_type.h:16-22) as the bit index it is. */
+export enum EngineLandscape {
+  Temperate = 0,
+  Arctic = 1,
+  Tropic = 2,
+  Toyland = 3,
+}
+
+/** Our string landscape names → the bit index `climates` is keyed by. */
+export const LANDSCAPE_BIT: Readonly<Record<string, number>> = {
+  temperate: EngineLandscape.Temperate,
+  arctic: EngineLandscape.Arctic,
+  tropic: EngineLandscape.Tropic,
+  toyland: EngineLandscape.Toyland,
+};
+
+/**
+ * The climate test on its own (`climates.Test(landscape)`, engine.cpp:148),
+ * for callers that want it without `isEngineBuildable`'s date and type gates.
+ *
+ * An undefined mask or an unrecognised landscape name passes: "we don't know
+ * this engine's climates" must not read as "available nowhere".
+ */
+export function engineInClimate(climates: number | undefined, landscape: string): boolean {
+  if (climates === undefined) return true;
+  const bit = LANDSCAPE_BIT[landscape];
+  if (bit === undefined) return true;
+  return (climates & (1 << bit)) !== 0;
 }
 
 /** The vehicle properties the replacement decision reads. */
@@ -98,9 +139,25 @@ export function enginesHaveCargoInCommon(a: RenewEngine, b: RenewEngine): boolea
  * IsEngineBuildable (engine.cpp:1246-1280), reduced to the checks that exist
  * here: same vehicle type and past the introduction date. (Company availability
  * and the rail/road-type availability sets are single-company no-ops.)
+ *
+ * Q1 adds the climate test upstream applies at `engine.cpp:148`, `:701` and
+ * `:788`:
+ *
+ *     this->info.climates.Test(_settings_game.game_creation.landscape)
+ *
+ * **`landscape` is optional, and omitting it skips the test.** That is the
+ * opt-in: every existing caller keeps its exact behaviour and the determinism
+ * corpus is untouched, while a caller that passes a landscape gets upstream's
+ * roster. Passing a landscape when an engine has no `climates` mask also
+ * skips — the mask is data we may not have for a GRF-defined engine, and
+ * "unknown" must not mean "unavailable everywhere".
  */
-export function isEngineBuildable(e: RenewEngine, type: GroupVehicleType, dateDays: number): boolean {
-  return e.type === type && dateDays >= e.introDate;
+export function isEngineBuildable(
+  e: RenewEngine, type: GroupVehicleType, dateDays: number, landscape?: string,
+): boolean {
+  if (e.type !== type || dateDays < e.introDate) return false;
+  if (landscape === undefined) return true;
+  return engineInClimate(e.climates, landscape);
 }
 
 /**

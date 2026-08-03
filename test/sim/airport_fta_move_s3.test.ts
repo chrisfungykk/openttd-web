@@ -19,15 +19,17 @@ import {
 
 describe('S3 airport FTA driver — graph selection', () => {
   it('maps every airport type to a valid graph', () => {
-    expect(FTA_BY_TYPE).toHaveLength(7);
+    // Q1 (spec 93 §4): ten types now, in upstream's AirportTypes order.
+    expect(FTA_BY_TYPE).toHaveLength(10);
     for (const fta of FTA_BY_TYPE) expect(validateFta(fta)).toBe(true);
   });
 
   it('type 0 is the country airfield and unknown types fall back to it', () => {
     expect(ftaFor(0)).toBe(COUNTRY_FTA);
     expect(ftaFor(99)).toBe(COUNTRY_FTA);
-    expect(ftaFor(4)).toBe(COMMUTER_FTA);
-    expect(ftaFor(3)).toBe(INTERNATIONAL_FTA);
+    // Renumbered with the table: Commuter 4 → 5, International 3 → 4.
+    expect(ftaFor(5)).toBe(COMMUTER_FTA);
+    expect(ftaFor(4)).toBe(INTERNATIONAL_FTA);
   });
 
   it('planes enter at the graph root', () => {

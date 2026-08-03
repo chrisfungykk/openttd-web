@@ -49,8 +49,8 @@ import {
 } from './vehicle_manage';
 import { ALL_GROUP, DEFAULT_GROUP, type GroupFlag } from './groups';
 import {
-  RenewList, checkAutoreplaceValidity, defaultAutoreplaceSettings, isEngineBuildable,
-  newEngineType, type RenewEngine, type RenewVehicle,
+  RenewList, checkAutoreplaceValidity, defaultAutoreplaceSettings, engineInClimate,
+  isEngineBuildable, newEngineType, type RenewEngine, type RenewVehicle,
 } from './autoreplace';
 import {
   checkVehicleBreakdown, engineReliability, handleBreakdown, newBreakdownState,
@@ -388,6 +388,20 @@ export class TrainManager {
   roster: readonly RailEngineSpec[] = RAIL_ENGINES;
 
   /**
+   * Q1 (spec 93 §5): the climate whose engines are buildable, or null to offer
+   * every engine regardless — which is what the sim did before Q1, and stays
+   * the default so the determinism corpus is unmoved. `GameState` sets it from
+   * `landscape` when `enableClimateEngines()` is called, mirroring the opt-in
+   * `IndustryManager.enableClimateRosters` already uses.
+   */
+  climateFilter: string | null = null;
+
+  /** Turn the per-climate roster on. Mirrors `enableClimateRosters` (N1). */
+  enableClimateEngines(landscape: string): void {
+    this.climateFilter = landscape;
+  }
+
+  /**
    * Breakdowns (P4c). Opt-in: default off so existing determinism fixtures are
    * untouched. When on, trains age + break down using a dedicated RNG (off the
    * main _random stream) and the breakdown state joins the hash + save.
@@ -714,6 +728,16 @@ export class TrainManager {
     }
     const spec = this.roster[engineId];
     if (!spec) return { ok: false, cost: 0 };
+    // Q1 (spec 93 §5): an engine outside the map's climate cannot be bought.
+    //
+    // Deliberately *not* `isEngineBuildable` here: that also gates on the
+    // introduction date, and `buyVehicle` has never done so — the purchase UI
+    // filters by date and the command trusts it. Adding the date check would
+    // be a real behaviour change wearing a climate change's clothes, so this
+    // tests the climate bit alone, and only when the filter is on.
+    if (this.climateFilter !== null && !engineInClimate(spec.climates, this.climateFilter)) {
+      return { ok: false, cost: 0 };
+    }
 
     const cost = engineBuyCost(spec, (base) =>
       this.prices.computeBase(base === PR_BUILD_VEHICLE_WAGON ? PR_BUILD_VEHICLE_WAGON : PR_BUILD_VEHICLE_TRAIN),
@@ -1518,6 +1542,7 @@ export class TrainManager {
       railType: spec.railType, isWagon: spec.vehType === RailVehType.Wagon,
       refitMask: spec.cargo === null ? [] : [spec.cargo],
       defaultCargo: spec.cargo,
+      climates: spec.climates, // Q1: read only when `climateFilter` is set
     };
   }
 
@@ -1536,7 +1561,9 @@ export class TrainManager {
       ...this.groupDeps,
       available: (id) => {
         const s = this.roster[id];
-        return s !== undefined && isEngineBuildable(this.renewEngine(s), 'train', this.dateDays);
+        return s !== undefined && isEngineBuildable(
+          this.renewEngine(s), 'train', this.dateDays, this.climateFilter ?? undefined,
+        );
       },
     });
   }

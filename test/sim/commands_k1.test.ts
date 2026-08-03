@@ -400,7 +400,10 @@ describe('Save/load v12 (K1)', () => {
 
     expect(sim2.state.stationManager.stations.get(id)!.airportClosed).toBe(true);
     expect(sim2.state.fencesEnabled).toBe(true);
-    expect(SAVE_VERSION).toBe(12);
+    // K1's fields landed at v12; Q1's airport renumber took the format to v13
+    // (spec 93 §4). The assertion here is that the K1 fields survive a
+    // round-trip at the *current* version, not that the version is still 12.
+    expect(SAVE_VERSION).toBeGreaterThanOrEqual(12);
   });
 
   it('a pre-v12-shaped save (fields absent) loads with both defaults off', () => {
