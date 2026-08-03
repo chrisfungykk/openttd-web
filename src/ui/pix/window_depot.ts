@@ -40,6 +40,13 @@ export function openDepotWindow(
   actions: DepotAction[],
   onRowClick?: (row: number) => void,
   persistKey?: string,
+  /**
+   * R7 (spec 106 §4): a row dragged onto another row — `OnDragDrop` on
+   * `WID_D_MATRIX` (depot_gui.cpp:1070). Omitted, the matrix behaves exactly as
+   * before, so the road/ship/aircraft depots are unaffected: only a train has a
+   * consist to reorder.
+   */
+  onRowDrop?: (fromRow: number, toRow: number) => void,
 ): PixWindow {
   const width = 280;
   const visibleRows = 8;
@@ -103,11 +110,30 @@ export function openDepotWindow(
   };
   wireActions();
 
+  // The press selects (upstream: `DepotClick` sets the selection before any
+  // drag begins), and — when a drop handler is supplied — also arms the drag.
+  let dragFrom: number | null = null;
   win.onClickAt(PANEL_ID, (_lx, ly) => {
     const row = Math.floor(ly / ROW_H);
-    if (row >= 0 && row < rows.length) onRowClick?.(row);
+    dragFrom = row >= 0 && row < rows.length ? row : null;
+    if (dragFrom !== null) onRowClick?.(dragFrom);
     win.refresh?.();
   });
+
+  if (onRowDrop) {
+    win.onDrop(PANEL_ID, (ly) => {
+      const from = dragFrom;
+      dragFrom = null;
+      if (from === null) return;
+      const to = Math.floor(ly / ROW_H);
+      // A drop outside the matrix, or back on the same row, is a cancelled
+      // gesture — not a move of zero distance. `depotDragMove` rejects both,
+      // but checking here keeps the callback from being called at all.
+      if (to < 0 || to >= rows.length || to === from) return;
+      onRowDrop(from, to);
+      win.refresh?.();
+    });
+  }
 
   win.postDraw = (ctx, w): void => {
     const panel = w.widgetRect(PANEL_ID);

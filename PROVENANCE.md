@@ -386,3 +386,47 @@ Not a port — the audit tooling and the release itself.
 Ours: `tools/gap-audit.mjs` (new), `src/sim/commands/vehicle_manage.ts`,
 `tools/qa-v5.mjs`, `docs/GAP_CODE.md`, `docs/GAP_SCREENS.md`, `STATUS.md`,
 `README.md`, `docs/ROADMAP.md`.
+
+## Gameplay windows (R7)
+
+Pinned at 15.3 (`14ec60f2`). Spec: `docs/spec/106-gameplay-windows.md`.
+
+- `src/town.h:109,119-135` + `src/town_cmd.cpp:537-549,4135` — `Town::supplied`,
+  the per-cargo `{production, transported}` history and its monthly rotation.
+- `src/graph_gui.cpp:1887,1926-1949` — `TownCargoGraphWindow` /
+  `IndustryProductionGraphWindow`: two `DataSet`s per cargo, one per range bit.
+- `src/misc/history_type.hpp:43` — `HISTORY_RECORDS` (25: this month + 24 back).
+- `src/depot_gui.cpp:72,571,592,783,1019,1070,1099-1110` — the depot matrix as a
+  drag source, `OnDragDrop` → `TrainDepotMoveVehicle`, and the `WID_D_SELL` /
+  `WID_D_SELL_CHAIN` split (`:1109` is the one boolean that decides).
+- `src/error_gui.cpp:82-91,138-161,239` + `src/viewport.cpp:2601` — the error
+  window's stored tile position and `SetRedErrorSquare`. **No click-to-locate
+  exists upstream**; ours is a documented addition (spec 106 §5).
+- `src/station_gui.cpp:839,845,1354,1437,1962-1966,1979-1993` —
+  `WID_SV_ACCEPTS_RATINGS`, `WID_SV_CATCHMENT`, and clearing the highlight when
+  the window closes.
+- `src/rail_gui.cpp:723-729,937-943,1148,1169-1170` — station drag-sizing
+  (`numtracks`/`platlength` from the drag rect, swapped by axis) and the
+  coverage preview's `SetTileSelectBigSize(-rad, -rad, 2*rad, 2*rad)`.
+- `src/vehicle_gui.cpp:526-551,1915,2162-2163,2189-2207,2305` — the manage
+  dropdown's action list and dispatch, and `VL_SHARED_ORDERS` keyed on
+  `FirstShared()`.
+- `src/order_gui.cpp:1316,1610,1685` — `WID_O_SHARED_ORDER_LIST`.
+- `src/order_type.h:107-111` + `src/vehicle.cpp:2567-2568` +
+  `src/vehicle_cmd.cpp:1032` — `OrderDepotTypeFlag::Service` and what it changes
+  at arrival.
+- `src/town_gui.cpp:141,281-291,372,495` + `src/town.h:153` +
+  `src/viewport.cpp:1088-1114` — `WID_TA_ZONE_BUTTON`, the NOSAVE `show_zone`
+  flag, and the three-part zone test (house tile · Manhattan radius · closest
+  town wins).
+- `src/waypoint_gui.cpp:133-155,201-215,221-226` — `WC_WAYPOINT_VIEW`.
+
+Ours: `src/sim/town.ts`, `src/sim/industry.ts`, `src/sim/train.ts`,
+`src/sim/commands/train.ts`, `src/sim/save.ts` (v17),
+`src/ui/cargo_history.ts` (new), `src/ui/authority_zone.ts` (new),
+`src/ui/vehicle_manage_actions.ts` (new), `src/ui/depot_model.ts`,
+`src/ui/payment_rates.ts`, `src/ui/pix/window_waypointview.ts` (new),
+`src/ui/pix/window_depot.ts`, `src/ui/pix/window_stationview.ts`,
+`src/ui/pix/dialog.ts`, `src/ui/pix/window.ts` (`onDrop`),
+`src/app/windows/game_windows.ts`, `src/app/save_slots_ui.ts` (new),
+`src/app/tools/tool.ts`, `src/app/main.ts`, `tools/qa-r7.mjs` (new).

@@ -35,7 +35,6 @@ import { PerfHud } from '../ui/perf_hud';
 import { PixCanvas } from '../ui/pix/canvas';
 import { PixWindowManager, type PixWindow } from '../ui/pix/window';
 import { openDemoWindow } from '../ui/pix/demo';
-import { openListWindow } from '../ui/pix/window_list'; // H3: the slot manager
 import { openErrorWindow } from '../ui/pix/dialog';
 // R2 (spec 101): the text menubar is replaced by upstream's icon strip.
 import { MainToolbar, type ToolbarHooks } from '../ui/toolbar_main';
@@ -156,11 +155,9 @@ import { INDUSTRY_SPECS, industriesForClimate } from '../sim/data/industries';
 import { autostartConfig, buildSimulation } from './boot';
 import { FrameClock, SimStepper } from './loop';
 import { SimEventBus, type SimEvent } from './events';
-// H3 (spec 77): autosave cadence + the IndexedDB slot ring.
-import {
-  AutosaveTimer, NumberedSaveName, DEFAULT_MAX_AUTOSAVES, AUTOSAVE_INTERVALS,
-  autosaveDropdownIndex, loadAutosaveMinutes, saveAutosaveMinutes,
-} from './autosave';
+// H3 (spec 77): the autosave interval setting. The ring and the timer live in
+// `save_slots_ui.ts` since R7; only the persisted minutes are read here.
+import { saveAutosaveMinutes } from './autosave';
 // J1: the sim-event -> sound bus, and the effects-volume setting (storage
 // pattern lifted straight from the autosave one above).
 import { bootAudio } from './audio_boot';
@@ -174,10 +171,9 @@ import {
 // J2: the jukebox — playlist model + inert player + its own persisted volume.
 import { MAX_MUSIC_VOLUME, loadMusicVolume, saveMusicVolume } from '../audio/music_settings';
 import { openMusicWindow } from '../ui/pix/window_music';
-import {
-  listSlots, putSlot, getSlot, deleteSlot, highestAutosaveNumber, describeSlot,
-  requestSlotOnBoot, takeBootSlot, CRASH_SLOT, type SlotKind, type SlotInfo,
-} from './slots';
+import { listSlots, getSlot, deleteSlot, takeBootSlot } from './slots';
+// R7: the slot ring, writer, crash hook and manager window, lifted out of here.
+import { createSlotUi } from './save_slots_ui';
 import { createWindowRegistry } from './windows/game_windows';
 import type { PendingInsert } from './windows/context';
 // H4 (spec 78): the string table.
@@ -396,154 +392,6 @@ async function startGame(sim: Simulation, veil: HTMLElement, visualTier: VisualT
   // browser. The slots below are storage *inside* it (spec 77 §4).
   const saveNow = (): Promise<void> => saveGameToFile(sim);
 
-  // ---- H3 (spec 77): autosave into IndexedDB slots ----
-  const autosaveTimer = new AutosaveTimer(loadAutosaveMinutes());
-  const autosaveRing = new NumberedSaveName('autosave', DEFAULT_MAX_AUTOSAVES);
-  // Resume the ring where the last session left it, so a reload does not
-  // restart at slot 0 and overwrite the newest autosave (fios.cpp:722-731).
-  void listSlots()
-    .then((slots) => { autosaveRing.number = highestAutosaveNumber(slots); })
-    .catch(() => { /* no IndexedDB: slots stay unavailable, the game is fine */ });
-
-  /** Write the current game into `id`. Reports rather than throwing. */
-  const writeSlot = async (id: string, kind: SlotKind): Promise<boolean> => {
-    try {
-      const { saveGame, SAVE_VERSION } = await import('../sim/save');
-      const e = sim.state.economy;
-      await putSlot({
-        id,
-        kind,
-        bytes: saveGame(sim),
-        savedAt: Date.now(),
-        gameYear: e.year,
-        gameMonth: e.month,
-        tick: sim.state.tick,
-        version: SAVE_VERSION,
-      });
-      return true;
-    } catch (err) {
-      // Quota exhaustion is the common one; the previous slot is untouched.
-      console.warn(`save slot ${id} failed`, err);
-      return false;
-    }
-  };
-
-  const autosaveNow = (): Promise<boolean> => writeSlot(autosaveRing.filename(), 'autosave');
-
-  // Spec 77 §3: a tab can close without any exit hook running, so the recovery
-  // save rides `visibilitychange` — the last event a browser reliably delivers.
-  // Its own reserved slot, so it cannot evict a periodic autosave.
-  document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'hidden') void writeSlot(CRASH_SLOT, 'crash');
-  });
-
-  /**
-   * Load a slot.
-   *
-   * A loaded game replaces every renderer, the scene graph, the window stack
-   * and the GL context — `startGame` builds all of that once and has no teardown
-   * counterpart, so calling it a second time would leave the first game's
-   * renderer alive behind the new one. Reloading the page and picking the slot
-   * up on the way through `boot` reuses the construction path that is already
-   * correct, at the cost of a reload the player is expecting anyway.
-   */
-  const loadSlot = async (id: string): Promise<boolean> => {
-    const slot = await getSlot(id);
-    if (!slot) return false;
-    requestSlotOnBoot(id);
-    location.reload();
-    return true;
-  };
-
-  /**
-   * The slot-manager window (spec 77 §3): every stored slot, newest first, with
-   * the game date and how long ago it was written — "autosave3" alone tells a
-   * player nothing about which save it is. A row click loads it; the header
-   * buttons save now and cycle the interval.
-   */
-  let slotRows: SlotInfo[] = [];
-  const openSaveSlots = (): void => {
-    const provider = (): string[] => {
-      // The list is async and the provider is not, so a refresh shows what the
-      // previous poll fetched and asks for the next — the window refreshes on
-      // every day boundary anyway (UI-I1).
-      void listSlots().then((s) => { slotRows = s; }).catch(() => { slotRows = []; });
-      if (slotRows.length === 0) return [str('STR_SAVELOAD_NONE_YET')];
-      return slotRows.map((s) => describeSlot(s));
-    };
-    openOnce('saveslots', () => openListWindow(pixMgr, provider, {
-      title: str('STR_SAVELOAD_CAPTION'),
-      width: 380,
-      visibleRows: 10,
-      persistKey: 'saveslots',
-      controls: [
-        {
-          text: () => str('STR_SAVELOAD_SAVE_NOW'),
-          onClick: (): void => {
-            void writeSlot(`manual:${Date.now()}`, 'manual').then((ok) => {
-              if (!ok) void openErrorWindow(pixMgr, str('STR_ERROR_SAVE_SLOT_FAILED'));
-            });
-          },
-          tooltip: 'Write the current game to a new slot',
-        },
-        {
-          // Cycles the offered intervals (settings_gui.cpp:1420-1424).
-          text: () => (autosaveTimer.enabled
-            ? str('STR_SAVELOAD_AUTOSAVE_EVERY', autosaveTimer.minutes)
-            : str('STR_SAVELOAD_AUTOSAVE_OFF')),
-          width: 130,
-          onClick: (): void => {
-            const i = autosaveDropdownIndex(autosaveTimer.minutes);
-            const next = AUTOSAVE_INTERVALS[(i + 1) % AUTOSAVE_INTERVALS.length]!;
-            autosaveTimer.setIntervalMinutes(next);
-            saveAutosaveMinutes(next);
-          },
-          tooltip: 'How often the game autosaves (real time, even when paused)',
-        },
-        {
-          // J1: cycles the effects volume in quarter steps of the upstream
-          // 0-127 setting range (multimedia_settings.ini:121-129).
-          text: () => `SFX ${Math.round((effectsVolume / MAX_EFFECTS_VOLUME) * 100)}%`,
-          width: 90,
-          onClick: (): void => {
-            const step = Math.round(MAX_EFFECTS_VOLUME / 4);
-            effectsVolume = (effectsVolume + step > MAX_EFFECTS_VOLUME) ? 0 : effectsVolume + step;
-            saveEffectsVolume(effectsVolume);
-          },
-          tooltip: 'Sound effects volume',
-        },
-        {
-          text: () => 'Delete',
-          onClick: (): void => {
-            const newest = slotRows[0];
-            if (newest) void deleteSlot(newest.id);
-          },
-          tooltip: 'Delete the newest slot',
-        },
-      ],
-      onRowClick: (i: number): void => {
-        const s = slotRows[i];
-        if (s) void loadSlot(s.id);
-      },
-    }));
-  };
-
-  (window as unknown as Record<string, unknown>)['__slots'] = {
-    open: openSaveSlots,
-    list: listSlots,
-    autosaveNow,
-    writeSlot,
-    read: getSlot,
-    load: loadSlot,
-    remove: deleteSlot,
-    timer: autosaveTimer,
-    ring: autosaveRing,
-    setMinutes: (m: number): void => {
-      autosaveTimer.setIntervalMinutes(m);
-      saveAutosaveMinutes(m);
-    },
-  };
-
   const perfHud = new PerfHud(container!);
   // U1: the Toolbar is now only the bottom status bar + pause/speed state; the
   // camera/save hooks it used to carry are on the menubar, and the minimap is a
@@ -665,7 +513,14 @@ async function startGame(sim: Simulation, veil: HTMLElement, visualTier: VisualT
       costLabel.style.top = `${lastMouse.y + 14}px`;
       costLabel.style.display = 'block';
     },
-    onError: (msg) => void openErrorWindow(pixMgr, msg),
+    // R7 (spec 106 §5): an error that names a tile offers to scroll there.
+    onError: (msg, tile) => void openErrorWindow(
+      pixMgr,
+      msg,
+      tile === undefined
+        ? undefined
+        : { tile, onLocate: (t) => cam.centerOn(map.tileX(t), map.tileY(t)) },
+    ),
     afterCommit: (tiles) => {
       for (const t of tiles) pendingRebuilds.push({ x: t.x, y: t.y });
     },
@@ -689,6 +544,22 @@ async function startGame(sim: Simulation, veil: HTMLElement, visualTier: VisualT
     },
     // U3 (spec 49 §3): a bridge drag re-sizes the open bridge list.
     onPreview: (kind, tiles) => {
+      // R7 (spec 106 §7): the coverage preview during a **drag-sized** station
+      // placement (`SetTileSelectBigSize(-rad, -rad, 2*rad, 2*rad)`,
+      // rail_gui.cpp:1148). The hover preview below already covers the
+      // fixed-size tool; drag-sizing is the case it cannot serve, because the
+      // footprint is the drag rect rather than the picker's numbers — and the
+      // whole point of previewing coverage is to see it while you size it.
+      if (kind === 'station_drag') {
+        if (!coverageOn || tiles.length === 0) return;
+        catchmentOverlay.show(catchmentTiles(
+          { id: -1, tiles: tiles.map((t) => map.tileXY(t.x, t.y)), radius: CA_TRAIN },
+          map.sizeX, map.sizeY,
+          (t) => map.tileX(t), (t) => map.tileY(t),
+          (x, y) => map.tileXY(x, y),
+        ));
+        return;
+      }
       if (kind !== 'bridge' && kind !== 'road_bridge') return;
       // Bridge length excludes both heads (tunnelbridge.ts:393).
       const span = Math.max(1, tiles.length - 2);
@@ -708,6 +579,39 @@ async function startGame(sim: Simulation, veil: HTMLElement, visualTier: VisualT
     if (!cur || cur.closed) subToolbars[key] = make();
   };
   const openSigns = (): void => openOnce('signs', () => openSignList(pixMgr, sim));
+
+  // ---- H3 (spec 77): autosave into IndexedDB slots ----
+  // R7: the whole slot layer (ring, writer, crash hook, manager window) moved
+  // to `save_slots_ui.ts` when this file hit its structural cap again. Nothing
+  // in it needed the renderer or the camera, which is why it could go.
+  const slotUi = createSlotUi({
+    sim,
+    pixMgr,
+    openOnce: (key, make) => openOnce(key, make),
+    effectsVolume: () => effectsVolume,
+    setEffectsVolume: (v) => { effectsVolume = v; },
+    maxEffectsVolume: MAX_EFFECTS_VOLUME,
+    saveEffectsVolume,
+  });
+  const { openSaveSlots, autosaveNow, writeSlot, loadSlot } = slotUi;
+  const autosaveTimer = slotUi.timer;
+
+  (window as unknown as Record<string, unknown>)['__slots'] = {
+    open: openSaveSlots,
+    list: listSlots,
+    autosaveNow,
+    writeSlot,
+    read: getSlot,
+    load: loadSlot,
+    remove: deleteSlot,
+    timer: autosaveTimer,
+    ring: slotUi.ring,
+    setMinutes: (m: number): void => {
+      autosaveTimer.setIntervalMinutes(m);
+      saveAutosaveMinutes(m);
+    },
+  };
+
 
   // ---- U3 (spec 49): build pickers ----
   // The station picker's selection drives both the tool opts and the coverage

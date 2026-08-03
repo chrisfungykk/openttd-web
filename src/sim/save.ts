@@ -91,7 +91,13 @@ import type { DisasterManagerSave } from './disasters';
 // a pending ship/aircraft depot order (§4). All additive — a v15 save loads with
 // the global defaults, no road waypoints and no depot orders, which is exactly
 // the state it was saved in.
-export const SAVE_VERSION = 16;
+// v17 (R7, spec 106): the two cargo histories the new graph windows draw — a
+// town's per-cargo `{production, transported}` supply history (§1) and an
+// industry's per-cargo production history (§2), 25 months of each. Additive: a
+// v16 save loads with empty histories, and the graphs fill from that point on.
+// A vehicle order may now carry `serviceOnly` (§8), which rides the existing
+// opaque order lists and needs no schema of its own.
+export const SAVE_VERSION = 17;
 /** Oldest save version this build can load. */
 const MIN_SAVE_VERSION = 4;
 
@@ -286,6 +292,30 @@ interface SaveData {
  * round-trip as two lists; a contents hash would merge them and invent a link
  * the game never had.
  */
+/**
+ * R7 (spec 106 §1): a town's per-cargo supply map as JSON.
+ *
+ * `[cargo, production, transported]` triples rather than an object keyed by
+ * cargo: cargo ids are data, and a JSON object would make key order part of the
+ * file format.
+ */
+function supplyRows(m: Map<string, { production: number; transported: number }>):
+  [string, number, number][] {
+  return [...m.entries()].map(([c, v]) => [c, v.production, v.transported]);
+}
+
+/** Inverse of `supplyRows`. Tolerates a missing/!array field (pre-v17 saves). */
+function supplyMap(rows: unknown): Map<string, { production: number; transported: number }> {
+  const out = new Map<string, { production: number; transported: number }>();
+  if (!Array.isArray(rows)) return out;
+  for (const r of rows as [string, number, number][]) {
+    if (Array.isArray(r) && typeof r[0] === 'string') {
+      out.set(r[0], { production: r[1] ?? 0, transported: r[2] ?? 0 });
+    }
+  }
+  return out;
+}
+
 function buildOrderPool(trains: Iterable<{ orders: unknown[] }>): {
   lists: unknown[][];
   refOf: (orders: unknown[]) => number;
@@ -559,6 +589,12 @@ export function saveGame(sim: Simulation): Uint8Array {
       // New Towns (T2) service counters — only meaningful when that flag is on.
       cargoServedThisMonth: t.cargoServedThisMonth,
       cargoServedLastMonth: t.cargoServedLastMonth,
+      // R7 (spec 106 §1): the per-cargo supply history the town cargo graph
+      // draws. Two years of it, and it is accumulated a unit at a time — a load
+      // that dropped it would blank a graph the player had been watching fill.
+      // Maps become arrays of triples: JSON has no Map.
+      suppliedThisMonth: supplyRows(t.suppliedThisMonth),
+      suppliedHistory: t.suppliedHistory.map(supplyRows),
     })),
     industries: [...s.industryManager.industries.values()].map((i) => ({
       id: i.id,
@@ -567,6 +603,10 @@ export function saveGame(sim: Simulation): Uint8Array {
       counter: i.counter,
       rates: i.rates,
       waiting: i.waiting,
+      // R7 (spec 106 §2): the production history, for the same reason.
+      producedThisMonth: i.producedThisMonth,
+      transportedThisMonth: i.transportedThisMonth,
+      history: i.history,
     })),
     cargoGenerators: s.cargoGenerators,
     // Vanilla-towns manager state (T1) — flag + growth-speed + dedicated RNG
@@ -1004,6 +1044,14 @@ export function loadGame(bytes: Uint8Array): Simulation {
     // New Towns (T2) service counters.
     town.cargoServedThisMonth = (td['cargoServedThisMonth'] as number) ?? 0;
     town.cargoServedLastMonth = (td['cargoServedLastMonth'] as number) ?? 0;
+    // R7 (spec 106 §1): pre-v17 saves have no supply history — an empty one is
+    // correct rather than merely tolerable. The graph then fills from the load
+    // point forward, which is exactly what a town that has never been observed
+    // should show.
+    town.suppliedThisMonth = supplyMap(td['suppliedThisMonth']);
+    town.suppliedHistory = Array.isArray(td['suppliedHistory'])
+      ? (td['suppliedHistory'] as unknown[]).map(supplyMap)
+      : [];
     s.townManager.updateRadius(town);
     s.townManager.towns.set(town.id, town);
   }
@@ -1074,6 +1122,17 @@ export function loadGame(bytes: Uint8Array): Simulation {
     ind.counter = idd['counter'] as number;
     ind.rates = idd['rates'] as number[];
     ind.waiting = idd['waiting'] as number[];
+    // R7 (spec 106 §2): production history. The constructor already sized the
+    // two accumulators from `produces`, so a pre-v17 save keeps those zeros.
+    if (Array.isArray(idd['producedThisMonth'])) {
+      ind.producedThisMonth = idd['producedThisMonth'] as number[];
+    }
+    if (Array.isArray(idd['transportedThisMonth'])) {
+      ind.transportedThisMonth = idd['transportedThisMonth'] as number[];
+    }
+    if (Array.isArray(idd['history'])) {
+      ind.history = idd['history'] as { produced: number; transported: number }[][];
+    }
     s.industryManager.industries.set(ind.id, ind);
   }
 

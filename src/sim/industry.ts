@@ -58,6 +58,25 @@ export class Industry {
   closed = false;
 
   /**
+   * R7 (spec 106 §2): monthly production history, per produced cargo.
+   *
+   * Upstream's `Industry::ProducedCargo` carries a
+   * `HistoryData<ProducedHistory>` — 25 records of `{production, transported}`,
+   * this month plus 24 back (industry.h:63-77) — and the production graph is a
+   * plot of it. We had no history at all: `waiting` is a *level*, not a rate,
+   * so there was nothing for a graph to draw.
+   *
+   * `producedThisMonth` accumulates as production ticks; `transportedThisMonth`
+   * as a station collects. On the month boundary both are pushed onto
+   * `history` and reset, which is what makes the newest record "this month so
+   * far" and every older one final.
+   */
+  producedThisMonth: number[];
+  transportedThisMonth: number[];
+  /** Newest first: `history[0]` is last month. Bounded at `HISTORY_RECORDS`. */
+  history: { produced: number; transported: number }[][] = [];
+
+  /**
    * N1 (spec 79 §1): the spec's cargo lists with `mixed:` placeholders resolved
    * against this game's climate.
    *
@@ -88,6 +107,27 @@ export class Industry {
     });
     this.rates = this.produces.map((p) => p.rate);
     this.waiting = this.produces.map(() => 0);
+    this.producedThisMonth = this.produces.map(() => 0);
+    this.transportedThisMonth = this.produces.map(() => 0);
+  }
+
+  /**
+   * `HISTORY_RECORDS` (misc/history_type.hpp:43) — this month plus 24 back.
+   */
+  static readonly HISTORY_RECORDS = 25;
+
+  /**
+   * Close the month: push this month's totals onto the history and reset.
+   * Called from the sim's month boundary alongside the other monthly work.
+   */
+  closeMonth(): void {
+    this.history.unshift(this.produces.map((_, i) => ({
+      produced: this.producedThisMonth[i] ?? 0,
+      transported: this.transportedThisMonth[i] ?? 0,
+    })));
+    while (this.history.length > Industry.HISTORY_RECORDS) this.history.pop();
+    this.producedThisMonth = this.produces.map(() => 0);
+    this.transportedThisMonth = this.produces.map(() => 0);
   }
 
   /**
@@ -340,7 +380,12 @@ export class IndustryManager {
 
       for (let i = 0; i < ind.produces.length; i++) {
         if (ind.rates[i]! <= 0) continue;
-        ind.waiting[i] = Math.min(ind.waiting[i]! + ind.rates[i]!, 0xffff);
+        const before = ind.waiting[i]!;
+        ind.waiting[i] = Math.min(before + ind.rates[i]!, 0xffff);
+        // R7 (spec 106 §2): the *rate*, which is what a production graph plots.
+        // `waiting` is a level and goes back to zero the moment a station
+        // collects, so a graph of it would show collection, not production.
+        ind.producedThisMonth[i] = (ind.producedThisMonth[i] ?? 0) + (ind.waiting[i]! - before);
       }
 
       // Q3 (spec 95 §4): the behaviour flags that change the world, dispatched
@@ -376,6 +421,9 @@ export class IndustryManager {
           }
           if (best) {
             this.stations.addCargo(best, cargo, amount, currentTick);
+            // R7: what actually left the industry, for the graph's second
+            // series — upstream's `ProducedHistory.transported`.
+            ind.transportedThisMonth[i] = (ind.transportedThisMonth[i] ?? 0) + amount;
             ind.waiting[i] = 0;
           }
         }
@@ -579,6 +627,12 @@ export class IndustryManager {
    * tracking refines); random closure chance for extractive at low rate.
    */
   monthlyUpdate(): void {
+    // R7 (spec 106 §2): close the production month for *every* industry,
+    // including closed and blackhole ones — a closed industry's last months are
+    // still the history its graph shows, and skipping them would leave a stale
+    // record at the head of the list looking like current production.
+    for (const ind of this.industries.values()) ind.closeMonth();
+
     for (const ind of this.industries.values()) {
       if (ind.closed) continue;
       if (ind.spec.life === 'blackhole') continue;

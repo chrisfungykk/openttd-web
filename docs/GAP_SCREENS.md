@@ -107,8 +107,8 @@ Upstream `WID_BRAS_*`: PLATFORM_DIR_X/Y, PLATFORM_NUM_1..7, PLATFORM_LEN_1..7, P
 |---|---|---|---|
 | Place station | (inline) | inline in sub-toolbars | ✓ |
 | Platform num/len picker | PLATFORM_NUM/LEN_1..7 | — | ✗ |
-| Drag-n-drop sizing | PLATFORM_DRAG_N_DROP | — | ✗ |
-| Coverage highlight | HIGHLIGHT_OFF/ON, COVERAGE_TEXTS | — | ✗ |
+| Drag-n-drop sizing | PLATFORM_DRAG_N_DROP | ✓ (U3 `dragSize`) | ✓ |
+| Coverage highlight | HIGHLIGHT_OFF/ON, COVERAGE_TEXTS | ✓ (R7: hover + drag) | ✓ |
 | Station-class/type picker | CLASS_LIST, TYPE_MATRIX (picker) | — | ✗ |
 
 ### WC_BUILD_SIGNAL — rail_gui.cpp — **partial**
@@ -220,7 +220,7 @@ Upstream `WID_BRAS_*`: PLATFORM_DIR_X/Y, PLATFORM_NUM_1..7, PLATFORM_LEN_1..7, P
 | Vehicle list | LIST | ✓ (cross-type) | ✓ |
 | Sort / group / cargo filter | SORT_BY/GROUP_BY/FILTER_BY_CARGO | ~ | ~ |
 | Bulk stop/start | STOP_ALL, START_ALL | ~ | ~ |
-| Manage dropdown | MANAGE_VEHICLES_DROPDOWN | — | ✗ |
+| Manage dropdown | MANAGE_VEHICLES_DROPDOWN | ✓ (R7, spec 106 §8) | ✓ |
 | Open build window | AVAILABLE_VEHICLES | ~ | ~ |
 
 ### WC_VEHICLE_DETAILS — vehicle_gui.cpp — **done** (window_vehicledetails.ts, pD2)
@@ -243,7 +243,7 @@ Upstream `WID_BRAS_*`: PLATFORM_DIR_X/Y, PLATFORM_NUM_1..7, PLATFORM_LEN_1..7, P
 | Conditional orders | COND_VARIABLE/COMPARATOR/VALUE | ~ | ~ |
 | Refit-in-order | REFIT, REFIT_DROPDOWN | — | ✗ |
 | Depot action / unbunching | DEPOT_ACTION, DEPOT_UNBUNCHING | ~ | ~ |
-| Stop sharing / shared list | STOP_SHARING, SHARED_ORDER_LIST | — | ✗ |
+| Stop sharing / shared list | STOP_SHARING, SHARED_ORDER_LIST | ~ (R7: shared list ✓, stop-sharing ✗) | ~ |
 
 ### WC_VEHICLE_DEPOT — depot_gui.cpp — **partial** (window_hangar.ts)
 `WID_D_*`: MATRIX, SELL, SELL_CHAIN, SELL_ALL, AUTOREPLACE, BUILD, CLONE, LOCATION, RENAME, STOP_ALL, START_ALL, VEHICLE_LIST.
@@ -252,7 +252,7 @@ Upstream `WID_BRAS_*`: PLATFORM_DIR_X/Y, PLATFORM_NUM_1..7, PLATFORM_LEN_1..7, P
 |---|---|---|---|
 | Depot vehicle list | MATRIX | ✓ (hangar list) | ~ |
 | Build / clone | BUILD, CLONE | ~ | ~ |
-| Sell / sell-chain / sell-all | SELL, SELL_CHAIN, SELL_ALL | — | ✗ |
+| Sell / sell-chain / sell-all | SELL, SELL_CHAIN, SELL_ALL | ✓ (R7, spec 106 §4) | ✓ |
 | Bulk start/stop | STOP_ALL, START_ALL | — | ✗ |
 | Autoreplace, location, rename | AUTOREPLACE, LOCATION, RENAME | — | ✗ |
 
@@ -276,7 +276,7 @@ Upstream `WID_BRAS_*`: PLATFORM_DIR_X/Y, PLATFORM_NUM_1..7, PLATFORM_LEN_1..7, P
 | Center view / show authority | CENTER_VIEW, SHOW_AUTHORITY | ✓ | ✓ |
 | Rename | CHANGE_NAME | ~ | ~ |
 | Catchment highlight | CATCHMENT | — | ✗ |
-| Cargo graph | GRAPH | — | ✗ (TOWN_CARGO_GRAPH) |
+| Cargo graph | GRAPH | ✓ (R7 `__openTownCargoGraph`) | ✓ |
 | Editor expand/delete | EXPAND_BUILDINGS/ROADS, DELETE | — | ✗ (editor) |
 
 ### WC_TOWN_AUTHORITY — town_gui.cpp — **done** (window_townauthority.ts)
@@ -286,7 +286,7 @@ Upstream `WID_BRAS_*`: PLATFORM_DIR_X/Y, PLATFORM_NUM_1..7, PLATFORM_LEN_1..7, P
 |---|---|---|---|
 | Rating info | RATING_INFO | ✓ | ✓ |
 | Local actions list + execute | COMMAND_LIST, EXECUTE (statue/fund/bribe/…) | ✓ | ✓ |
-| Authority-zone highlight | ZONE_BUTTON | — | ✗ |
+| Authority-zone highlight | ZONE_BUTTON | ✓ (R7, spec 106 §10) | ✓ |
 
 ### WC_TOWN_DIRECTORY — town_gui.cpp — **done** (`WID_TD_LIST/SORT_ORDER/SORT_CRITERIA/FILTER/WORLD_POPULATION`; sort/filter ~).
 
@@ -299,7 +299,7 @@ Upstream `WID_BRAS_*`: PLATFORM_DIR_X/Y, PLATFORM_NUM_1..7, PLATFORM_LEN_1..7, P
 | Group/sort waiting list | GROUP_BY, SORT_BY/ORDER | ~ | ~ |
 | Location / rename | LOCATION, RENAME | ~ | ~ |
 | Catchment highlight | CATCHMENT | — | ✗ |
-| Per-type vehicle-list buttons | TRAINS/ROADVEHS/SHIPS/PLANES | — | ✗ |
+| Per-type vehicle-list buttons | TRAINS/ROADVEHS/SHIPS/PLANES | ✓ (R7, spec 106 §6) | ✓ |
 | Close airport | CLOSE_AIRPORT | — | ✗ |
 
 ### WC_STATION_LIST — station_gui.cpp — **done** (`WID_STL_*`: facility filter TRAIN/TRUCK/BUS/AIRPLANE/SHIP, CARGODROPDOWN, SORTBY; filters ~).
@@ -311,7 +311,7 @@ Upstream `WID_BRAS_*`: PLATFORM_DIR_X/Y, PLATFORM_NUM_1..7, PLATFORM_LEN_1..7, P
 |---|---|---|---|
 | Production info + viewport | INFO, VIEWPORT | ✓ | ✓ |
 | Goto / center | GOTO | ✓ | ✓ |
-| Production graph | GRAPH | — | ✗ |
+| Production graph | GRAPH | ✓ (R7 `__openIndustryProduction`) | ✓ |
 | Prod-rate override (editor) | INFO ± multiplier | — | ✗ (INDUSTRY_PRODUCTION) |
 
 ### WC_INDUSTRY_DIRECTORY — industry_gui.cpp — **done** (`WID_ID_*`: DROPDOWN_ORDER/CRITERIA, FILTER_BY_ACC/PROD_CARGO, LIST; filters ~).

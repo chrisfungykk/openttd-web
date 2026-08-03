@@ -21,9 +21,7 @@ import { openDepotWindow, type DepotAction } from '../../ui/pix/window_depot';
 import {
   countInfrastructure, infrastructureRows, infrastructureLines,
 } from '../../sim/infrastructure';
-import {
-  depotButtons, depotRows, depotVehicleAt, type DepotVehicle,
-} from '../../ui/depot_model';
+import { depotButtons, type DepotVehicle } from '../../ui/depot_model';
 import { refitOptions, refitOptionLine, refitInfoLine } from '../../ui/refit_pane';
 import {
   groupLines, groupLineAt, groupButtons, groupInfoLine, toggleFolded,
@@ -44,6 +42,21 @@ import {
   RailVehType, PR_BUILD_VEHICLE_TRAIN, PR_BUILD_VEHICLE_WAGON, engineRunningCost,
 } from '../../sim/data/rail_engines';
 import { catchmentTiles, toggleCatchment } from '../../ui/catchment';
+// R7 (spec 106 §10): the local-authority zone overlay.
+import { authorityZoneTiles, toggleZone } from '../../ui/authority_zone';
+import { getHouseTownId } from '../../sim/town';
+// R7 (spec 106 §3): the produced/transported series pair both graphs draw.
+import { cargoHistorySeries, historyXLabels } from '../../ui/cargo_history';
+// R7 (spec 106 §8): the vehicle-list manage dropdown.
+import {
+  manageItems, manageCommands, ManageAction, type ManageVehicle,
+} from '../../ui/vehicle_manage_actions';
+// R7 (spec 106 §11): the waypoint view window.
+import { openWaypointView } from '../../ui/pix/window_waypointview';
+// R7 (spec 106 §4): the part-level depot matrix + its drag-and-drop.
+import {
+  depotDragMove, depotPartRows, depotPartLines, depotContents, type DepotPart,
+} from '../../ui/depot_model';
 import {
   buildVehicleList, vehicleListLines, vehicleAtLine, VehicleSort, VehicleGroupBy,
   VEHICLE_SORT_NAMES, type VehicleRow, type VehicleListSection,
@@ -89,6 +102,15 @@ export function createWindowRegistry(
   } = toolbars;
   // Forward reference: openers call each other through the finished registry.
   const R: WindowRegistry = {};
+
+  /**
+   * R7 (spec 106 §10): towns whose authority zone is painted (`show_zone`).
+   *
+   * A *set*, not a single id like the station catchment: upstream's `show_zone`
+   * is a per-town flag and several towns can be lit at once (town_gui.cpp:
+   * 281-291 maintains a kdtree of them, not one global).
+   */
+  let zoneTowns: ReadonlySet<number> = new Set();
 
   const openVehDetails = (kind: 'train' | 'road' | 'ship' | 'aircraft', id?: number): void => {
     const s = sim.state;
@@ -366,6 +388,32 @@ export function createWindowRegistry(
             if (t) rename('town', t.name, { town: t.id });
           },
         },
+        // R7 (spec 106 §10): `WID_TA_ZONE_BUTTON` (town_gui.cpp:141,281-291) —
+        // paint the town's local-authority area. Reuses the catchment overlay
+        // mesh: same translucent-quads-on-terrain job, different tile set.
+        {
+          text: str('STR_LOCAL_AUTHORITY_ZONE'),
+          onClick: (): void => {
+            const t = townOf();
+            if (!t) return;
+            zoneTowns = toggleZone(zoneTowns, t.id);
+            if (!zoneTowns.has(t.id)) { catchmentOverlay.clear(); return; }
+            catchmentOverlay.show(authorityZoneTiles(
+              { id: t.id, tile: t.xy },
+              {
+                towns: [...sim.state.townManager.towns.values()]
+                  .map((x) => ({ id: x.id, tile: x.xy })),
+                mapW: map.sizeX,
+                mapH: map.sizeY,
+                tileX: (tt) => map.tileX(tt),
+                tileY: (tt) => map.tileY(tt),
+                tileXY: (x, y) => map.tileXY(x, y),
+                isHouseOf: (tt, townId) => map.getTileType(tt) === 3
+                  && getHouseTownId(map, tt) === townId,
+              },
+            ));
+          },
+        },
       ];
       openOnce(`townauth:${t0.id}`, () => openTownAuthority(pixMgr, title, provider, actions));
     },
@@ -402,15 +450,29 @@ export function createWindowRegistry(
         : [...sim.state.stationManager.stations.values()][0];
       const st0 = stationOf();
       const title = st0 ? str('STR_STATION_VIEW_CAPTION', st0.id) : 'Station';
+      // R7 (spec 106 §6): `WID_SV_ACCEPTS_RATINGS` (station_gui.cpp:839,
+      // :1979-1993) — one panel showing *either* what the station accepts or
+      // its per-cargo ratings, never both.
+      let showRatings = false;
       const provider = (): string[] => {
         const st = stationOf();
         if (!st) return [];
-        return [...st.goods.entries()]
-          .filter(([, g]) => g.waiting > 0 || g.hasRating)
-          .map(([cargo, g]) => str(
-            'STR_STATION_VIEW_WAITING',
-            cargo, g.waiting, Math.round((g.rating / 255) * 100),
-          ));
+        if (showRatings) {
+          return [...st.goods.entries()]
+            .filter(([, g]) => g.hasRating)
+            .map(([cargo, g]) => str(
+              'STR_STATION_VIEW_WAITING',
+              cargo, g.waiting, Math.round((g.rating / 255) * 100),
+            ));
+        }
+        // The accepts side: the cargoes the station's catchment supplies it
+        // with, which is the list a player checks before building.
+        const accepted = [...st.goods.entries()].filter(([, g]) => g.waiting > 0);
+        if (accepted.length === 0) return [str('STR_STATION_VIEW_ACCEPTS'), '(nothing waiting)'];
+        return [
+          str('STR_STATION_VIEW_ACCEPTS'),
+          ...accepted.map(([cargo, g]) => `${cargo}: ${g.waiting}`),
+        ];
       };
       // pU (GAP_SCREENS row 1): the catchment toggle. At most one station is
       // highlighted at a time and re-clicking clears it (station_gui.cpp:1435).
@@ -450,7 +512,24 @@ export function createWindowRegistry(
               if (!st) return;
               submitCmd('open_close_airport', { id: st.id });
             },
-          }]
+          },
+          // R7 (spec 106 §6): the accepts/ratings flip. The label names what
+          // the click will *show*, not what is showing — upstream flips caption
+          // and panel together (station_gui.cpp:1979-1993).
+          {
+            text: showRatings
+              ? str('STR_STATION_VIEW_ACCEPTS')
+              : str('STR_STATION_VIEW_RATINGS'),
+            onClick: (): void => { showRatings = !showRatings; },
+          },
+          // R7: the four per-vehicle-type list buttons (`WID_SV_TRAINS` etc.).
+          // They open the fleet list filtered to that type — upstream also
+          // filters to this station, which our vehicle list cannot express yet,
+          // so the type filter is what they carry.
+          ...(['Trains', 'Road', 'Ships', 'Planes'] as const).map((label, i) => ({
+            text: label,
+            onClick: (): void => R['__openFleet']!(i),
+          }))]
         : [];
       openOnce(`stationview:${st0?.id ?? '-'}`, () => openStationView(pixMgr, title, provider, actions));
     },
@@ -494,12 +573,47 @@ export function createWindowRegistry(
           inDepot: t.state === TrainState.InDepot,
           stopped: t.state === TrainState.InDepot || t.state === TrainState.Stopped,
         }));
-      const sel = (): DepotVehicle | null =>
-        selected === null ? null : depotVehicleAt(held(), selected);
-      const btns = (): ReturnType<typeof depotButtons> => depotButtons(held(), selected);
+      /**
+       * R7 (spec 106 §4): the matrix at upstream's granularity — one row per
+       * *part*, not per consist. Sell-chain and drag-reorder only mean anything
+       * at this level.
+       */
+      const partRows = (): DepotPart[] => depotPartRows(
+        [...s.trainManager.trains.values()]
+          .filter((t) => t.depotTile === depotTile)
+          .map((t) => ({
+            id: t.id,
+            label: `Train #${t.id}${t.name ? ` "${t.name}"` : ''}`,
+            inDepot: t.state === TrainState.InDepot,
+            parts: t.parts.map((p) => ({ name: p.spec.name })),
+          })),
+      );
+      /** The selected *part*, or null. */
+      const selPart = (): DepotPart | null =>
+        selected === null ? null : partRows()[selected] ?? null;
+      const sel = (): DepotVehicle | null => {
+        const p = selPart();
+        if (!p) return null;
+        return depotContents(held()).find((v) => v.id === p.trainId) ?? null;
+      };
+      const btns = (): ReturnType<typeof depotButtons> =>
+        depotButtons(held(), selPart() ? 0 : null);
       const actions = [
+        // Sell one part (`WID_D_SELL`, depot_gui.cpp:1099-1110) — not the whole
+        // consist, which is what "sell all" is for.
         { text: 'Sell', enabled: () => btns().sell,
-          onClick: (): void => { const v = sel(); if (v) submitCmd('sell_train', { train: v.id }); selected = null; } },
+          onClick: (): void => {
+            const p = selPart();
+            if (p) submitCmd('sell_rail_vehicle', { train: p.trainId, index: p.index, chain: 0 });
+            selected = null;
+          } },
+        // R7: `WID_D_SELL_CHAIN` — this part and everything behind it (:1109).
+        { text: str('STR_BUTTON_SELL_CHAIN'), enabled: () => btns().sellChain,
+          onClick: (): void => {
+            const p = selPart();
+            if (p) submitCmd('sell_rail_vehicle', { train: p.trainId, index: p.index, chain: 1 });
+            selected = null;
+          } },
         { text: 'Sell all', enabled: () => btns().sellAll,
           onClick: (): void => { submitCmd('depot_sell_all', { kind: 'train', tile: depotTile }); selected = null; } },
         { text: 'Clone', enabled: () => btns().clone,
@@ -526,9 +640,26 @@ export function createWindowRegistry(
       openOnce(`depot:${depotTile}`, () => openDepotWindow(
         pixMgr,
         `Depot @ ${map.tileX(depotTile)},${map.tileY(depotTile)}`,
-        () => depotRows(held()),
+        () => depotPartLines(partRows()),
         actions,
         (row) => { selected = selected === row ? null : row; },
+        `depot:${depotTile}`,
+        // R7 (spec 106 §4): drag a part onto another to reorder the consist
+        // (`OnDragDrop` → `TrainDepotMoveVehicle`, depot_gui.cpp:1070).
+        // Dragging across two consists in the same depot joins them, which is
+        // what `moveRailVehicle` already does when src and dst differ.
+        (fromRow, toRow): void => {
+          const mv = depotDragMove(partRows(), fromRow, toRow);
+          if (!mv) return;
+          submitCmd('move_rail_vehicle', {
+            srcTrain: mv.srcTrain,
+            srcIndex: mv.srcIndex,
+            dstTrain: mv.dstTrain,
+            dstIndex: mv.dstIndex,
+            moveChain: 0,
+          });
+          selected = null;
+        },
       ));
     },
     // pW (GAP_SCREENS row 10): vehicle refit pane — one row per cargo in the
@@ -820,10 +951,22 @@ export function createWindowRegistry(
           age: 0, timeToLive: 0, profitLastYear: 0, reliability: 100,
           value: 0, length: 1, lateness: 0, sharedOrderId: 0,
         };
+        // R7 (spec 106 §9): the shared-order key. Two trains share orders when
+        // they share the *same array object* — which is exactly what the save's
+        // order pool keys on (save.ts `buildOrderPool`), and why identity is the
+        // right test: two equal-looking but separate lists are not shared.
+        // Numbered by first encounter so the key is a small stable integer.
+        const sharedIds = new Map<unknown, number>();
+        const sharedKey = (orders: unknown): number => {
+          let k = sharedIds.get(orders);
+          if (k === undefined) { k = sharedIds.size + 1; sharedIds.set(orders, k); }
+          return k;
+        };
         for (const t of s.trainManager.trains.values()) {
           const cargo = t.parts.find((p) => p.spec.capacity > 0);
           out.push({
             ...base,
+            sharedOrderId: sharedKey(t.orders),
             text: `Train #${t.id}${t.name ? ` "${t.name}"` : ''}: ${t.parts.length} cars · state ${t.state} · £${t.profitThisYear}`,
             kind: 'train', id: t.id, name: t.name,
             profitThisYear: t.profitThisYear, profitLastYear: t.profitLastYear,
@@ -877,6 +1020,18 @@ export function createWindowRegistry(
       const cargoOptions = (): string[] =>
         [...new Set(snapshot().map((v) => v.cargo).filter(Boolean))].sort();
 
+      /**
+       * R7 (spec 106 §8): the vehicles the list currently shows, in the manage
+       * dropdown's shape.
+       *
+       * Rebuilt from the filters rather than read off `sections`, because
+       * `sections` is only populated once `provider()` has run and the dropdown
+       * can be opened before a refresh has happened.
+       */
+      const listedVehicles = (): ManageVehicle[] =>
+        buildVehicleList(snapshot(), { sortBy, descending, groupBy, cargo: cargoFilter })
+          .flatMap((sec) => sec.rows.map((v) => ({ kind: v.kind, id: v.id })));
+
       const TITLES = ['Trains', 'Road Vehicles', 'Ships', 'Aircraft'] as const;
       const key = only === null ? 'fleet' : `fleet:${only}`;
       openOnce(key, () => openListWindow(pixMgr, provider, {
@@ -913,6 +1068,21 @@ export function createWindowRegistry(
             ],
             selected: () => (cargoFilter === null ? 0 : cargoOptions().indexOf(cargoFilter) + 1),
             onSelect: (v) => { cargoFilter = v === '' ? null : String(v); } },
+          // R7 (spec 106 §8): WID_VL_MANAGE_VEHICLES_DROPDOWN
+          // (vehicle_gui.cpp:526-551, :2189-2207). Acts on **the filtered
+          // list** — whatever the controls above have narrowed it to is the
+          // selection, which is the whole point of putting it on this window.
+          { text: () => str('STR_MANAGE_LIST'), width: 96,
+            tooltip: 'Act on every vehicle currently listed',
+            items: () => manageItems(listedVehicles().length)
+              .map((it) => ({ label: it.label, value: it.action })),
+            selected: () => -1,
+            onSelect: (v) => {
+              const action = String(v) as ManageAction;
+              const listed = listedVehicles();
+              if (action === ManageAction.Replace) { R['__openAutoreplace']!(); return; }
+              for (const c of manageCommands(action, listed)) submitCmd(c.type, c.payload);
+            } },
         ],
         onRowClick: (i): void => {
           // pD2 + pU: resolve the flattened line to a vehicle (headers → null).
@@ -933,8 +1103,16 @@ export function createWindowRegistry(
         return t ? orderLines(t.orders) : [];
       };
       // UI-I2 cross-nav: jump to this train's details pane.
+      // R7 (spec 106 §9): `WID_O_SHARED_ORDER_LIST` (order_gui.cpp:1610,1316) —
+      // every vehicle sharing this order list. Upstream keys the window on
+      // `FirstShared()` (vehicle_gui.cpp:2305) so every member opens the *same*
+      // window; ours is the fleet list grouped by shared orders, which is the
+      // same set by a different route.
       const actions = t0
-        ? [{ text: 'Details', onClick: (): void => R['__openVehicleDetails']!(t0.id) }]
+        ? [
+            { text: 'Details', onClick: (): void => R['__openVehicleDetails']!(t0.id) },
+            { text: str('STR_SHARED_ORDERS'), onClick: (): void => R['__openSharedOrders']!(t0.id) },
+          ]
         : [];
       // UI-I4 order editing: the buttons enqueue order_* commands for this train
       // (command-stream only → determinism-safe). Edits appear on the next
@@ -1084,6 +1262,125 @@ export function createWindowRegistry(
         return { series, ...(xLabels ? { xLabels } : {}) };
       };
       openOnce('perfgraph', () => openGraph(pixMgr, 'Performance History Graph', provider));
+    },
+    // R7 (spec 106 §3): the town cargo supply graph — `WC_TOWN_CARGO_GRAPH`
+    // (graph_gui.cpp:1887,1926-1940). Two series per cargo: what the town's
+    // houses produced, and what a station actually took. The gap between them
+    // is the reason the window exists.
+    __openTownCargoGraph: (id?: number): void => {
+      const townOf = () => typeof id === 'number'
+        ? sim.state.townManager.towns.get(id)
+        : [...sim.state.townManager.towns.values()][0];
+      const t0 = townOf();
+      if (!t0) return;
+      const provider = () => {
+        const t = townOf();
+        if (!t) return { series: [] };
+        // :1887 — the cargo set comes from the history itself, so a cargo this
+        // town has never supplied contributes no series at all rather than a
+        // flat zero line.
+        const cargoes = new Set<string>();
+        for (const m of t.suppliedHistory) for (const c of m.keys()) cargoes.add(c);
+        for (const c of t.suppliedThisMonth.keys()) cargoes.add(c);
+        const series = [...cargoes].sort().flatMap((cargo) =>
+          cargoHistorySeries(
+            cargo,
+            t.suppliedHistory.map((m) => m.get(cargo) ?? { production: 0, transported: 0 }),
+          ));
+        const s = sim.state;
+        const xLabels = historyXLabels(s.economy.year, s.economy.month, t.suppliedHistory.length);
+        return { series, ...(xLabels ? { xLabels } : {}) };
+      };
+      openOnce(`towncargograph:${t0.id}`, () => openGraph(
+        pixMgr, `${str('STR_GRAPH_TOWN_CARGO_CAPTION')} — ${t0.name}`, provider,
+      ));
+    },
+    // R7 (spec 106 §3): the industry production graph — `WC_INDUSTRY_PRODUCTION`.
+    __openIndustryProduction: (id?: number): void => {
+      const indOf = () => typeof id === 'number'
+        ? sim.state.industryManager.industries.get(id)
+        : [...sim.state.industryManager.industries.values()][0];
+      const ind0 = indOf();
+      if (!ind0) return;
+      const provider = () => {
+        const ind = indOf();
+        if (!ind) return { series: [] };
+        const series = ind.produces.flatMap((p, i) =>
+          cargoHistorySeries(
+            p.cargo,
+            ind.history.map((month) => {
+              const rec = month[i];
+              return { production: rec?.produced ?? 0, transported: rec?.transported ?? 0 };
+            }),
+          ));
+        const s = sim.state;
+        const xLabels = historyXLabels(s.economy.year, s.economy.month, ind.history.length);
+        return { series, ...(xLabels ? { xLabels } : {}) };
+      };
+      openOnce(`indproduction:${ind0.id}`, () => openGraph(
+        pixMgr, `${str('STR_GRAPH_INDUSTRY_PRODUCTION_CAPTION')} — ${ind0.spec.name}`, provider,
+      ));
+    },
+    // R7 (spec 106 §9): the shared-order vehicle list — `VL_SHARED_ORDERS`
+    // (vehicle_gui.cpp:2305). Keyed on the order *list*, so every member opens
+    // the same window rather than one window each, and a train that shares with
+    // nobody still gets a list — of itself, which is the honest answer.
+    __openSharedOrders: (id?: number): void => {
+      const s = sim.state;
+      const t0 = typeof id === 'number'
+        ? s.trainManager.trains.get(id)
+        : [...s.trainManager.trains.values()][0];
+      if (!t0) return;
+      let ids: number[] = [];
+      const provider = (): string[] => {
+        const cur = s.trainManager.trains.get(t0.id);
+        if (!cur) return [];
+        const shared = [...s.trainManager.trains.values()]
+          // Identity, not contents: see the note in `__openFleet`'s snapshot.
+          .filter((t) => t.orders === cur.orders);
+        ids = shared.map((t) => t.id);
+        return shared.map((t) =>
+          `Train #${t.id}${t.name ? ` "${t.name}"` : ''} · ${t.parts.length} cars · state ${t.state}`);
+      };
+      openOnce(`sharedorders:${t0.id}`, () => openListWindow(pixMgr, provider, {
+        title: `${str('STR_SHARED_ORDERS')} — Train #${t0.id}`,
+        width: 300,
+        visibleRows: 8,
+        onRowClick: (i): void => {
+          const vid = ids[i];
+          if (vid !== undefined) R['__openVehicleDetails']!(vid);
+        },
+      }));
+    },
+    // R7 (spec 106 §11): the waypoint view — `WC_WAYPOINT_VIEW`
+    // (waypoint_gui.cpp:201-226). Rail waypoints, buoys and R5's road waypoints
+    // all land here, as they do upstream: to an order list they are one thing.
+    __openWaypointView: (wid?: number): void => {
+      const wpOf = () => typeof wid === 'number'
+        ? sim.state.stationManager.waypoints.get(wid)
+        : [...sim.state.stationManager.waypoints.values()][0];
+      const w0 = wpOf();
+      if (!w0) return;
+      openOnce(`waypointview:${w0.id}`, () => openWaypointView(pixMgr, {
+        title: w0.name || `Waypoint #${w0.id}`,
+        provider: (): string[] => {
+          const w = wpOf();
+          if (!w) return [];
+          return [
+            `Kind: ${w.kind}`,
+            `Tile: ${w.tile}  (${map.tileX(w.tile)}, ${map.tileY(w.tile)})`,
+            `Name: ${w.name || '(auto)'}`,
+          ];
+        },
+        onCenter: (): void => {
+          const w = wpOf();
+          if (w) cam.centerOn(map.tileX(w.tile), map.tileY(w.tile));
+        },
+        onRename: (): void => {
+          const w = wpOf();
+          if (w) rename('waypoint', w.name, { waypoint: w.id });
+        },
+      }));
     },
   });
 

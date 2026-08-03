@@ -115,6 +115,8 @@ export class PixWindow {
    * U1 adds the local X so a 2D body (the smallmap) can drag-scroll too.
    */
   private dragHandlers = new Map<number, (localY: number, localX: number) => void>();
+  /** R7 (spec 106 §4): widgets that act on the *release* — a drag-and-drop. */
+  private dropHandlers = new Map<number, (localY: number, localX: number) => void>();
   /** U1: dropdown providers per widget id (spec 47 §4). */
   private dropdowns = new Map<number, () => PixDropdownSpec>();
   /** U1: tooltip text per widget id (spec 47 §5). */
@@ -263,6 +265,32 @@ export class PixWindow {
     this.dragHandlers.get(id)?.(localY, localX);
   }
 
+  /**
+   * R7 (spec 106 §4): register the *end* of a widget drag — the drop.
+   *
+   * `onDrag` fires continuously while the pointer moves, which is what a
+   * scrollbar thumb wants. A depot matrix wants the opposite: nothing happens
+   * until the button comes up, and then one thing happens, at the row under the
+   * pointer (`OnDragDrop`, depot_gui.cpp:1070). A drag that fired per-move
+   * would reorder the consist once per pixel.
+   *
+   * Coordinates are widget-local, matching `onDrag`/`onClickAt`. A drop outside
+   * the widget reports coordinates outside its rect rather than being
+   * swallowed, so the handler can decide whether "dropped on nothing" means
+   * cancel (it usually does) or something else.
+   */
+  onDrop(id: number, cb: (localY: number, localX: number) => void): void {
+    this.dropHandlers.set(id, cb);
+  }
+
+  hasDrop(id: number): boolean {
+    return this.dropHandlers.has(id);
+  }
+
+  handleDrop(id: number, localY: number, localX = 0): void {
+    this.dropHandlers.get(id)?.(localY, localX);
+  }
+
   moveTo(x: number, y: number): void {
     this.x = x;
     this.y = y;
@@ -340,6 +368,8 @@ export class PixWindowManager {
   private dragging: { win: PixWindow; dx: number; dy: number } | null = null;
   /** UI-I3: an in-progress widget drag (scrollbar thumb). */
   private widgetDrag: { win: PixWindow; id: number } | null = null;
+  /** R7 (spec 106 §4): the widget a drag-and-drop gesture started on. */
+  private widgetDrop: { win: PixWindow; id: number } | null = null;
   /** U1: an in-progress corner resize. */
   private resizing: { win: PixWindow; dx: number; dy: number } | null = null;
   /** U1: the open dropdown popup, if any (spec 47 §4). */
@@ -563,10 +593,18 @@ export class PixWindowManager {
         const ly = e.y - (rect?.y ?? 0);
         // UI-I3: a press on a drag widget (scrollbar) starts a thumb drag;
         // otherwise it's a click (which may still carry local coords).
+        // R7: a drop widget (the depot matrix) also captures the pointer, but
+        // fires nothing until the release — see `onDrop`. It still gets its
+        // click on press, because upstream's depot matrix both selects on click
+        // and reorders on drop; the press is the selection.
         if (w.hasDrag(id)) {
           this.widgetDrag = { win: w, id };
           this.pix.setCapture(true);
           w.handleDrag(id, ly, lx);
+        } else if (w.hasDrop(id)) {
+          this.widgetDrop = { win: w, id };
+          this.pix.setCapture(true);
+          w.handleClick(id, lx, ly, e.ctrl, e.shift);
         } else {
           w.handleClick(id, lx, ly, e.ctrl, e.shift);
         }
@@ -589,9 +627,19 @@ export class PixWindowManager {
     } else if (e.type === 'up') {
       if (this.dragging) this.persist(this.dragging.win);
       if (this.resizing) this.persist(this.resizing.win);
-      if (this.dragging || this.resizing || this.widgetDrag) this.pix.setCapture(false);
+      // R7: deliver the drop *before* clearing, at the release point — the row
+      // the pointer is over now, not the one it started on.
+      if (this.widgetDrop) {
+        const { win, id } = this.widgetDrop;
+        const rect = win.widgetRect(id);
+        win.handleDrop(id, e.y - (rect?.y ?? 0), e.x - (rect?.x ?? 0));
+      }
+      if (this.dragging || this.resizing || this.widgetDrag || this.widgetDrop) {
+        this.pix.setCapture(false);
+      }
       this.dragging = null;
       this.widgetDrag = null;
+      this.widgetDrop = null;
       this.resizing = null;
     }
   }

@@ -204,26 +204,35 @@ async function main() {
       width: w, height: 800, deviceScaleFactor: 1, mobile: w < 700,
     });
     await sleep(900);
+    // R2 (spec 101) replaced the text menubar with upstream's icon strip, so
+    // the responsive state moved with it: `.ottd-menubar` / `.mb-collapsed` /
+    // `.ottd-mb-burger` no longer exist, and the strip carries `tb-tablet` /
+    // `tb-narrow` instead. These four checks kept probing the deleted nodes and
+    // so compared `undefined` — failing for a reason that had nothing to do
+    // with touch or with breakpoints. Retargeted in R7.
     return {
-      mode: await ev(`window.__menubarMode ? window.__menubarMode() : ''`),
       innerWidth: await ev(`window.innerWidth`),
-      collapsed: await ev(`document.querySelector('.ottd-menubar')?.classList.contains('mb-collapsed')`),
-      labels: await ev(`getComputedStyle(document.querySelector('.mb-head-lbl')).display`),
+      tablet: await ev(`!!document.querySelector('.ottd-toolbar')?.classList.contains('tb-tablet')`),
+      narrow: await ev(`!!document.querySelector('.ottd-toolbar')?.classList.contains('tb-narrow')`),
+      buttons: await ev(`document.querySelectorAll('.ottd-tb-btn').length`),
     };
   };
   const wide = await modeAt(1280);
-  check('wide keeps the full menubar', wide.collapsed === false && wide.labels !== 'none',
-    `collapsed=${wide.collapsed} labels=${wide.labels}`);
+  check('wide keeps the strip in its full layout',
+    wide.tablet === false && wide.narrow === false && wide.buttons === 30,
+    `tablet=${wide.tablet} narrow=${wide.narrow} buttons=${wide.buttons}`);
   const tablet = await modeAt(900);
-  check('tablet hides the menu labels but keeps the menus',
-    tablet.collapsed === false && tablet.labels === 'none',
-    `collapsed=${tablet.collapsed} labels=${tablet.labels}`);
+  check('tablet tightens the strip without dropping buttons',
+    tablet.tablet === true && tablet.buttons === 30,
+    `tablet=${tablet.tablet} buttons=${tablet.buttons}`);
   await shot('u8-04-tablet');
   const narrow = await modeAt(600);
-  check('narrow collapses the menubar to a hamburger', narrow.collapsed === true,
-    `collapsed=${narrow.collapsed} mode=${narrow.mode} innerWidth=${narrow.innerWidth}`);
-  const burgerShown = await ev(`getComputedStyle(document.querySelector('.ottd-mb-burger')).display`);
-  check('the hamburger is visible when collapsed', burgerShown === 'block', burgerShown);
+  // Every button stays reachable at every width — the strip scrolls rather than
+  // hiding entries, which is the whole reason R2's dropdowns hoist out of it.
+  check('narrow switches the strip to its compact layout', narrow.narrow === true,
+    `narrow=${narrow.narrow} innerWidth=${narrow.innerWidth}`);
+  check('no button is lost at the narrow breakpoint', narrow.buttons === 30,
+    `${narrow.buttons} buttons`);
   await shot('u8-05-narrow');
   await call('Emulation.clearDeviceMetricsOverride');
 

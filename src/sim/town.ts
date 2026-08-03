@@ -44,6 +44,22 @@ import {
 } from './town_authority';
 
 export const TOWN_GROWTH_TICKS = 70;
+/** `HISTORY_RECORDS` (misc/history_type.hpp:43) — this month plus 24 back. */
+export const TOWN_HISTORY_RECORDS = 25;
+
+/**
+ * R7 (spec 106 §1): one month of one cargo, as upstream stores it.
+ *
+ * Two numbers, not one. `production` is what the houses generated; `transported`
+ * is what a station actually took. Upstream increments them at the same site
+ * (town_cmd.cpp:547-549) precisely so the graph can draw the gap between them —
+ * that gap *is* the window's content. A single "supplied" total would draw one
+ * line and answer nothing.
+ */
+export interface TownSupply {
+  production: number;
+  transported: number;
+}
 /** Representative house demolition cost (upstream: per-house GetRemovalCost). */
 const HOUSE_CLEAR_COST = 40;
 
@@ -116,6 +132,20 @@ export class Town {
    *  service growth bonus. No RNG. */
   cargoServedThisMonth = 0;
   cargoServedLastMonth = 0;
+
+  /**
+   * R7 (spec 106 §1): per-cargo monthly supply history — what this town's
+   * houses actually handed to stations.
+   *
+   * Upstream's `WC_TOWN_CARGO_GRAPH` plots `Town::supplied`, a per-cargo
+   * history. We had `cargoServedThisMonth`, a single *total* used by the T2
+   * service-growth bonus — enough to say "this town is well served", not enough
+   * to draw a graph of what it supplies. Keyed by cargo so passengers and mail
+   * are separate series, which is the whole point of the window.
+   */
+  suppliedThisMonth = new Map<string, TownSupply>();
+  /** Newest first; `[0]` is last month. Bounded at `TOWN_HISTORY_RECORDS`. */
+  suppliedHistory: Map<string, TownSupply>[] = [];
 
   /** Local-authority state (P10b, town.h:82-86). Lazily populated — empty in
    *  normal play, so guarded out of the hash until used. */
@@ -548,6 +578,14 @@ export class TownManager {
         t.cargoServedLastMonth = t.cargoServedThisMonth;
         t.cargoServedThisMonth = 0;
       }
+      // R7 (spec 106 §1): close the per-cargo supply month. Unconditional —
+      // this is observational history for a graph, not the T2 growth input, so
+      // it does not ride that flag. The map is *moved*, not copied: the next
+      // month allocates fresh rows, so nothing can reach back and mutate a
+      // closed one (`RotateHistory`, town_cmd.cpp:4135).
+      t.suppliedHistory.unshift(t.suppliedThisMonth);
+      while (t.suppliedHistory.length > TOWN_HISTORY_RECORDS) t.suppliedHistory.pop();
+      t.suppliedThisMonth = new Map();
     }
   }
 
@@ -1308,6 +1346,11 @@ export class TownManager {
         best = st;
       }
     }
+    // R7 (spec 106 §1): the town's own tally, credited whether or not anyone
+    // collected. Upstream books production unconditionally and transported only
+    // for what `MoveGoodsToStation` moved (town_cmd.cpp:547-549) — booking them
+    // together would make every town look perfectly served.
+    this.creditSupply(tile, cargo, amount, best ? amount : 0);
     if (best) {
       this.stations.addCargo(best, cargo, amount, tick);
       // New Towns (T2): credit the owning town's monthly cargo-service tally.
@@ -1316,6 +1359,19 @@ export class TownManager {
         if (town) town.cargoServedThisMonth += amount;
       }
     }
+  }
+
+  /** R7 (spec 106 §1): add to the owning town's current-month supply row. */
+  private creditSupply(tile: number, cargo: string, produced: number, transported: number): void {
+    const town = this.towns.get(getHouseTownId(this.map, tile));
+    if (!town) return;
+    let row = town.suppliedThisMonth.get(cargo);
+    if (!row) {
+      row = { production: 0, transported: 0 };
+      town.suppliedThisMonth.set(cargo, row);
+    }
+    row.production += produced;
+    row.transported += transported;
   }
 
   /** Worldgen: found n towns at random suitable tiles. */

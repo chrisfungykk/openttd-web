@@ -32,8 +32,14 @@ export function paymentRateValues(cargo: CargoSpec, steps = PAYMENT_RATE_STEPS):
   return out;
 }
 
-/** Distinct legend colours per default cargo (approx. OTTD legend_colour). */
-const CARGO_COLOUR: Record<string, string> = {
+/**
+ * Distinct legend colours per default cargo (approx. OTTD legend_colour).
+ *
+ * Exported since R7: the town-supply and industry-production graphs colour by
+ * cargo too, and a cargo that is red here and green there would make the two
+ * windows disagree about what "coal" looks like.
+ */
+export const CARGO_COLOUR: Record<string, string> = {
   passengers: '#d7263d',
   coal: '#3a3a3a',
   mail: '#e0aa3e',

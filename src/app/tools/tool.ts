@@ -19,8 +19,14 @@ export interface ToolHost {
   ghost: BuildGhost;
   /** Update the floating cost readout (null = clear). */
   onCost: (text: string | null) => void;
-  /** Surface a build error to the user. */
-  onError: (message: string) => void;
+  /**
+   * Surface a build error to the user.
+   *
+   * R7 (spec 106 §5): `tile` is the tile the failed command addressed, so the
+   * error window can offer to show it. Optional — an error with no tile (a
+   * money or ownership refusal, say) has nothing to point at.
+   */
+  onError: (message: string, tile?: number) => void;
   /** Notify the renderer which tiles changed so they can be rebuilt. */
   afterCommit: (tiles: Tile[]) => void;
   /** V2: committed build cost at its anchor tile (for the floating cost text). */
@@ -208,7 +214,10 @@ export class ToolController {
     this.host.onCost(null);
     this.host.onMeasure?.(null);
     if (!est.ok) {
-      this.host.onError(est.error ?? 'Cannot build here');
+      // R7 (spec 106 §5): name the tile the build was refused at, so the error
+      // can offer to show it. `cur` is where the pointer released — the end of
+      // a drag, and the tile a player is thinking about.
+      this.host.onError(est.error ?? 'Cannot build here', this.host.map.tileXY(cur.x, cur.y));
       return;
     }
     const sim = this.host.sim;

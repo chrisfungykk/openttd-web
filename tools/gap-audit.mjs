@@ -152,6 +152,11 @@ export const WINDOWS = {
   WC_NETWORK_LOBBY: 'src/ui/pix/window_multiplayer.ts',
   WC_NETWORK_CHAT: 'src/ui/pix/window_multiplayer.ts',
   WC_CLIENT_LIST: 'src/ui/pix/window_multiplayer.ts',
+  // R7 (spec 106): the three gameplay windows. The two graphs share the generic
+  // graph window — upstream's do too (both derive from BaseGraphWindow).
+  WC_WAYPOINT_VIEW: 'src/ui/pix/window_waypointview.ts',
+  WC_TOWN_CARGO_GRAPH: 'src/ui/pix/window_graph.ts',
+  WC_INDUSTRY_PRODUCTION: 'src/ui/pix/window_graph.ts',
 
   // Deliberately absent. The value is the reason, not a path.
   WC_OSK: null,
@@ -171,9 +176,6 @@ export const OPEN_WINDOWS = {
   WC_AI_SETTINGS: 'R8',
   WC_GAME_OPTIONS_GS: 'R8',
   WC_SAVE_PRESET: 'R8',
-  WC_WAYPOINT_VIEW: 'R7',
-  WC_TOWN_CARGO_GRAPH: 'R7',
-  WC_INDUSTRY_PRODUCTION: 'R7',
   WC_BUILD_OBJECT: 'R8',
   WC_BUILD_HOUSE: 'R8',
   WC_SET_DATE: 'R8',

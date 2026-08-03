@@ -8383,3 +8383,113 @@ crafted-message cases.
 **Gates:** `npm test` 3681/3681 · determinism 7/7 · typecheck, lint, build clean
 · gap-audit 68 windows shipped / 16 open. Render + network only — no sim change,
 no save bump, no determinism impact.
+
+### R7 — Gameplay windows (2026-08-03, tag `v1.1.0-r7`)
+
+R1's audit left sixteen windows open. Three were whole windows that did not
+exist at all; the rest of R7's list is **panes and buttons missing from windows
+we already have**, which the audit reports as feature rows rather than window
+rows because a window-shaped check cannot see them.
+
+`docs/spec/106-gameplay-windows.md` is the spec.
+
+**Two of the windows needed state the simulation was not keeping.** The town
+cargo graph plots `Town::supplied` and the industry production graph plots
+`Industry::produced[].history` — 25 months each of a `{production, transported}`
+pair, per cargo. We had neither. `Industry.waiting` is a *level*: it rises on
+production and falls on collection, so its value at any instant is neither
+figure a graph wants, and the town side had only `cargoServedThisMonth`, one
+total used by the T2 growth bonus.
+
+The pair matters more than it looks. Upstream increments both at the same call
+site (town_cmd.cpp:547-549), `production` always and `transported` only for what
+`MoveGoodsToStation` actually moved — and `TownCargoGraphWindow` emits two
+`DataSet`s per cargo sharing a colour and differing only in `range_bit`. **The
+gap between the two lines is the window's entire content.** A single "supplied"
+total would draw one line and answer nothing. Both histories are unconditional,
+not gated on `newTownsEnabled`: a flag that changes what a graph *shows* is a
+different thing from a flag that changes how a town *grows*.
+
+Save bumped to **v17** to carry them. Additive — a v16 save loads with empty
+histories and the graphs fill from that point, which is the right answer for a
+town nobody has been watching.
+
+**Three buttons needed commands that did not exist.** The depot window listed
+*consists*, one row per train, and at that granularity "sell" and "sell chain"
+are the same button — which is why the feature looked present and was not. The
+matrix now lists **parts**, as upstream's does, and `sellRailVehicle(train,
+index, chain)` is the command behind both buttons: one boolean, exactly as
+depot_gui.cpp:1109 passes it, guarded on trains because nothing else has a chain
+to sell. Drag-and-drop reorder goes through the `move_rail_vehicle` command K2
+already shipped; dragging across two consists in the same depot joins them,
+which that command already did and nothing had ever asked it to do.
+
+`vehicle_send_to_depot` gained a `service` flag — `OrderDepotTypeFlag::Service`.
+Upstream reads it on arrival (vehicle.cpp:2567-2568): a service order releases
+the vehicle back onto its route, a plain depot order halts it there. That *is*
+the difference between the vehicle list's "send for servicing" and "send to
+depot", and without it the manage dropdown's two entries would have been one
+entry twice. Absent by default, so every order in the pinned replay corpus keeps
+halting exactly as before.
+
+**The pix engine gained `onDrop`.** `onDrag` fires per pointer-move, which is
+what a scrollbar thumb wants and the opposite of what a depot matrix wants: a
+drag that fired per-move would reorder the consist once per pixel.
+
+**Two upstream findings worth recording.**
+
+*The error window has no click-to-locate.* The plan asked for one; `ErrmsgWindow`
+defines no `OnClick` at all. What upstream does is store the failing tile to
+*place the window* near the fault and paint a red square on it
+(`SetRedErrorSquare`) — it assumes the fault is already on screen. Our 3D
+viewport carries no such assumption, which is why the click is wanted. Both
+halves shipped, and the divergence is written down rather than glossed.
+
+*The authority zone is not "within 20 tiles".* viewport.cpp:1088-1114 is three
+tests, and the third is the one that is easy to miss: the tile must be within
+`dist_local_authority` **Manhattan** of the centre (a diamond, not a square)
+*and* this town must be the tile's **closest** town. A tile 15 from the
+highlighted town but 8 from another is in the *other* town's authority. Skipping
+that check paints a zone overlapping a neighbour's and misstates who governs
+those tiles. House tiles bypass it entirely — a town's own house is its own
+whatever is nearer. `show_zone` is also a per-town NOSAVE flag, so several towns
+can be lit at once, unlike the station catchment's single global.
+
+**Also shipped:** station view accepts/ratings flip and the four per-type list
+buttons; the vehicle-list manage dropdown acting on *the filtered list* (the
+filter is the selection — that is the point of putting it on a list window); the
+orders window's shared-vehicle list, keyed on the shared order list itself so
+every member opens the same window; the waypoint view (rail, buoy and R5's road
+waypoints, one window as upstream has it); and the coverage preview during a
+drag-sized station placement, which the existing hover preview could not serve
+because there the footprint *is* the drag.
+
+`main.ts` hit its 2400-line cap again; the save-slot layer came out to
+`save_slots_ui.ts`. That is what the cap is for.
+
+**One QA fix.** The new driver's "sim keeps ticking" check failed once and
+passed on rerun: a flat sleep against a SwiftShader frame rate can straddle a
+window in which no frame ran, and the sim steps inside the render loop. It polls
+for the tick to move now — the same flake class as qa-s4's, and the same fix.
+
+`test/sim/gameplay_windows_r7.test.ts` (20, including the v17 save round-trip)
+covers the sim half;
+`test/ui/gameplay_windows_r7.test.ts` (26) covers the pure models;
+`tools/qa-r7.mjs` (16 checks) covers the browser tier.
+
+**Verified on device**, not only in tests: with six months of history seeded
+into a live game, the town cargo graph draws four series (mail and passengers ×
+produced and transported), the pair of each cargo sharing a hue with produced
+above transported, over a dated axis — and the industry graph the same for
+grain and livestock. Screenshots in `tools/benchmark-scenes/out/r7-03/-04`.
+
+**One QA fix that was not mine.** `qa-u8`'s four responsive checks had been
+probing `.ottd-menubar` / `.mb-collapsed` / `.ottd-mb-burger` — nodes R2 deleted
+when it replaced the text menubar with the icon strip. They compared
+`undefined` and failed for a reason unrelated to touch or to breakpoints.
+Retargeted at the strip's own `tb-tablet` / `tb-narrow`, and they now also
+assert no button is lost at any width. 10/14 → 14/14.
+
+**Gates:** `npm test` 3727/3727 · determinism 7/7 · typecheck, lint, build clean
+· `qa:drivers` **26/26 drivers, 344/344 checks** · gap-audit 71 windows shipped
+/ 13 open (all R8), feature rows 37 → 28. Save v16 → **v17**.

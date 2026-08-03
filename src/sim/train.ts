@@ -95,6 +95,19 @@ export interface TrainOrder {
   type: 'goto_depot' | 'goto_station' | 'conditional';
   /** Depot tile, or station id for goto_station (unused for conditional). */
   tile: number;
+  /**
+   * R7 (spec 106 §8): `OrderDepotTypeFlag::Service` (order_type.h:107-111) —
+   * this depot order exists to service the vehicle, not to stop it.
+   *
+   * Upstream reads it at arrival (vehicle.cpp:2567-2568): a service order
+   * releases the vehicle back onto its route once serviced, a plain depot order
+   * halts it there. That is the whole difference between the vehicle list's
+   * "send for servicing" and "send to depot".
+   *
+   * **Optional and absent by default**, so every order in the pinned replay
+   * corpus keeps halting exactly as before.
+   */
+  serviceOnly?: boolean;
   /** Wait at the station until every wagon is full (order_type.h OLFB_FULL_LOAD). */
   fullLoad?: boolean;
   /** Do not pick up cargo here (OLFB_NO_LOAD). */
@@ -787,6 +800,52 @@ export class TrainManager {
   }
 
   /**
+   * R7 (spec 106 §4): sell **one part** of a consist, or that part and every
+   * part behind it — `WID_D_SELL` vs `WID_D_SELL_CHAIN` (depot_gui.cpp:1099-1110).
+   *
+   * `sellTrain` above sells a whole consist, which is what the depot window's
+   * "sell all" does. The per-vehicle sell buttons need this: upstream passes
+   * one boolean to `CMD_SELL_VEHICLE` and it decides how much of the chain goes
+   *
+   * ```cpp
+   * bool sell_cmd = (v->type == VEH_TRAIN && (widget == WID_D_SELL_CHAIN || _ctrl_pressed));
+   * ```
+   *
+   * The same depot/crashed guards as `moveRailVehicle` apply, for the same
+   * reason: a moving train is not a thing you can take a wagon out of. And a
+   * rear multihead part is not sellable on its own — selling it would leave a
+   * front half with no rear, which `isRearMultiheadPart` exists to prevent in
+   * the move path too. Selling the *front* of an intact pair takes both.
+   *
+   * Emptying the consist deletes the train, matching the move path.
+   */
+  sellRailVehicle(
+    trainId: number, index: number, sellChain: boolean,
+  ): { ok: boolean; refund: number; error?: string } {
+    const train = this.trains.get(trainId);
+    if (!train) return { ok: false, refund: 0, error: 'no-such-train' };
+    if (train.state === TrainState.Crashed) return { ok: false, refund: 0, error: 'crashed' };
+    if (train.state !== TrainState.InDepot) return { ok: false, refund: 0, error: 'not-in-depot' };
+    if (index < 0 || index >= train.parts.length) {
+      return { ok: false, refund: 0, error: 'bad-index' };
+    }
+    if (isRearMultiheadPart(train.parts, index)) {
+      return { ok: false, refund: 0, error: 'rear-engine' };
+    }
+    const count = sellChain
+      ? train.parts.length - index
+      : multiheadPairLength(train.parts, index);
+    const sold = train.parts.splice(index, count);
+    let refund = 0;
+    for (const p of sold) {
+      refund += engineBuyCost(p.spec, (base) => this.prices.computeBase(base));
+    }
+    if (train.parts.length === 0) this.trains.delete(trainId);
+    else train.recache();
+    return { ok: true, refund };
+  }
+
+  /**
    * UI-I5 start/stop toggle (CmdStartStopVehicle, vehicle_cmd.cpp): a moving
    * train halts (VS_STOPPED — the tick loop skips non-Moving trains); a stopped
    * train resumes; an in-depot train with orders is released (exitDepot).
@@ -815,11 +874,17 @@ export class TrainManager {
    * a goto_depot order for the train's home depot as the current order so it heads
    * there. Conditional-target fix-up via the shared order editor.
    */
-  sendToDepot(trainId: number): boolean {
+  sendToDepot(trainId: number, serviceOnly = false): boolean {
     const train = this.trains.get(trainId);
     if (!train || train.parts.length === 0) return false;
     const at = train.currentOrder;
-    insertOrder(train, at, { type: 'goto_depot', tile: train.depotTile });
+    // R7 (spec 106 §8): `service` marks the order as a servicing visit, so
+    // arrival releases the train instead of halting it (vehicle.cpp:2567-2568).
+    // Only set when asked, so an untouched call inserts the identical order it
+    // always did.
+    const order: TrainOrder = { type: 'goto_depot', tile: train.depotTile };
+    if (serviceOnly) order.serviceOnly = true;
+    insertOrder(train, at, order);
     train.currentOrder = at;
     return true;
   }
@@ -1513,7 +1578,22 @@ export class TrainManager {
       train.pieceProgress = 0;
       train.reservedTo = 0;
       train.speed = { curSpeed: 0, subspeed: 0, progress: 0 };
-      train.currentOrder = (train.currentOrder + 1) % Math.max(1, train.orders.length);
+      // R7 (spec 106 §8): a *servicing* visit is over once the servicing above
+      // has run — the order is consumed and the train resumes its route
+      // (vehicle.cpp:2567-2568). A plain depot order leaves it stopped here,
+      // which is what every order without the flag keeps doing.
+      //
+      // The order is *removed*, not merely stepped past: upstream's servicing
+      // visit rides `current_order` and never joins the order list at all, so
+      // leaving ours in would send the train back to the depot on every lap.
+      if (dest.serviceOnly === true) {
+        const at = train.currentOrder;
+        train.orders.splice(at, 1);
+        train.currentOrder = train.orders.length === 0 ? 0 : at % train.orders.length;
+        if (train.orders.length > 0) this.exitDepot(train);
+      } else {
+        train.currentOrder = (train.currentOrder + 1) % Math.max(1, train.orders.length);
+      }
       this.advancePastConditionals(train);
       return;
     }

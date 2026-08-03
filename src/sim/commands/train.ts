@@ -44,7 +44,10 @@ export function registerTrainCommands(): void {
 
   registerCommand('vehicle_send_to_depot', (state, cmd) => {
     // Train-only in this subset (RV/ship/air use stop lists, not depot orders).
-    state.trainManager.sendToDepot(idOf(cmd));
+    // R7 (spec 106 §8): `service` distinguishes the vehicle list's "send for
+    // servicing" from "send to depot" (DepotCommandFlag::Service,
+    // vehicle_cmd.cpp:1032). Absent ⇒ 0 ⇒ the halting order this always sent.
+    state.trainManager.sendToDepot(idOf(cmd), Number(cmd.payload['service'] ?? 0) !== 0);
   });
 
   registerCommand('vehicle_clone', (state, cmd) => {
@@ -58,6 +61,18 @@ export function registerTrainCommands(): void {
   // CmdForceTrainProceed (train_cmd.cpp:2168-2185) — K2.
   registerCommand('force_train_proceed', (state, cmd) => {
     state.trainManager.forceProceed(idOf(cmd));
+  });
+
+  // R7 (spec 106 §4): sell one part of a consist, or it and everything behind
+  // (`WID_D_SELL` / `WID_D_SELL_CHAIN`, depot_gui.cpp:1109). Separate from
+  // `sell_train` above, which sells the whole consist.
+  registerCommand('sell_rail_vehicle', (state, cmd) => {
+    const res = state.trainManager.sellRailVehicle(
+      Number(cmd.payload['train']),
+      Number(cmd.payload['index']),
+      Number(cmd.payload['chain'] ?? 0) !== 0,
+    );
+    if (res.ok) state.money += res.refund;
   });
 
   // CmdMoveRailVehicle (train_cmd.cpp:1211-1405) — K2.

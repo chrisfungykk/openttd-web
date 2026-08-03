@@ -43,7 +43,9 @@ describe('pW depot buttons (WID_D_*, depot_widget.h:14-33)', () => {
   it('an empty depot enables nothing', () => {
     const b = depotButtons([], null);
     expect(b).toEqual({
-      sell: false, sellAll: false, startAll: false, stopAll: false,
+      // R7 (spec 106 §4) added `sellChain` — `WID_D_SELL_CHAIN`, which the
+      // widget list this test is named for has always had.
+      sell: false, sellChain: false, sellAll: false, startAll: false, stopAll: false,
       clone: false, rename: false,
     });
   });
