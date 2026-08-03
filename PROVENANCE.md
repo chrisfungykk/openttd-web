@@ -212,3 +212,23 @@ Ours: `src/sim/newgrf_roadstops.ts` (new), `src/sim/newgrf_load.ts` (new),
 `src/sim/save.ts` (v13), `src/sim/watervehicles.ts`,
 `src/sim/newgrf_manager.ts`, `src/ui/newgrf_manager.ts`,
 `src/ui/pix/toolbar_air.ts`.
+
+## Per-tile animation + station registers (Q2, spec 94)
+
+Upstream: ref/openttd @ 15.3 (`14ec60f2`)
+
+- `src/newgrf_animation_base.h:52-117` — `AnimateTile` (speed gate, callback, counter)
+- `src/newgrf_animation_base.h:131-149` — `ChangeAnimationFrame`
+- `src/newgrf_animation_type.h:13-33` — `AnimationStatus`, `AnimationInfo`
+- `src/tile_map.h:250-266` — `Get`/`SetAnimationFrame` (m7)
+- `src/animated_tile_map.h:19-42` — `AnimatedTileState` (m6 bits 0-1)
+- `src/animated_tile.cpp:20-101` — `_animated_tiles`, Add/Delete/AnimateAnimatedTiles
+- `src/newgrf_house.cpp:571-622` — `AnimateNewHouseTile` + house triggers
+- `src/newgrf_industrytiles.cpp:271-315` — industry-tile triggers
+- `src/newgrf_station.cpp:895-940` — `AnimateStationTile`, `TriggerStationAnimation`
+- `src/industry_type.h:33-39` — `IndustryAnimationTrigger`
+- `src/station_type.h:88-97` — `StationAnimationTrigger`
+- `src/newgrf_station.cpp:622-640` — `GetCustomStationRelocation` (the register source)
+
+Ours: `src/sim/animation.ts` (new), `src/sim/state.ts`, `src/sim/simulation.ts`,
+`src/sim/save.ts`, `src/sim/newgrf_stations.ts`, `src/render/grf_stations.ts`.

@@ -333,6 +333,12 @@ export class Simulation {
 
     this.runTileLoop(s.tick);
 
+    // Q2 (spec 94): one `AnimateAnimatedTiles()` pass. No-op unless
+    // `enableTileAnimation()` was called *and* something registered a spec —
+    // Q3 is what attaches specs to live house/industry/station tiles, so today
+    // this drives whatever a caller registered explicitly.
+    s.tileAnimation.tick(s.tick, (tile) => s.animatedTileSpec(tile));
+
     s.townManager.tick();
     s.industryManager.tick(s.tick, s.tick);
 

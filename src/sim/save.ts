@@ -131,6 +131,13 @@ interface SaveData {
   loan: number;
   nextDepotId: number;
   tileLoopCur: number;
+  /**
+   * Q2 (spec 94): the animated-tile vector. Optional inside v13 — absent means
+   * the feature was off, which is every pre-Q2 save. The per-tile *states* live
+   * in m6 bits 0-1 and ride the map arrays, so only the order needs saving, and
+   * order is the part that matters: swap-removal makes it meaningful.
+   */
+  animatedTiles?: number[];
   /** V4: derived arctic snow line; absent in saves < 8 (falls back to the default). */
   snowLineHeight?: number;
   rng: { random: [number, number]; interactive: [number, number] };
@@ -262,6 +269,8 @@ export function saveGame(sim: Simulation): Uint8Array {
     loan: s.loan,
     nextDepotId: s.nextDepotId,
     tileLoopCur: s.tileLoop.cur,
+    // Written only when the feature is on, so a default game gains no field.
+    ...(s.tileAnimation.enabled ? { animatedTiles: s.tileAnimation.set.serialize() } : {}),
     snowLineHeight: s.snowLineHeight,
     rng: s.rng.saveSeeds(),
     economy: {
@@ -565,6 +574,10 @@ export function loadGame(bytes: Uint8Array): Simulation {
   s.loan = data.loan;
   s.nextDepotId = data.nextDepotId;
   s.tileLoop.cur = data.tileLoopCur;
+  if (data.animatedTiles) {
+    s.enableTileAnimation();
+    s.tileAnimation.set.restore(data.animatedTiles);
+  }
   if (data.snowLineHeight !== undefined) {
     s.snowLineHeight = data.snowLineHeight;
     s.trees.snowLine = data.snowLineHeight;

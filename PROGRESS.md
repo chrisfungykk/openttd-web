@@ -7156,3 +7156,87 @@ determinism 3/3 · build. Save v13.
 **Deferred to Q3, deliberately:** applying the resolved house / industry /
 airport / object specs to live gameplay. Q1 stops at loadable, translated and
 named. Road-stop rendering and the class picker are Q6.
+
+## Q2 — Per-tile animation counter + register wiring (v0.87.0-q2, 2026-08-03)
+
+Two gaps that N3, N4, N5, N6, N7 and spec 76 §6 all named independently, which
+is usually a sign they are the same gap seen from different sides. Spec
+`docs/spec/94-animation-registers.md`.
+
+**Every feature could answer "what frame is this tile on?" and nothing could
+ask.** `newgrf_objects.ts`, `newgrf_houses.ts`, `newgrf_industry_tiles.ts`,
+`newgrf_airport_tiles.ts` and `newgrf_station_vars.ts` each take an
+`animationFrame` from their caller — and a grep for a caller outside the tests
+found none, in the whole tree. `src/sim/animation.ts` is the counter that was
+missing.
+
+**Storage was already there.** Upstream keeps the frame in `m7` and the
+animated-set membership in `m6` bits 0-1 — and `m7` is one **shared** byte
+across houses, objects, industries and stations, not a per-feature bit split
+(tile_map.h:250-266). Our `GameMap` has carried both arrays since P0 with
+nothing writing `m7` for these tile types, and our station tiles use `m6` bits
+3-6, so upstream's layout dropped in without collision. A test pins that the
+animated-state write leaves the station type alone.
+
+**Three findings in `AnimateTile`, all upstream's, all now under test:**
+
+- **`frame < num_frames`, not `<=`.** A spec with `frames = 3` runs frames
+  0,1,2,3 — *four* — before the loop-or-stop decision. A `<=` here is the kind
+  of off-by-one nobody would notice for years.
+- **`0xFE` from the next-frame callback means "use the counter", not "frame
+  254".** A naive `frame = callback & 0xFF` gets this wrong and looks right.
+- **`AnimationStatus::NoAnimation` is `0xFF`, not a third small value**, and
+  the distance is load-bearing: the loop-back branch tests `status == Looping`
+  specifically, so a spec that never set a status falls through to *stop*
+  rather than looping forever.
+
+`ChangeAnimationFrame` is a separate port rather than a shared decoder, because
+the same low byte means something different there: `0xFE` *starts* the
+animation instead of deferring to a counter, and there is a fourth case
+(`0xFD`) that does nothing at all. Two tests put those side by side.
+
+**The animated-tile set keeps upstream's three states and its laziness.**
+`Deleted` exists because a tile removed *during* the animate pass must not
+shuffle the vector under the iterator — so `remove` marks and the next pass
+sweeps. That is why `add` pushes only when the prior state was `None` (a
+`Deleted` tile is still in the vector and must be resurrected, not duplicated),
+and why the sweep is an index walk with swap-removal rather than a filter (the
+entry swapped into the current slot has not been visited yet). Each of those
+three is a test, and the "deleted during its own visit" one asserts the entries
+survive that pass and are swept on the next — which is the behaviour, not a bug.
+
+**Register wiring.** `grf_stations.ts` ran `processRegisters` over
+`new Array(0x110).fill(0)` with a comment saying so honestly: D11 built the
+walk and D12 built `resolveStationRelocation`, but **nothing ever parsed the
+Action 1/2/3 chain for the station feature**, so every `TLF_DODRAW` entry read
+"do not draw". Q2 adds that scan — the same shape
+`newgrf_vehicle_sprites.ts:87-125` uses — and each var10 now resolves through
+the chain, whose `TemporaryStorageArray` *is* the register file. A GRF that
+defines layouts and no groups keeps the old path, which is correct for it.
+`GSF_STATIONS` became a named export in the process; it had been an inline
+`0x04` with a trailing comment.
+
+**Opt-in, and the guard is unusually simple.** `m6` and `m7` are *already* in
+the determinism hash, since it walks every map array — so there is no separate
+hash guard to forget. The pass simply never writes until `enableTileAnimation()`
+is called, and a test asserts 50 ticks of an unflagged sim leave both arrays
+zero. The save gains an optional `animatedTiles` field inside v13 (absent = the
+feature was off, which is every pre-Q2 save); only the *order* is saved, because
+the per-tile states ride the map arrays, and order is the part that matters
+once swap-removal is in play.
+
+**What the tick drives today.** `GameState.animatedTileSpecProviders` is a
+registry rather than upstream's dispatch-by-tile-type, because Q2 has no
+feature attached: the GRF specs are parsed and registered but not bound to live
+tiles until Q3. A list lets Q3 add each feature's provider without reopening
+the tick, and lets a test drive the counter now without inventing a fake house.
+Callback *execution* is likewise injected — Q2 pins the interpretation of the
+return value, which is where the traps are, and Q3 plugs in each feature's
+chain.
+
+Gate: typecheck · lint · **50 new Q2 tests** · full suite 3381/3381 ·
+determinism 3/3 · build.
+
+**Deferred, named:** `MarkTileDirtyByTile` is a no-op (we have no tile-dirty
+system; the render layer rebuilds from state), and the decoded sound id is
+surfaced on the result but not played — that is Q5.

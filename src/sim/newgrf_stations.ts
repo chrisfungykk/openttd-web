@@ -35,6 +35,9 @@ export interface StationTileLayout {
   registers?: LayoutRegisters[];
 }
 
+/** `GrfSpecFeature::GSF_STATIONS` (newgrf.h) — feature 0x04. */
+export const GSF_STATIONS = 0x04;
+
 /** A station spec as far as drawing is concerned. */
 export interface StationSpec {
   /** Station class id, big-endian in the file (`WAYP`, `DFLT`, …). */
@@ -247,7 +250,7 @@ export function scanStationSpecs(
     if (rec.data[0] !== 0x00) continue;
     const r = new Reader(rec.data);
     r.u8(); // action
-    if (r.u8() !== 0x04) continue; // feature 04 = stations
+    if (r.u8() !== GSF_STATIONS) continue;
     const numProps = r.u8();
     const numIds = r.u8();
     const firstId = r.extByte();

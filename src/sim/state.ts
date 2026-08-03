@@ -13,6 +13,7 @@ import { Prices } from './prices';
 import { Terraformer } from './terraform';
 import { TreeManager } from './trees';
 import { TileLoop } from './tileloop';
+import { TileAnimationManager, type AnimateTileSpec } from './animation';
 import { DEF_SNOWLINE_HEIGHT } from './climate';
 import { RailBuilder } from './rail';
 import { TunnelBridgeBuilder } from './tunnelbridge';
@@ -111,6 +112,8 @@ export class GameState {
   readonly terraformer: Terraformer;
   readonly trees: TreeManager;
   readonly tileLoop: TileLoop;
+  /** Q2 (spec 94): per-tile NewGRF animation. Opt-in — see enableTileAnimation. */
+  readonly tileAnimation: TileAnimationManager;
   readonly rail: RailBuilder;
   readonly tunnelBridge: TunnelBridgeBuilder;
   readonly trainManager: TrainManager;
@@ -534,6 +537,7 @@ export class GameState {
     this.terraformer = new Terraformer(this.map, this.prices);
     this.trees = new TreeManager(this.map, this.rng.random, this.landscape);
     this.tileLoop = new TileLoop(this.map);
+    this.tileAnimation = new TileAnimationManager(this.map);
     this.rail = new RailBuilder(this.map, this.prices);
     this.tunnelBridge = new TunnelBridgeBuilder(this.map, this.prices, this.terraformer);
     this.trainManager = new TrainManager(this.map, this.prices);
@@ -817,6 +821,40 @@ export class GameState {
     // they were ported and read by nothing — a toyland map offered steam
     // engines that upstream never lists there.
     this.trainManager.enableClimateEngines(this.landscape);
+  }
+
+  /**
+   * Q2 (spec 94 §7): turn per-tile NewGRF animation on.
+   *
+   * Opt-in for the usual reason and one extra: the animated set writes `m6`
+   * bits 0-1 and `m7`, and **both arrays are already in the determinism hash**
+   * — so an unflagged replay is byte-identical only because the pass never
+   * writes. There is no separate guard to forget.
+   */
+  enableTileAnimation(): void {
+    this.tileAnimation.enable();
+  }
+
+  /**
+   * Per-tile animation spec providers, in the order the tick consults them.
+   *
+   * Upstream dispatches by tile type in `AnimateTile` (animated_tile.cpp:98
+   * → `AnimateNewHouseTile` / `AnimateNewIndustryTile` / `AnimateStationTile`),
+   * one function per feature. We hold a list instead, because **Q2 has no
+   * feature attached yet**: the GRF specs are parsed and registered but not
+   * bound to live tiles until Q3 (spec 93 §7). A registry lets Q3 add each
+   * feature's provider without reopening the tick, and lets a test drive the
+   * counter today without inventing a fake house.
+   */
+  readonly animatedTileSpecProviders: ((tile: number) => AnimateTileSpec | null)[] = [];
+
+  /** The first provider that claims this tile, else null (no spec ⇒ stop). */
+  animatedTileSpec(tile: number): AnimateTileSpec | null {
+    for (const p of this.animatedTileSpecProviders) {
+      const spec = p(tile);
+      if (spec) return spec;
+    }
+    return null;
   }
 
   /** Turn aircraft crashes on (P4g) — opt-in, dedicated crash RNG. */
