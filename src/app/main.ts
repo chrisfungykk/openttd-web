@@ -92,7 +92,7 @@ import { projectToScreen } from '../render/labels';
 // U2 (spec 48): hotkey registry + command palette.
 import { HotkeyRegistry } from './hotkeys';
 import { allCommandSpecs, buildCommands, type CommandActions } from './commands_table';
-import { keycodeFromEvent, keycodeLabel, WKC_ESC, WKC_DELETE, WKC_NONE } from './keycode';
+import { keycodeLabel } from './keycode';
 import { CommandPalette } from '../ui/command_palette';
 import type { PaletteEntry } from '../ui/palette_model';
 import { openHotkeyWindow, type HotkeyRow } from '../ui/pix/window_hotkeys';
@@ -169,6 +169,9 @@ import {
 // J1: the sim-event -> sound bus, and the effects-volume setting (storage
 // pattern lifted straight from the autosave one above).
 import { bootAudio } from './audio_boot';
+import { TextFocus } from '../ui/pix/text_focus';
+import { createTextWindows } from './text_windows';
+import { installKeyboard } from './keyboard';
 import {
   MAX_EFFECTS_VOLUME, loadEffectsVolume, saveEffectsVolume, effectsVolumeGain,
 } from '../audio/settings';
@@ -580,6 +583,12 @@ async function startGame(sim: Simulation, veil: HTMLElement, visualTier: VisualT
   // only window stack (U1 retired the HTML one). Redrawn each frame. ----
   const pix = new PixCanvas(container!);
   const pixMgr = new PixWindowManager(pix);
+  // Q6: the single keyboard-focus owner for editable windows (spec 97 §2).
+  const textFocus = new TextFocus();
+  // QA hook: the window list, so a driver can assert what is open. Every other
+  // subsystem already publishes one (`sim`, `pix`, `hotkeys`).
+  (window as unknown as Record<string, unknown>)['__pixMgr'] = pixMgr;
+  (window as unknown as Record<string, unknown>)['__textFocus'] = textFocus;
   // U1 (spec 47 §2): auto-placement and dropdown/tooltip clamping need the
   // usable band between the menubar and the status bar (GetMainViewTop /
   // GetMainViewBottom, window.cpp:2139/:2153). Heights match theme.ts.
@@ -1821,53 +1830,29 @@ async function startGame(sim: Simulation, veil: HTMLElement, visualTier: VisualT
 
   // Single global key handler (spec 48 §4). The palette owns the keyboard while
   // open (our `EditBoxInGlobalFocus`), then capture, then the registry.
-  window.addEventListener('keydown', (e) => {
-    if (palette.isOpen) {
-      // The palette's own input handles its keys; the only thing that must still
-      // work here is re-pressing the palette hotkey to dismiss it.
-      const kc = keycodeFromEvent(e);
-      if (kc !== WKC_NONE && hotkeys.match(kc)?.id === 'ui.palette') {
-        e.preventDefault();
-        palette.close();
-      }
-      return;
-    }
-    // U5 (spec 51 §3): the settings tree's search box has no text widget, so
-    // while it holds focus the keyboard belongs to it — the same arrangement
-    // the command palette uses.
-    const sw = settingsWin as unknown as {
-      closed?: boolean;
-      searchFocused?: () => boolean;
-      typeKey?: (k: string) => void;
-    } | null;
-    if (sw && sw.closed === false && sw.searchFocused?.() === true) {
-      e.preventDefault();
-      sw.typeKey?.(e.key);
-      return;
-    }
-    if (capturingId !== null) {
-      const kc = keycodeFromEvent(e);
-      if (kc === WKC_NONE) return; // a bare modifier — wait for the real key
-      e.preventDefault();
-      const id = capturingId;
-      capturingId = null;
-      if (kc === WKC_ESC) return; // cancel
-      if (kc === WKC_DELETE) hotkeys.setKeycodes(id, []);
-      else hotkeys.setKeycodes(id, [kc]);
-      return;
-    }
-    // A modifier-less keystroke typed into a focused text input belongs to it.
-    const el = document.activeElement;
-    if (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement) return;
-    const kc = keycodeFromEvent(e);
-    if (kc === WKC_NONE) return;
-    if (hotkeys.dispatch(kc)) e.preventDefault();
+  // Q6: the keyboard router lives in `keyboard.ts` — its ordering is the
+  // whole content of that module, and main.ts is at its structure cap.
+  installKeyboard({
+    hotkeys,
+    textFocus,
+    palette,
+    getSettingsWindow: () => settingsWin,
+    getCapturingId: () => capturingId,
+    setCapturingId: (id) => { capturingId = id; },
   });
   // The camera must not pan while the palette has the keyboard.
   hotkeys.onChange(() => pixMgr.refresh());
   (window as unknown as Record<string, unknown>)['hotkeys'] = hotkeys;
   (window as unknown as Record<string, unknown>)['palette'] = palette;
   (window as unknown as Record<string, unknown>)['__openHotkeys'] = openHotkeys;
+
+  // Q6 (spec 97 §4-§5): the console and rename dialogs, wired in
+  // `text_windows.ts` — main.ts is at its structure cap.
+  const textWindows = createTextWindows({
+    mgr: pixMgr, focus: textFocus, getState: () => sim.state, submit: submitCmd,
+  });
+  (window as unknown as Record<string, unknown>)['__openConsole'] = textWindows.openConsole;
+  (window as unknown as Record<string, unknown>)['__rename'] = textWindows.rename;
 
   // QA hook: open every Track-W window (smoke — must not throw).
   (window as unknown as Record<string, unknown>)['__openAllW'] = (): void => {

@@ -9,6 +9,10 @@
  */
 import { describe, it, expect } from 'vitest';
 import mainSrc from '../../src/app/main.ts?raw';
+// Q6: the router moved to `keyboard.ts` when main.ts hit its structure cap.
+// The check is unchanged — exactly one listener in the app, and it routes
+// through the hotkey registry — it just follows the code.
+import keyboardSrc from '../../src/app/keyboard.ts?raw';
 import { TOOL_ACTIONS } from '../../src/app/tools/actions';
 import { COMMAND_SPECS } from '../../src/app/commands_table';
 
@@ -37,11 +41,15 @@ function keydownBodies(src: string): string[] {
 }
 
 describe('tool-FSM routing (spec 48 §7)', () => {
-  const bodies = keydownBodies(mainSrc);
+  const bodies = [...keydownBodies(mainSrc), ...keydownBodies(keyboardSrc)];
 
-  it('main.ts still installs exactly one keydown listener', () => {
-    // The U2 registry handler. If a second appears, it needs justifying here.
+  it('the app still installs exactly one keydown listener', () => {
+    // The U2 registry handler, in `keyboard.ts` since Q6. If a second appears,
+    // it needs justifying here.
     expect(bodies).toHaveLength(1);
+    // And it is not in main.ts any more: a new inline listener there would be
+    // exactly the drift this test exists to catch.
+    expect(keydownBodies(mainSrc)).toHaveLength(0);
   });
 
   it('no keydown handler submits a command directly', () => {
