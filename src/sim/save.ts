@@ -71,7 +71,14 @@ import type { DisasterManagerSave } from './disasters';
 // the loaded version and remaps `airportType` through
 // `LEGACY_AIRPORT_ID_REMAP` below v13; without it a saved Metropolitan (old 2)
 // would load as a Heliport (new 2) and shrink from 6×6 to 1×1.
-export const SAVE_VERSION = 13;
+// v14 (Q4): shared order lists survive a round trip (spec 96 §1). K3 made
+// sharing *array identity*, and the save wrote one copy per train — so two
+// vehicles that shared before a save silently stopped sharing after it. Trains
+// now carry `ordersRef` into a de-duplicated `orderLists` pool, which is
+// upstream's REF_ORDERLIST and what our own .sav importer already did. Pre-v14
+// saves keep their inline `orders` field and load with sharing lost — the
+// state they were actually saved in.
+export const SAVE_VERSION = 14;
 /** Oldest save version this build can load. */
 const MIN_SAVE_VERSION = 4;
 
@@ -138,6 +145,12 @@ interface SaveData {
    * order is the part that matters: swap-removal makes it meaningful.
    */
   animatedTiles?: number[];
+  /**
+   * Q4 (spec 96 §1): the de-duplicated order-list pool, v14+. Trains name an
+   * index via `ordersRef`; a pre-v14 save has no pool and carries `orders`
+   * inline on each train instead.
+   */
+  orderLists?: unknown[][];
   /** V4: derived arctic snow line; absent in saves < 8 (falls back to the default). */
   snowLineHeight?: number;
   rng: { random: [number, number]; interactive: [number, number] };
@@ -237,9 +250,33 @@ interface SaveData {
   disasters?: DisasterManagerSave | undefined;
 }
 
+/**
+ * Q4 (spec 96 §1): the order-list pool.
+ *
+ * De-duplicates by **array identity**, not by contents — because identity is
+ * exactly what sharing means here (orders_edit.ts:124-163). Two trains with
+ * equal-looking but separate order lists are genuinely not shared and must
+ * round-trip as two lists; a contents hash would merge them and invent a link
+ * the game never had.
+ */
+function buildOrderPool(trains: Iterable<{ orders: unknown[] }>): {
+  lists: unknown[][];
+  refOf: (orders: unknown[]) => number;
+} {
+  const index = new Map<unknown[], number>();
+  const lists: unknown[][] = [];
+  for (const t of trains) {
+    if (index.has(t.orders)) continue;
+    index.set(t.orders, lists.length);
+    lists.push(t.orders);
+  }
+  return { lists, refOf: (orders) => index.get(orders) ?? -1 };
+}
+
 export function saveGame(sim: Simulation): Uint8Array {
   const s = sim.state;
   const m = s.map;
+  const orderPool = buildOrderPool(s.trainManager.trains.values());
 
   const mapArrays: Record<string, string> = {};
   const arrays: Record<string, Uint8Array> = {
@@ -283,6 +320,12 @@ export function saveGame(sim: Simulation): Uint8Array {
     },
     map: mapArrays,
     grfs: s.loadedGrfs.map((g) => b64(deflateSync(g))),
+    // Q4 (spec 96 §1): the de-duplicated order-list pool. K3 made sharing
+    // *array identity*, which is right in memory and was silently lost across
+    // a save — each train wrote and re-read its own copy, so two vehicles that
+    // shared before no longer shared after. This is upstream's `REF_ORDERLIST`
+    // indirection, which our own .sav importer already reproduces.
+    orderLists: orderPool.lists,
     trains: [...s.trainManager.trains.values()].map((t) => ({
       id: t.id,
       state: t.state,
@@ -292,7 +335,9 @@ export function saveGame(sim: Simulation): Uint8Array {
       headPiece: t.headPiece,
       pieceProgress: t.pieceProgress,
       speed: t.speed,
-      orders: t.orders,
+      // Q4: the pool index, not the list. `orders` is no longer written —
+      // pre-v14 saves still carry it and the loader still reads it.
+      ordersRef: orderPool.refOf(t.orders),
       currentOrder: t.currentOrder,
       reservedTo: t.reservedTo,
       cargo: t.cargo,
@@ -616,6 +661,10 @@ export function loadGame(bytes: Uint8Array): Simulation {
   // Train-manager opt-in flags (before trains so the breakdown seed is set).
   if (data.trainMeta) s.trainManager.restoreState(data.trainMeta);
 
+  // Q4 (spec 96 §1): one array object per pool entry, created here so every
+  // train naming the same index ends up holding the same reference.
+  const orderPool: unknown[][] = (data.orderLists ?? []).map((l) => [...l]);
+
   // Trains
   for (const td of data.trains) {
     const train = new Train(td['depotTile'] as number);
@@ -633,7 +682,14 @@ export function loadGame(bytes: Uint8Array): Simulation {
     train.headPiece = td['headPiece'] as number;
     train.pieceProgress = td['pieceProgress'] as number;
     train.speed = td['speed'] as Train['speed'];
-    train.orders = td['orders'] as Train['orders'];
+    // Q4 (spec 96 §1): resolve through the pool so trains that shared a list
+    // still hold the *same array object* afterwards. A pre-v14 save has no
+    // pool and carries its list inline — it loads with sharing lost, which is
+    // the state it was saved in; inventing a link on load would be worse.
+    const ordersRef = td['ordersRef'] as number | undefined;
+    train.orders = ordersRef !== undefined && ordersRef >= 0
+      ? (orderPool[ordersRef] ?? []) as Train['orders']
+      : td['orders'] as Train['orders'];
     train.currentOrder = td['currentOrder'] as number;
     train.reservedTo = td['reservedTo'] as number;
     train.cargo = td['cargo'] as Train['cargo'];

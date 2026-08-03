@@ -7345,3 +7345,75 @@ determinism 3/3 · build.
 registered (the common case) the two are identical. Airports and objects are
 still parse-only; they have no live gameplay path of their own to wire into
 yet.
+
+## Q4 — Sim orphans (v0.89.0-q4, 2026-08-03)
+
+Six items K3, K5, K7 and the ONEOFF list left behind. They have nothing in
+common except that each is a small hole in an otherwise finished subsystem —
+which is why they were deferrable and why they had to close before v1.0.0.
+Spec `docs/spec/96-sim-orphans.md`.
+
+**Shared orders did not survive a save, and nothing said so.** K3 implemented
+sharing the honest way — two `Train`s holding *the same array object*, which is
+exactly what upstream's `OrderList` pointer does, and its comment says as much.
+That is right in memory and silently wrong across `saveGame`: `save.ts` wrote
+`orders: t.orders` per train and read it back into a fresh array per train, so
+two vehicles that shared before a save no longer shared after it. No error, no
+warning — the next edit through one vehicle simply stopped reaching the other.
+
+The fix is the indirection upstream already uses and **our own `.sav` importer
+already reproduced** (`sav_import.ts`: two vehicles with the same `ordersRef`
+get the same array). Save **v14** emits a de-duplicated `orderLists` pool and a
+per-train `ordersRef`; the loader creates one array per pool entry so every
+train naming an index holds the same reference.
+
+The pool de-duplicates by **array identity, not by contents**, and that is the
+part worth guarding: two trains with equal-looking but genuinely separate lists
+must round-trip as two lists. A contents hash would merge them and invent a
+link the game never had. There is a test for exactly that, alongside one that
+pushes an order through one train and checks it appears on the other.
+
+A pre-v14 save keeps its inline `orders` field and loads with sharing lost —
+the state it was actually saved in. Inventing a link on load would be worse
+than being faithful to what the old format recorded, and a test pins that too.
+
+**`CmdOrderRefit` can bounds-check now.** K3 accepted any non-empty string and
+explained why: "no central cargo-id registry exists in this sim". `CARGO_SPECS`
+is that registry, and `resolveCargo` already maps `mixed:` role names against
+the climate, so the check is real — an id no spec names is rejected rather than
+stored and later ignored. Role names still pass, because an order may
+legitimately name one. The `NoLoad` rule is unchanged.
+
+**The `.sav` importer's `skipTo` remap.** K7 dropped the order types our model
+has no place for and recorded the consequence: dropping order 3 of 8 leaves
+every `skipTo` above 3 pointing one place too far, so an imported train jumps
+to the wrong order — worse than not importing the conditional at all. The
+decode is now two passes: the first records where each source index landed, the
+second rewrites every surviving conditional through that mapping. A `skipTo`
+that pointed *at* a dropped order resolves forward to the next survivor, which
+is what `deleteOrder` already does when a targeted order is deleted in play.
+
+**Ship and aircraft breakdowns had no switch.**
+`WaterAirManager.enableBreakdowns` has existed since P4f and initialises every
+existing ship and plane; `set_setting` had `breakdowns` and `rvBreakdowns` and
+nothing for water or air, so the feature was reachable only from a test. K5's
+audit found the model already correct for all four types — `waBreakdowns` is
+the switch it was missing.
+
+**`serviceInterval` was decorative on ships and aircraft.** Both types have
+carried the field since pV, it is saved, and **nothing has ever read it** —
+there is no order type that sends either anywhere, so the interval counted down
+against nothing and `serviceShip`/`serviceAircraft` were callable only by hand.
+`advanceServiceDay` closes the loop at the minimum honest level: a vehicle
+whose interval has elapsed *and that is stopped at a stop* is serviced there.
+Not upstream's `CheckIfShipNeedsService` order machinery — that needs a
+depot-order model these two types do not have — but enough that the field is
+not decoration, and the natural place for the real routing to land. Interval 0
+means never, not every day, which is the guard worth having a test for.
+
+Gate: typecheck · lint · **16 new Q4 tests** · full suite 3441/3441 ·
+determinism 3/3 · build. Save v14.
+
+**Deferred, named:** the full ship/aircraft depot-order model. Bay-stop
+`Station` registration was audited rather than rewritten — the removal path
+already avoids assuming one tile, and nothing was found to fix.

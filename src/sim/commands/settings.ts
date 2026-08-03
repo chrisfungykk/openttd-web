@@ -29,6 +29,20 @@ export function registerSettingsCommands(): void {
         if (on) state.roadVehicles.enableBreakdowns(state.seed);
         else state.roadVehicles.breakdownsEnabled = false;
         break;
+      // Q4 (spec 96 §5): ship/aircraft service intervals, which have been a
+      // saved field since pV with nothing reading them.
+      case 'serviceIntervals':
+        if (on) state.waterAir.enableServiceIntervals();
+        else state.waterAir.serviceIntervalsEnabled = false;
+        break;
+      // Q4 (spec 96 §4): K5 found the breakdown model already correct for all
+      // four vehicle types, and `WaterAirManager.enableBreakdowns` has existed
+      // since P4f — with no settings key reaching it, so the feature was
+      // callable only from a test. This is that switch.
+      case 'waBreakdowns':
+        if (on) state.waterAir.enableBreakdowns(state.seed);
+        else state.waterAir.breakdownsEnabled = false;
+        break;
       case 'timetables':
         if (on) {
           state.trainManager.enableTimetables();

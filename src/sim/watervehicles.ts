@@ -459,6 +459,71 @@ export class WaterAirManager {
     if (a?.breakdown) serviceBreakdown(a.breakdown, this.aircraftReliabilityNow(a.spec));
   }
 
+  /**
+   * Q4 (spec 96 §5): depot-service routing for ships and aircraft.
+   *
+   * `serviceInterval` has been on both vehicle types since pV and **nothing
+   * has ever read it** — there is no order type that sends a ship or a plane
+   * anywhere, so the interval counted down against nothing and `serviceShip`
+   * was reachable only by hand.
+   *
+   * This is the minimum honest version: when a vehicle's interval has elapsed
+   * *and it is stopped at a stop*, it is serviced there. Not upstream's
+   * `CheckIfShipNeedsService` order machinery — that needs a depot-order model
+   * these two types do not have — but enough that the interval is not
+   * decorative, and a natural place for the real routing to land later.
+   *
+   * Opt-in: `serviceIntervalsEnabled` is off by default, so the flag-off tick
+   * is byte-identical.
+   */
+  serviceIntervalsEnabled = false;
+  enableServiceIntervals(): void {
+    this.serviceIntervalsEnabled = true;
+  }
+
+  /** Days since each vehicle was last serviced, keyed by vehicle id. */
+  private readonly sinceService = new Map<string, number>();
+
+  private serviceKey(kind: 'ship' | 'air', id: number): string {
+    return `${kind}:${id}`;
+  }
+
+  /**
+   * One day's worth of service accounting. Called from the tick on a day
+   * boundary; a no-op unless `serviceIntervalsEnabled`.
+   */
+  advanceServiceDay(): void {
+    if (!this.serviceIntervalsEnabled) return;
+
+    for (const ship of this.ships.values()) {
+      if (ship.serviceInterval <= 0) continue;
+      const key = this.serviceKey('ship', ship.id);
+      const days = (this.sinceService.get(key) ?? 0) + 1;
+      // Only serviced while at a stop: a ship mid-ocean cannot visit a depot,
+      // and pretending otherwise would make the interval meaningless in the
+      // other direction.
+      if (days >= ship.serviceInterval && ship.state === VState.AtStop) {
+        this.serviceShip(ship.id);
+        this.sinceService.set(key, 0);
+      } else {
+        this.sinceService.set(key, days);
+      }
+    }
+
+    for (const plane of this.aircraft.values()) {
+      if (plane.serviceInterval <= 0) continue;
+      const key = this.serviceKey('air', plane.id);
+      const days = (this.sinceService.get(key) ?? 0) + 1;
+      // A plane is serviced in its hangar, which is where it sits at a stop.
+      if (days >= plane.serviceInterval && plane.state === VState.AtStop) {
+        this.serviceAircraft(plane.id);
+        this.sinceService.set(key, 0);
+      } else {
+        this.sinceService.set(key, days);
+      }
+    }
+  }
+
   serializeState(): WaterAirManagerState {
     return {
       breakdownsEnabled: this.breakdownsEnabled,

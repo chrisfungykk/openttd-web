@@ -447,10 +447,43 @@ export function importSav(file: Uint8Array): SavImportResult {
   const orderLists: TrainOrder[][] = ordlRecs.map((rec) => {
     const raw = (rec['orders'] as Record<string, unknown>[] | undefined) ?? [];
     ordSeenCount += raw.length;
+
+    // Q4 (spec 96 §3): two passes, because a conditional order's `skipTo` is
+    // an *index into this list* and we drop the order types our model has no
+    // place for. K7 recorded the consequence and left it: drop order 3 of 8
+    // and every skipTo above 3 points one place too far, so an imported train
+    // jumps to the wrong order — worse than not importing the conditional.
+    //
+    // Pass 1 decodes and records where each source index landed.
     const out: TrainOrder[] = [];
+    const newIndexOf: number[] = [];
     for (const o of raw) {
       const decoded = decodeOrder(o);
-      if (decoded) out.push(decoded);
+      if (decoded) {
+        newIndexOf.push(out.length);
+        out.push(decoded);
+      } else {
+        // Dropped. Mark it as resolving to whatever lands next — see below.
+        newIndexOf.push(-1);
+      }
+    }
+
+    // Pass 2 rewrites every surviving conditional's target. A `skipTo` that
+    // pointed *at* a dropped order resolves forward to the next survivor,
+    // which is what `deleteOrder` (orders_edit.ts:57-58) already does when a
+    // targeted order is deleted in play. Past the end wraps to 0, as upstream's
+    // order cursor does.
+    const resolve = (oldIdx: number): number => {
+      for (let i = oldIdx; i < newIndexOf.length; i++) {
+        const mapped = newIndexOf[i]!;
+        if (mapped >= 0) return mapped;
+      }
+      return 0;
+    };
+    for (const o of out) {
+      if (o.type === 'conditional' && o.skipTo !== undefined) {
+        o.skipTo = o.skipTo < newIndexOf.length ? resolve(o.skipTo) : 0;
+      }
     }
     return out;
   });

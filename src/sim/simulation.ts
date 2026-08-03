@@ -355,6 +355,10 @@ export class Simulation {
     // `enginePreviewDailyTick`) but never called from the live loop. No-op
     // unless `enableEnginePreviews()` was called (guarded on `enginePreviewManager`).
     if (cal.newDay) s.enginePreviewDailyTick();
+    // Q4 (spec 96 §5): ship/aircraft service intervals, which have existed as
+    // a saved field since pV with nothing reading them. No-op unless
+    // `enableServiceIntervals()` was called.
+    if (cal.newDay) s.waterAir.advanceServiceDay();
     if (cal.newMonth) {
       s.economy.addInflation();
       s.prices.inflationPrices = s.economy.inflationPrices;

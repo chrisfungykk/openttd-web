@@ -12,6 +12,7 @@
  */
 
 import type { TrainOrder } from './train';
+import { CARGO_SPECS, resolveCargo } from './data/cargo';
 
 /** The minimal order-owning shape these edits operate on (a Train satisfies it). */
 export interface OrderEditable {
@@ -177,6 +178,23 @@ export function setOrderRefit(v: OrderEditable, at: number, cargo: string): bool
   const o = v.orders[at];
   if (!o) return false;
   if (o.noLoad) return false;
+  // Q4 (spec 96 §2): upstream bounds-checks the cargo id, and K3 could not —
+  // it recorded that no central cargo registry existed. `CARGO_SPECS` is that
+  // registry, so an id no spec names is now rejected rather than stored and
+  // later ignored. The empty string still means CARGO_NO_REFIT.
+  if (cargo !== '' && !isKnownCargo(cargo)) return false;
   o.refitCargo = cargo === '' ? undefined : cargo;
   return true;
+}
+
+/**
+ * Is this a cargo the game actually carries?
+ *
+ * Accepts both a concrete id (`coal`) and a `mixed:` role name (`mixed:grain`),
+ * because an order may legitimately name a role that resolves per climate —
+ * `resolveCargo` is what turns it concrete at the point of use.
+ */
+function isKnownCargo(cargo: string): boolean {
+  if (cargo.startsWith('mixed:')) return resolveCargo(cargo, 'temperate') !== null;
+  return Object.hasOwn(CARGO_SPECS, cargo);
 }

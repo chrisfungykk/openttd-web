@@ -264,3 +264,16 @@ Upstream: ref/openttd @ 15.3 (`14ec60f2`)
 
 Ours: `src/sim/newgrf_gameplay.ts` (new), `src/sim/town.ts`,
 `src/sim/industry.ts`, `src/sim/data/industries.ts`, `src/sim/state.ts`.
+
+## Sim orphans (Q4, spec 96)
+
+Upstream: ref/openttd @ 15.3 (`14ec60f2`)
+
+- `src/order_cmd.cpp:1497-1624` — `CmdCloneOrder` (CO_SHARE / CO_COPY)
+- `src/order_cmd.cpp:1634-1673` — `CmdOrderRefit`, incl. the NoLoad rejection
+- `src/saveload/order_sl.cpp:251-294` — the `ORDL` chunk, `REF_ORDERLIST`
+- `src/vehicle_base.h` — `Vehicle::orders` as a shared `OrderList` pointer
+
+Ours: `src/sim/save.ts` (v14 order-list pool), `src/sim/orders_edit.ts`,
+`src/sim/sav_import.ts`, `src/sim/watervehicles.ts`,
+`src/sim/commands/settings.ts`, `src/sim/simulation.ts`.
