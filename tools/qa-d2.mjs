@@ -7,7 +7,7 @@ import { writeFileSync, mkdirSync } from 'node:fs';
 import WebSocket from 'ws';
 
 const BASE = process.argv[2] ?? 'http://localhost:5177';
-const CHROME = 'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe';
+const CHROME = process.env.CHROME_PATH ?? 'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe';
 const PORT = 9239;
 const OUT = 'tools/benchmark-scenes/out';
 mkdirSync(OUT, { recursive: true });

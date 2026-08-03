@@ -1,3 +1,91 @@
+# Roadmap v6 — RUN Q: completion run to v1.0.0 (2026-08-03, ACTIVE)
+
+Reviewed at `v0.84.0-z1`: 3261 tests, 143 commands, save v12, 92 specs, CI
+green. Roadmaps v3/v4/v5 are all fully executed. What is left is (a) the
+deferral tails those runs recorded, (b) three whole features previously
+excluded and now un-excluded, (c) audio assets, (d) housekeeping debt. RUN Q
+drains all of it. Target: **feature-complete `v1.0.0`**.
+
+Locked decisions (2026-08-03): deploy stays skipped (private repo, `deploy.yml`
+stays ready); multiplayer goes **full** (resync + join-in-progress + lobby /
+chat / admin UI); localization is a **full migration** (every call site through
+the string table); audio fetches OpenSFX plus a free soundfont; the scenario
+editor is **in**; the GPU/asset-gated bucket **stays deferred** (unverifiable on
+SwiftShader); the New Towns essay mechanics stay out.
+
+Every phase: spec (`docs/spec/93+`) where non-trivial → implement → oracles →
+gate (`typecheck · lint · npm test · determinism 3/3 · build`) → PROGRESS.md +
+PROVENANCE.md → commit + tag + push. New behaviour is opt-in-flagged or
+guarded-hash so the determinism corpus stays byte-identical.
+
+| Phase | Tag | Scope | Size |
+|---|---|---|---|
+| Q0 | v0.85.0-q0 | Housekeeping: STATUS rewrite, this ledger, test timeouts, CI `qa:drivers` | S |
+| Q1 | v0.86.0-q1 | NewGRF load-wiring: `grfDisabled` at the load boundary, road-stop Action 0, cross-GRF id translation, airport spec merge, per-climate rosters, GRF string names | M/L |
+| Q2 | v0.87.0-q2 | Per-tile animation frame counter + triggers; render-layer register wiring | M |
+| Q3 | v0.88.0-q3 | NewGRF into live gameplay: houses in town growth, industry production/placement callbacks, `IndustryBehaviour` flags, per-tile industry layouts | M/L |
+| Q4 | v0.89.0-q4 | Sim orphans: shared-order identity (save v13), refit-order bounds, `skipTo` remap, breakdown settings, depot-service routing, bay-stop registration | M |
+| Q5 | v0.90.0-q5 | Audio live: OpenSFX `.cat` + soundfont fetch, `AudioBus.loadCatalogue`, jukebox MIDI, custom playlists | M |
+| Q6 | v0.91.0-q6 | UI orphans: rename dialogs, toolbar reach, console window, depot/orders/vehicle-detail gaps, station/town/waypoint views, misc windows | L |
+| Q7 | v0.92.0-q7 | Localization: `{G}`/case/`{DECIMAL}`/`{DATE_*}`/`{CARGO_*}`, language picker, **all** call sites migrated, structural test | L |
+| Q8 | v0.93.0-q8 | Scenario editor: editor mode, placement toolbars, start year, scenario save/load + play-from | L |
+| Q9 | v0.94.0-q9 | Multiplayer completion: resync-from-snapshot, join-in-progress, lobby/chat/admin UI, desync soak | L/XL |
+| Q10 | **v1.0.0** | Final sweep: GAP docs re-audit, full QA, STATUS/README rewrite, tag | M |
+
+**Standing exclusions (unchanged):** WebGPU node materials, SSAO/bloom/post-
+processing, planar reflections, the 512²/4096² map-size flip, licensed base-set
+GRF and GLB model packs, GitHub Pages deploy, New Towns essay mechanics.
+
+---
+
+# Roadmap v5 — deferral drain: H / N / K / J / Z (2026-08-02, all shipped)
+
+Roadmap v4's phase list and RUN D both closed at `v0.79.1-verify`. Roadmap v5
+is the next layer of what those runs deferred, grouped by kind rather than by
+run: **H** = harness/housekeeping, **N** = NewGRF features beyond vehicles and
+stations, **K** = command and sim orphans, **J** = presentation polish, **Z** =
+parity audit. Phases interleaved by dependency, so the tag order is not the
+letter order. Per-phase detail lives in PROGRESS.md under each heading.
+
+| Phase | Tag | Shipped | Spec |
+|---|---|---|---|
+| H1 | v0.80.0-k7 | `main.ts` decomposition (structure test caps it) | — |
+| H2 | v0.80.0-k7 | QA consolidation — `npm run qa`, golden images | — |
+| H3 | v0.80.0-k7 | Autosave + save slots | 77 |
+| H4 | v0.80.0-k7 | Localization framework — string ids, lang packs, plural forms | 78 |
+| N1 | v0.80.0-k7 | Non-temperate industry and cargo rosters | 79 |
+| N2 | v0.80.0-k7 | NewGRF canals, feature 0x05 | 80 |
+| K5 | v0.80.0-k7 | Breakdown parity audit | — |
+| N3 | v0.80.0-k7 | NewGRF objects, feature 0x0F | 81 |
+| K2 | v0.80.0-k7 | Command orphans — rename family, move-rail-vehicle, force-proceed | — |
+| N4 | v0.80.0-k7 | NewGRF houses, feature 0x07 | 82 |
+| K1 | v0.80.0-k7 | Command orphans — build + infrastructure | — |
+| K3 | v0.80.0-k7 | Orders completion | — |
+| N5 | v0.80.0-k7 | NewGRF industries + industry tiles, features 0x0A / 0x09 | 83 |
+| K4 | v0.80.0-k7 | Economy extras — engine previews, subsidy variants, loan/give-money | — |
+| K6 | v0.80.0-k7 | Eight disaster FSMs replacing the stub | 84 |
+| N6 | v0.80.0-k7 | NewGRF airports + airport tiles, features 0x0D / 0x11 | 85 |
+| K8 | v0.80.0-k7 | Untrusted-script sandbox over the QuickJS runtime | 87 |
+| N7 | v0.80.0-k7 | Stations advanced — registers, nearby tiles, rail continuation | 86 |
+| J1 | v0.80.0-k7 | Audio bus, sound effects, positional audio, volume | — |
+| K7 | v0.80.0-k7 | `.sav` import completion — OTTX/lzma, version gate, vehicles + orders | 88 |
+| J2 | v0.81.0-j2 | Jukebox — playlist model, music window, volume | 89 |
+| J3 | v0.82.0-j3 | Tile highlight, drag measurement, hover validity | 90 |
+| J4 | v0.83.0-j4 | Scene detail and the LOD ladder | 91 |
+| Z1 | v0.84.0-z1 | Action 0 parity audit — unknown-property policy | 92 |
+
+**Deferred by Roadmap v5 itself** — the list Roadmap v6 drains: `grfDisabled`
+is set by all eight Action 0 parsers and read by nothing; road stops have an
+upstream ignore table but no parser; there is no per-tile animation counter
+(N3, N4 and N7 all name it); `grf_stations.ts` passes the resolver a zero-filled
+register array (N7); the parsed house / industry / airport / object features
+are not wired into live gameplay; cross-GRF id translation
+(`ObjectOverrideManager`, industry gfx `0xFE`, `AirportOverrideManager`) is
+absent; airport specs live outside `data/airports.ts`; names resolve as raw
+text ids rather than through the GRF string table.
+
+---
+
 # Roadmap v4 — SOTA UI/UX + full-function (2026-07-30)
 
 Design: `docs/superpowers/specs/2026-07-30-sota-uiux-design.md`. Sim parity is deep (946 tests, 84 commands, save v7) but presentation lags: capped retro sprite mode, no window resize/close/dropdowns, dead livery hook, keyboard tools bypass the FSM. This run: full OpenTTD function coverage + SOTA UI/UX, dual visual tiers (retro OpenGFX default + modern 3D), benchmarked against openttd.org/screenshots.

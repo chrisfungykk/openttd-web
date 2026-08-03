@@ -39,3 +39,48 @@ jobs:
         run: npm run determinism
       - name: Determinism suite (run 2, fresh process)
         run: npm run determinism
+
+  qa-drivers:
+    # Browser-tier QA (H2's deferral). The CDP drivers in tools/qa-*.mjs were
+    # only ever run by hand on the dev box; this job runs them all on every
+    # push against headless Chrome.
+    #
+    # Non-blocking on purpose. The runner has no GPU, so Chrome falls back to
+    # SwiftShader: frame rates are ~2 fps and any pixel comparison disagrees
+    # with a blessed baseline taken on real hardware. The drivers' *logic*
+    # checks (does the window open, does the command land, does the sim tick)
+    # are still meaningful, so we want the report — we just can't gate on it
+    # until goldens can be blessed in the same environment.
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Resolve headless Chrome
+        # ubuntu-latest ships Chrome preinstalled; the drivers take its path
+        # from CHROME_PATH and fall back to the Windows dev-box location.
+        run: echo "CHROME_PATH=$(which google-chrome || which chromium-browser || which chromium)" >> "$GITHUB_ENV"
+      - name: Start dev server
+        # Drivers default to :5177 and qa-screenshots to :5173; serve both off
+        # one Vite instance by pinning the port and passing it explicitly.
+        run: |
+          npx vite --port 5177 --strictPort &
+          for i in $(seq 1 60); do
+            curl -fsS http://localhost:5177 >/dev/null && exit 0
+            sleep 1
+          done
+          echo "dev server did not come up on :5177" >&2
+          exit 1
+      - name: QA drivers
+        run: npm run qa:drivers -- http://localhost:5177 --json qa-run.json
+      - name: Upload driver report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: qa-run-report
+          path: qa-run.json
+          if-no-files-found: ignore

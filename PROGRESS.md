@@ -6979,3 +6979,66 @@ and cover prop 0x16; applying the flag, which belongs with the GRF-loading
 wiring rather than ahead of it; and upstream's error strings
 (`STR_NEWGRF_ERROR_UNKNOWN_PROPERTY` / `_INVALID_ID` with the offending
 property number), which belong with P1's manager window when it can show them.
+
+# RUN Q — completion run to v1.0.0 (Roadmap v6, 2026-08-03)
+
+Reviewed at `v0.84.0-z1`: 3261 tests, 143 commands, save v12, 92 specs, CI
+green, no TODO/FIXME markers in the tree. Roadmaps v3/v4/v5 are all fully
+executed. RUN Q drains what is left — the deferral tails, the three features
+previously excluded and now un-excluded (multiplayer UI, full localization,
+scenario editor), audio assets, and housekeeping debt — targeting a
+feature-complete `v1.0.0`. Phase ledger in `docs/ROADMAP.md` under Roadmap v6.
+
+## Q0 — Housekeeping (v0.85.0-q0, 2026-08-03)
+
+Four items, all debt rather than features.
+
+**`STATUS.md` was committed garbage.** Commit `aadd6e1` replaced the good
+v0.79.1 file with an unresolved `<<<<<<< HEAD` marker wrapping a session
+recap — the merge was never finished and the conflict marker itself was
+committed. Rewritten to the gate-table shape the file had before, with every
+number re-measured at this commit rather than copied forward: 3261 tests across
+212 files, 143 registered commands (`grep -o "registerCommand('...'"`, unique),
+save version 12, 92 specs, 242 commits.
+
+**`docs/ROADMAP.md` stopped at v4.** Roadmap v5 shipped 24 phases (H1-H4,
+N1-N7, K1-K8, J1-J4, Z1) and existed only as PROGRESS.md entries, so the
+roadmap read as if the project had stalled after RUN D. Added as a ledger
+table, ordered by tag rather than by letter because the phases interleaved by
+dependency — H1-K7 all landed under `v0.80.0-k7`, which the table now shows
+honestly instead of inventing per-phase tags that were never cut. Roadmap v6
+(this run) goes above it with the locked decisions and the Q0-Q10 table.
+
+**Eight `test/sim` timeouts under load.** The H1 note recorded them as
+pre-existing rather than regressions, and they are: vitest's default
+`testTimeout` is 5000 ms, and the slowest cases sit close enough to it that a
+loaded runner tips them over. New `vitest.config.ts` sets `testTimeout` and
+`hookTimeout` to 30 s. The number is measured, not guessed — the slowest file
+is `script_sandbox_k8.test.ts` at 8836 ms for ~30 cases, then `random.test.ts`
+at 4994 ms, `save_subsystems.test.ts` at 3779 ms and `climate.test.ts` at
+3412 ms; the worst single case (a QuickJS spin-up plus a bounded-fuel run) is a
+little over 4 s. 30 s is ~7× that, which absorbs a loaded runner without
+turning a future genuine hang into a 30 s stall on every run. `hookTimeout`
+matches because the same files build worlds in `beforeAll`.
+
+**CI had no browser-tier job** (H2's deferral). Added `qa-drivers` on
+`ubuntu-latest`: resolve preinstalled Chrome into `CHROME_PATH`, start Vite on
+a pinned `:5177` with a curl poll rather than a new `wait-on` dependency, run
+`npm run qa:drivers`, upload the JSON report as an artifact.
+
+Getting there needed one mechanical fix: **23 of the 24 CDP drivers hardcoded
+the Windows Chrome path**. Only `qa-screenshots.mjs` read `CHROME_PATH`, so
+`npm run qa:drivers` could not have run anywhere but the dev box. All 23 now
+take the env var with the same Windows fallback, so local behaviour is
+unchanged and CI can point at its own binary.
+
+The job is `continue-on-error: true` **on purpose, and this is the honest
+reason**: the runner has no GPU, so Chrome falls back to SwiftShader at ~2 fps
+and no pixel comparison can agree with a baseline blessed on real hardware.
+The drivers' logic checks (does the window open, does the command land, does
+the sim tick) still carry signal, so the report is worth having — it just
+cannot gate until goldens can be blessed in the same environment. Promoting it
+to blocking is a Q10 question, not a Q0 one.
+
+Gate: typecheck · lint · 3261/3261 · determinism 3/3 · build. No source
+changes, so no new oracles and no determinism movement.

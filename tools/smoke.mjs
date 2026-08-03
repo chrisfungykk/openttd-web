@@ -7,7 +7,7 @@ import { writeFileSync } from 'node:fs';
 import WebSocket from 'ws';
 
 const URL = process.argv[2] ?? 'http://localhost:5173';
-const CHROME = 'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe';
+const CHROME = process.env.CHROME_PATH ?? 'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe';
 const PORT = 9223;
 
 const chrome = spawn(CHROME, [
