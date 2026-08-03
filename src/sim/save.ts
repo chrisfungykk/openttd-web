@@ -207,6 +207,18 @@ interface SaveData {
   townBuildsEnabled?: boolean | undefined;
   /** E3: scenario-editor mode flag; present only when on. */
   editorMode?: boolean | undefined;
+  /**
+   * Q8 (spec 99): this save is a *scenario* — a designed starting position
+   * rather than a game in progress.
+   *
+   * Distinct from `editorMode`, which says the editor is currently open: a
+   * scenario is still a scenario after the editor is closed, and a player
+   * loading one gets a fresh game at its start year rather than resuming
+   * someone's editing session.
+   */
+  isScenario?: boolean | undefined;
+  /** The year play begins, for a scenario. */
+  startYear?: number | undefined;
   /** V6b: per-type catchment opt-in flag; present only when on. */
   perTypeCatchmentEnabled?: boolean | undefined;
   /** K1: farmland/rail fences opt-in flag; present only when on. */
@@ -550,6 +562,8 @@ export function saveGame(sim: Simulation): Uint8Array {
     land: s.land.serialize(),
     hqTile: s.hqTile,
     editorMode: s.editorMode || undefined,
+    isScenario: s.isScenario || undefined,
+    ...(s.isScenario ? { startYear: s.economy.year } : {}),
     perTypeCatchmentEnabled: s.stationManager.perTypeCatchmentEnabled || undefined,
     // K1: farmland/rail fences opt-in flag; present only when on.
     fencesEnabled: s.fencesEnabled || undefined,
@@ -974,6 +988,15 @@ export function loadGame(bytes: Uint8Array): Simulation {
   if (data.land) s.land.restore(data.land);
   s.hqTile = data.hqTile ?? null;
   if (data.editorMode) s.editorMode = true;
+  if (data.isScenario) {
+    s.isScenario = true;
+    // The start year rides the economy's own year field, so a scenario loaded
+    // for play begins where its designer left the calendar.
+    if (data.startYear !== undefined) {
+      s.economy.year = data.startYear;
+      s.townManager.currentYear = data.startYear;
+    }
+  }
 
   // S4: the company registry (v9). Absent in older saves → the flag stays off
   // and the sim runs as a single implicit company, exactly as before.
@@ -1041,4 +1064,37 @@ export function loadGame(bytes: Uint8Array): Simulation {
 
   s.trainManager.signalsDirty = true;
   return sim;
+}
+
+
+/**
+ * Q8 (spec 99): start a fresh game from a scenario.
+ *
+ * A scenario is a designed *starting position*, so playing one is not the same
+ * as resuming it: the editor closes, the scenario flag clears (the result is a
+ * game, not a scenario), and the player gets the standard opening finances
+ * rather than whatever the designer's session happened to hold.
+ *
+ * The map, towns, industries and decorations are exactly as saved — that is
+ * the whole point of a scenario — and so is the start year.
+ */
+export function playScenario(bytes: Uint8Array): Simulation {
+  const sim = loadGame(bytes);
+  const s = sim.state;
+  s.editorMode = false;
+  s.isScenario = false;
+  // company_cmd.cpp:617-619 — a new company's opening position.
+  s.money = 100000;
+  s.loan = 100000;
+  return sim;
+}
+
+/** Whether a save is a scenario, without loading the whole thing. */
+export function isScenarioSave(bytes: Uint8Array): boolean {
+  try {
+    const data = JSON.parse(strFromU8(inflateSync(bytes))) as SaveData;
+    return data.isScenario === true;
+  } catch {
+    return false;
+  }
 }

@@ -424,6 +424,19 @@ export const TOOL_ACTIONS: Record<string, ToolAction> = {
   // U3 (spec 49 §7): the found-town window supplies size / city / layout; the
   // command falls back to its pre-U3 seeding when they are absent, so the
   // editor's plain button is unchanged.
+  // Q8 (spec 99): the editor's house and river brushes. Both are point tools
+  // and both refuse outside editor mode in the command, so an accidental
+  // binding in a normal game is a no-op rather than an error.
+  place_house: {
+    method: 'point',
+    command: (tile, o) => ({ type: 'place_house', payload: { tile, house: o.house ?? 0 } }),
+  },
+  build_river: {
+    // A free-direction line, because a river is a line: painting one tile at
+    // a time would be unusable for the thing this tool exists to draw.
+    method: 'lineAuto',
+    command: (tile) => ({ type: 'build_river', payload: { tile } }),
+  },
   place_town: {
     method: 'point',
     command: (tile, o) =>

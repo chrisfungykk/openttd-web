@@ -198,3 +198,23 @@ export class WaterBuilder {
     return { ok: true, cost };
   }
 }
+
+
+/**
+ * Q8 (spec 99): paint a river tile, for the scenario editor.
+ *
+ * `WaterClass.River` rather than `Canal`, and the difference is not cosmetic:
+ * a canal is *owned* (its owner pays for it and can be charged for removal),
+ * while a river belongs to nobody. Writing a canal here would look identical
+ * on screen and behave wrong the first time anyone tried to remove it.
+ */
+export function makeRiver(map: GameMap, t: number): void {
+  map.setTileType(t, TileType.Water);
+  map.m1[t] = (WaterClass.River << 5);
+  map.m2[t] = 0;
+  map.m3[t] = 0;
+  map.m4[t] = 0;
+  map.m5[t] = WaterTileType.Clear << 4;
+  map.m6[t] = 0;
+  map.m7[t] = 0;
+}

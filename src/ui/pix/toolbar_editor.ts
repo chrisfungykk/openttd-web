@@ -19,6 +19,10 @@ export interface EditorToolbarHooks {
   setTool: (kind: string, opts?: Record<string, number>) => void;
   submit: (type: string, payload: Record<string, number | string>) => void;
   isEditor: () => boolean;
+  /** Q8: move the scenario's start year by `delta` years. */
+  stepStartYear?: (delta: number) => void;
+  /** Q8: write the current map out as a scenario rather than a save. */
+  saveScenario?: () => void;
 }
 
 const tb = (id: number, text: string, w = 60) =>
@@ -36,7 +40,12 @@ export function openEditorToolbar(mgr: PixWindowManager, hooks: EditorToolbarHoo
       hbox([tb(7, 'Level'), tb(8, 'Clear')], { space: 2 }),
       hbox([tb(9, 'Trees', 168)], { space: 2 }),
       // S6 (spec 60 §1): the scenario-only decorations.
-      hbox([tb(10, 'Transmitter', 82), tb(11, 'Lighthouse', 82)], { space: 2 }),
+      hbox([tb(10, str('STR_TRANSMITTER'), 82), tb(11, str('STR_LIGHTHOUSE'), 82)], { space: 2 }),
+      // Q8 (spec 99): the three placement tools the editor lacked, and the
+      // start year a scenario exists to set.
+      hbox([tb(12, str('STR_PLACE_HOUSE'), 82), tb(13, str('STR_RIVER'), 82)], { space: 2 }),
+      hbox([tb(14, str('STR_START_YEAR_MINUS'), 40), tb(15, str('STR_START_YEAR_PLUS'), 40),
+            tb(16, str('STR_SAVE_SCENARIO'), 84)], { space: 2 }),
     ],
     { space: 2, pad: [3, 3, 3, 3] },
   );
@@ -53,6 +62,13 @@ export function openEditorToolbar(mgr: PixWindowManager, hooks: EditorToolbarHoo
   // ObjectType.Transmitter = 0, Lighthouse = 1 (sim/objects.ts).
   win.onClick(10, () => hooks.setTool('build_object', { type: 0 }));
   win.onClick(11, () => hooks.setTool('build_object', { type: 1 }));
+  win.onClick(12, () => hooks.setTool('place_house'));
+  win.onClick(13, () => hooks.setTool('build_river'));
+  // The year steps in decades: a scenario's start year is a broad choice, and
+  // stepping by one would take fifty clicks to move a useful distance.
+  win.onClick(14, () => hooks.stepStartYear?.(-10));
+  win.onClick(15, () => hooks.stepStartYear?.(+10));
+  win.onClick(16, () => hooks.saveScenario?.());
   mgr.add(win);
   return win;
 }

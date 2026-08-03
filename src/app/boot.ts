@@ -58,8 +58,13 @@ export async function buildSimulation(cfg: StartConfig): Promise<Simulation> {
       const { importSav } = await import('../sim/sav_import');
       return importSav(bytes).sim; // E4 slice 1: map + towns
     }
-    const { loadGame } = await import('../sim/save');
-    return loadGame(bytes);
+    // Q8 (spec 99): a scenario is a designed *starting position*, so loading
+    // one starts a fresh game from it rather than resuming the designer's
+    // editing session — `playScenario` closes the editor, clears the scenario
+    // flag (the result is a game, not a scenario) and restores the opening
+    // finances. An ordinary save resumes exactly as before.
+    const { loadGame, isScenarioSave, playScenario } = await import('../sim/save');
+    return isScenarioSave(bytes) ? playScenario(bytes) : loadGame(bytes);
   }
 
   const sim = new Simulation(cfg.seed, {

@@ -189,6 +189,17 @@ export class GameState {
    */
   editorMode = false;
 
+  /**
+   * Q8 (spec 99): this game *is* a scenario — a designed starting position.
+   *
+   * Separate from `editorMode` because they answer different questions: the
+   * editor can be closed while the scenario remains one, and a player loading
+   * a scenario starts a fresh game from it rather than resuming an editing
+   * session. Saving from the editor sets this; playing from a scenario clears
+   * it, because the result is a game, not a scenario.
+   */
+  isScenario = false;
+
   /** Deduct `cost` unless in editor mode (free construction, editor.cpp / OWNER_NONE). */
   spend(cost: number): void {
     if (!this.editorMode) this.money -= cost;

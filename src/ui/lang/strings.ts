@@ -346,6 +346,17 @@ export const ENGLISH_STRINGS: Record<string, string> = {
   STR_HOTKEY_BIND_HINT: 'Click a command, then press the key to bind it (Esc cancels)',
   STR_NO_SIGNS_PLACED: '(no signs placed)',
   STR_RENAME_ENGINE_TOOLTIP: 'Rename the selected engine',
+
+  // ---- Q8: the scenario editor's new tools (spec 99). ----
+  // The two decoration labels the sweep missed: they sat inside a local `tb()`
+  // helper rather than a `textBtn(` call, which is the shape the tool matches.
+  STR_TRANSMITTER: 'Transmitter',
+  STR_LIGHTHOUSE: 'Lighthouse',
+  STR_PLACE_HOUSE: 'Place house',
+  STR_RIVER: 'River',
+  STR_START_YEAR_MINUS: '-10y',
+  STR_START_YEAR_PLUS: '+10y',
+  STR_SAVE_SCENARIO: 'Save scenario',
 };
 
 /** The formatter's live state: the pack in force, and its derived context. */

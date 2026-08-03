@@ -172,6 +172,7 @@ import { bootAudio } from './audio_boot';
 import { TextFocus } from '../ui/pix/text_focus';
 import { createTextWindows } from './text_windows';
 import { installKeyboard } from './keyboard';
+import { saveGameToFile, saveScenarioToFile } from './downloads';
 import {
   MAX_EFFECTS_VOLUME, loadEffectsVolume, saveEffectsVolume, effectsVolumeGain,
 } from '../audio/settings';
@@ -414,16 +415,7 @@ async function startGame(sim: Simulation, veil: HTMLElement, visualTier: VisualT
   // ---- save helper (toolbar + Ctrl+S) ----
   // H3: downloading a save is unchanged — this is still how a save leaves the
   // browser. The slots below are storage *inside* it (spec 77 §4).
-  const saveNow = async (): Promise<void> => {
-    const { saveGame } = await import('../sim/save');
-    const bytes = saveGame(sim);
-    const blob = new Blob([bytes.buffer as ArrayBuffer], { type: 'application/octet-stream' });
-    const a = document.createElement('a');
-    a.href = URL.createObjectURL(blob);
-    a.download = `openttd-web-${Date.now()}.sav.gz`;
-    a.click();
-    URL.revokeObjectURL(a.href);
-  };
+  const saveNow = (): Promise<void> => saveGameToFile(sim);
 
   // ---- H3 (spec 77): autosave into IndexedDB slots ----
   const autosaveTimer = new AutosaveTimer(loadAutosaveMinutes());
@@ -1326,7 +1318,14 @@ async function startGame(sim: Simulation, veil: HTMLElement, visualTier: VisualT
   const openEditor = (): void =>
     openOnce('editor', () => openEditorToolbar(pixMgr, {
       setTool, submit: submitCmd, isEditor: () => sim.state.editorMode,
+      // Q8 (spec 99): the start year a scenario exists to set, and writing the
+      // map out *as a scenario* rather than as a save in progress.
+      stepStartYear: (delta) =>
+        submitCmd('set_start_year', { year: sim.state.economy.year + delta }),
+      saveScenario: () => void saveScenarioNow(),
     }));
+
+  const saveScenarioNow = (): Promise<void> => saveScenarioToFile(sim);
 
   // ---- P3 (spec 63): the game-script host windows ----
   // The host is sim state, so these windows only read it; everything a player

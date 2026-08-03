@@ -742,6 +742,45 @@ export class TownManager {
     return true;
   }
 
+  /**
+   * Q8 (spec 99): place one house by hand, for the scenario editor.
+   *
+   * The house is attached to the **nearest town**, because a house with no
+   * town belongs to nothing that counts it — `numHouses`, the population, the
+   * zone radius and every per-town statistic read that link. With no town on
+   * the map at all this refuses rather than inventing one.
+   *
+   * Unlike `tryBuildHouse` this does not consult zone, year or climate: the
+   * editor is where a designer overrides those deliberately.
+   */
+  placeHouse(tile: number, houseId: number): boolean {
+    const spec = HOUSE_BY_ID.get(houseId);
+    if (!spec) return false;
+    if (this.map.getTileType(tile) !== TileType.Clear) return false;
+    if (this.map.tileSlope(tile).slope !== Slope.Flat) return false;
+
+    let nearest: Town | null = null;
+    let bestDist = Infinity;
+    for (const t of this.towns.values()) {
+      const d = this.distSq(t, tile);
+      if (d < bestDist) { bestDist = d; nearest = t; }
+    }
+    if (!nearest) return false;
+
+    const foot = houseFootprintTiles(this.map, tile, spec.size);
+    if (!foot) return false;
+    for (const ft of foot) {
+      if (this.map.getTileType(ft) !== TileType.Clear) return false;
+      if (this.map.tileSlope(ft).slope !== Slope.Flat) return false;
+    }
+    for (const ft of foot) makeHouseTile(this.map, ft, nearest.id, spec.id);
+    nearest.numHouses++;
+    nearest.population += spec.population;
+    this.updateRadius(nearest);
+    this.buildVersion++;
+    return true;
+  }
+
   /** T5: is `tile` on a grid line of the town's 2×2/3×3 layout? */
   private onGridLine(t: Town, tile: number): boolean {
     const spacing = t.layout === 2 ? 3 : 4;

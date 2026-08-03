@@ -7652,3 +7652,56 @@ that exist — a stale entry would silently exempt nothing.
 Gate: typecheck · lint · **20 new Q7 tests** · full suite 3528/3528 ·
 determinism 3/3 · build · `qa-q6` 9/9 re-run after the sweep, since 50 files
 were rewritten and the browser is where a broken lookup would show.
+
+## Q8 — Scenario editor completion (v0.93.0-q8, 2026-08-03)
+
+**More of this existed than the plan assumed**, which is worth saying plainly:
+E3 shipped editor mode with free construction, hand-placed towns and
+industries, terraform/clear/tree tools and a toolbar; S6 added the
+scenario-only decorations; `editorMode` has been a saved field all along.
+Auditing before writing found four real gaps, and Q8 is only those. Spec
+`docs/spec/99-scenario-editor.md`.
+
+**House placement** attaches to the **nearest town** and refuses when there is
+none. That is structural, not a policy choice — a house with no `Town` breaks
+`numHouses`, the population, the zone radius and every per-town statistic that
+follows the link. Unlike town growth's own placement it ignores zone, year and
+climate, because the editor is exactly where a designer overrides those.
+
+**Rivers paint `WaterClass.River`, not `Canal`**, and the difference is not
+cosmetic: a canal is *owned* — its owner paid for it and can be charged to
+remove it — while a river belongs to nobody. A canal here would look identical
+on screen and behave wrong the first time anyone tried to remove one. The tool
+is a `lineAuto` drag rather than a point brush, because a river is a line.
+
+**The start year** moves the calendar, not anything's age: a scenario says when
+play begins, and what the designer placed is not retroactively aged to match.
+The toolbar steps in decades — a start year is a broad choice, and stepping by
+one would take fifty clicks to move usefully.
+
+**Two flags, and the distinction is the feature.** `editorMode` says the editor
+is open *right now*; `isScenario` says this file is a designed starting
+position. A scenario is still a scenario after the editor closes, and a player
+loading one wants a fresh game rather than someone's editing session. So
+`playScenario` closes the editor, **clears** `isScenario` (the result is a
+game, not a scenario), restores the standard opening finances — the designer's
+session balance is not the player's start — and keeps the map, towns,
+industries and start year exactly as saved, which is the point.
+
+`saveScenarioToFile` sets the flag before serialising and **restores its
+previous value** rather than clearing it. The case that looks identical and is
+not: saving a scenario that was itself loaded as one.
+
+The load path sniffs `isScenarioSave` and routes accordingly, so an ordinary
+save still resumes exactly as before — a test asserts a resumed game keeps its
+money while a played scenario does not.
+
+`main.ts` hit its structure cap for the third time this run; `app/downloads.ts`
+is the extraction. Both download paths were the same six lines with one word
+changed, which is how they started and why keeping them together matters.
+
+No save version bump: the new fields are optional (absent = not a scenario), so
+pre-Q8 saves load unchanged.
+
+Gate: typecheck · lint · **18 new Q8 tests** · full suite 3546/3546 ·
+determinism 3/3 · build.

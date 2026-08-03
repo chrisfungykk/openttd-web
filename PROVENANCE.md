@@ -341,3 +341,18 @@ Upstream: ref/openttd @ 15.3 (`14ec60f2`)
 
 Ours: `src/ui/lang/format.ts`, `src/ui/lang/strings.ts`, 50 rewritten `src/ui`
 files, `tools/loc-migrate.mjs`, `tools/loc-finish.py`, `tools/loc-audit.py`.
+
+## Scenario editor completion (Q8, spec 99)
+
+Upstream: ref/openttd @ 15.3 (`14ec60f2`)
+
+- `src/town_cmd.cpp` — `CmdPlaceHouse` (editor-only, and why)
+- `src/water_map.h:39-44` — `WaterClass`: Sea / Canal / River / Invalid
+- `src/company_cmd.cpp:617-619` — a new company's opening finances
+- `_settings_game.game_creation.starting_year` — the scenario's start year
+
+Ours: `src/sim/commands/editor.ts`, `src/sim/town.ts` (`placeHouse`),
+`src/sim/water.ts` (`makeRiver`), `src/sim/save.ts` (`isScenario`,
+`playScenario`, `isScenarioSave`), `src/sim/state.ts`,
+`src/app/tools/actions.ts`, `src/app/boot.ts`, `src/app/downloads.ts` (new),
+`src/ui/pix/toolbar_editor.ts`.

@@ -15,6 +15,8 @@
 
 import { registerCommand } from '../command';
 import { INDUSTRY_SPECS } from '../data/industries';
+import { TileType } from '../map';
+import { makeRiver } from '../water';
 
 /** `price_mult[city][size]` — town_cmd.cpp:2232-2236. */
 const TOWN_PRICE_MULT: readonly (readonly number[])[] = [
@@ -63,5 +65,50 @@ export function registerEditorCommands(): void {
     const cost = (state.prices.get('buildIndustry') * spec.costMultiplier) >> 8;
     if (cost > state.money) return;
     if (state.industryManager.build(specId, x, y)) state.spend(cost);
+  });
+
+  /* --------------------------------------------------- Q8 (spec 99) */
+
+  /**
+   * `CmdPlaceHouse` (town_cmd.cpp) — drop one house of a chosen type on a
+   * tile, editor only.
+   *
+   * Upstream restricts this to the scenario editor because a house placed
+   * outside a town's growth loop has no `Town` to belong to; ours picks the
+   * nearest town for the same reason, and refuses when there is none — a
+   * house with no town would break every per-town count that reads it.
+   */
+  registerCommand('place_house', (state, cmd) => {
+    if (!state.editorMode) return;
+    const tile = Number(cmd.payload['tile']);
+    const houseId = Number(cmd.payload['house'] ?? 0);
+    state.townManager.placeHouse(tile, houseId);
+  });
+
+  /**
+   * Paint a river tile. Editor only, and `WaterClass.River` rather than
+   * `Canal`: a river is not owned, does not charge for its tiles, and floods
+   * differently — writing a canal here would look identical and behave wrong.
+   */
+  registerCommand('build_river', (state, cmd) => {
+    if (!state.editorMode) return;
+    const tile = Number(cmd.payload['tile']);
+    if (state.map.getTileType(tile) !== TileType.Clear) return;
+    makeRiver(state.map, tile);
+  });
+
+  /**
+   * The scenario's starting year (`_settings_game.game_creation.starting_year`).
+   *
+   * Editor only, and it moves the *calendar* rather than ageing anything: a
+   * scenario says when play begins, and vehicles or towns built in the editor
+   * are not retroactively aged to match.
+   */
+  registerCommand('set_start_year', (state, cmd) => {
+    if (!state.editorMode) return;
+    const year = Number(cmd.payload['year']);
+    if (!Number.isFinite(year) || year < 1000 || year > 5000) return;
+    state.economy.year = Math.trunc(year);
+    state.townManager.currentYear = state.economy.year;
   });
 }
