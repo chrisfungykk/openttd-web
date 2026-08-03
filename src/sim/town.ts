@@ -23,6 +23,9 @@ import { isWaterTile } from './water';
 import { TunnelBridgeBuilder } from './tunnelbridge';
 import { Terraformer } from './terraform';
 import { HOUSE_SPECS, HOUSE_BY_ID, HouseSpec } from './data/houses';
+import {
+  pickWeighted, takeCandidate, totalProbability, type HouseCandidate,
+} from './newgrf_gameplay';
 import { applyServiceBonus } from './town_tiers';
 import { englishOriginalTownName } from './data/townnames';
 import { StationManager } from './station';
@@ -210,6 +213,54 @@ export class TownManager {
   townBuildsEnabled = false;
   enableTownBuilds(): void {
     this.townBuildsEnabled = true;
+  }
+
+  /**
+   * Q3 (spec 95 §1): upstream's weighted, sample-without-replacement house
+   * pick, and the GRF house registry behind it.
+   *
+   * Opt-in for a specific reason rather than habit: the weighted walk consumes
+   * a *different number of random values* than our uniform pick, so turning it
+   * on unconditionally would move every worldgen hash even on a map with no
+   * GRF loaded at all.
+   */
+  grfHousesEnabled = false;
+  enableGrfHouses(): void {
+    this.grfHousesEnabled = true;
+  }
+
+  /**
+   * `probability` per original house. Upstream stores this on `HouseSpec`;
+   * `HOUSE_SPECS` has no such column, and inventing per-house numbers would be
+   * porting from imagination. So every original weighs the same and the
+   * mechanism is what changes — which is exactly what a GRF needs, since a GRF
+   * house *does* carry prop 0x18 and can then outweigh the defaults.
+   */
+  private static readonly DEFAULT_HOUSE_PROBABILITY = 1;
+
+  /**
+   * `TryBuildTownHouse`'s pick loop (town_cmd.cpp:2865-2933), minus the checks
+   * `tryBuildHouse` already did before calling.
+   *
+   * The two things that make it different from picking an index: the draw is
+   * weighted by `probability`, and a rejected candidate is *removed* (by
+   * swap-with-back, which reorders the rest) so the next draw comes from a
+   * smaller pool. Here every candidate has already passed the zone/year/climate
+   * filters, so the first draw wins — but the shape is upstream's, and it is
+   * what a GRF's prop-0x18 weights plug into.
+   */
+  private pickWeightedHouse(candidates: readonly HouseSpec[], r: number): HouseSpec | null {
+    const pool: HouseCandidate[] = candidates.map((h) => ({
+      houseId: h.id,
+      probability: TownManager.DEFAULT_HOUSE_PROBABILITY,
+    }));
+    let max = totalProbability(pool);
+    if (max <= 0) return null;
+    const idx = pickWeighted(pool, (r >>> 16) % max);
+    const chosen = pool[idx];
+    if (!chosen) return null;
+    max = takeCandidate(pool, idx, max);
+    return candidates.find((h) => h.id === chosen.houseId) ?? null;
   }
   /** Town growth-speed setting 0..4 (difficulty.town_growth_rate); 2 = normal. */
   growthSpeed = 2;
@@ -665,7 +716,17 @@ export class TownManager {
     );
     if (candidates.length === 0) return false;
 
-    const spec = candidates[(r >>> 16) % candidates.length]!;
+    // Q3 (spec 95 §1): upstream weights the pick by `HouseSpec::probability`
+    // and samples *without replacement*, retrying when a drawn house fails a
+    // later check. Ours picked uniformly and gave up on first failure.
+    //
+    // Opt-in, and the reason is precise: the weighted walk consumes a
+    // different number of random values, so switching unconditionally would
+    // move every worldgen hash even with no GRF loaded (spec 95 §6).
+    const spec = this.grfHousesEnabled
+      ? this.pickWeightedHouse(candidates, r)
+      : candidates[(r >>> 16) % candidates.length]!;
+    if (!spec) return false;
     const foot = houseFootprintTiles(this.map, tile, spec.size);
     if (!foot) return false;
     for (const ft of foot) {

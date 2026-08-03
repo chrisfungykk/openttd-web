@@ -232,3 +232,35 @@ Upstream: ref/openttd @ 15.3 (`14ec60f2`)
 
 Ours: `src/sim/animation.ts` (new), `src/sim/state.ts`, `src/sim/simulation.ts`,
 `src/sim/save.ts`, `src/sim/newgrf_stations.ts`, `src/render/grf_stations.ts`.
+
+## NewGRF live gameplay: houses and industries (Q3, spec 95)
+
+Upstream: ref/openttd @ 15.3 (`14ec60f2`)
+
+- `src/town_cmd.cpp:2814-2936` — `TryBuildTownHouse`: the zone/climate mask, the
+  `probability` accumulate, and the sample-without-replacement pick loop
+- `src/town_cmd.cpp:2775-2806` — `BuildTownHouse` (placement)
+- `src/town_cmd.cpp:805-864` — `AddAcceptedCargoOfHouse`, both callbacks
+- `src/house.h:107-126,140-144` — `cargo_acceptance`/`accepts_cargo`, `GetTranslatedHouseID`
+- `src/town_map.h:60-63` — `GetHouseType` routing every read through the translation
+- `src/newgrf/newgrf_act0_houses.cpp:227-238` — prop 0x15, the override
+- `src/newgrf/newgrf_act0_houses.cpp:187-343` — props 0x0F / 0x1E / 0x20 / 0x23
+- `src/newgrf_commons.cpp:63-70` — `OverrideManagerBase::Add` (first-wins)
+- `src/newgrf_commons.cpp:160-185` — `HouseOverrideManager::SetEntitySpec`
+- `src/newgrf_house.cpp:31` — `_house_mngr(NEW_HOUSE_OFFSET, NUM_HOUSES, INVALID_HOUSE_ID)`
+- `src/newgrf_house.cpp:368-375,386-408,436-445` — house vars 0x61, 0x64, 0x67
+- `src/industrytype.h:59-82` — `IndustryBehaviour` (the current 20-flag enum)
+- `src/industrytype.h:92-98,118` — tile layouts, `input_cargo_multiplier`
+- `src/industry_cmd.cpp:1048-1097` — `PlantFarmField`
+- `src/industry_cmd.cpp:1099-1107` — `PlantRandomFarmField`
+- `src/industry_cmd.cpp:1113-1141` — `ChopLumberMillTrees`
+- `src/industry_cmd.cpp:1160-1231` — `ProduceIndustryGoods`, the behaviour dispatch
+- `src/industry_cmd.cpp:2106-2114` — the layout-choice walk
+- `src/industry_cmd.cpp:1258-1400` — the `check_proc` table (what replaced the
+  desert/snow behaviour flags)
+- `src/timer/timer_game_tick.h:82,84` — `INDUSTRY_PRODUCE_TICKS`, `INDUSTRY_CUT_TREE_TICKS`
+- `src/economy.cpp:1161` — the input multiplier applied
+- `src/table/build_industry.h:23-32,1215` — `_tile_table_coal_mine_0`, factory multipliers
+
+Ours: `src/sim/newgrf_gameplay.ts` (new), `src/sim/town.ts`,
+`src/sim/industry.ts`, `src/sim/data/industries.ts`, `src/sim/state.ts`.

@@ -7240,3 +7240,108 @@ determinism 3/3 · build.
 **Deferred, named:** `MarkTileDirtyByTile` is a no-op (we have no tile-dirty
 system; the render layer rebuilds from state), and the decoded sound id is
 surfaced on the result but not played — that is Q5.
+
+## Q3 — NewGRF into live gameplay: houses and industries (v0.88.0-q3, 2026-08-03)
+
+N4 parsed feature 0x07 and N5 parsed 0x0A/0x09, both correctly, and both
+recorded the same deferral: nothing consults the result. Q1 made those specs
+loadable, translated and named; Q2 gave their tiles an animation frame; Q3 is
+where they take effect. Spec `docs/spec/95-newgrf-live-gameplay.md`.
+
+**The house pick was uniform where upstream weights it.** `tryBuildHouse`
+filtered by climate/zone/year and then did
+`candidates[(r >>> 16) % candidates.length]` — one draw, and if the chosen
+house failed a later check the whole attempt failed. `TryBuildTownHouse`
+(town_cmd.cpp:2865-2933) accumulates `probability` into `probability_max`,
+draws `RandomRange` against it, and **samples without replacement**: a rejected
+candidate is removed and another is drawn. Two details in that removal are
+load-bearing and now pinned by tests — it is `probs[i] = probs.back();
+pop_back()`, so the remaining order *changes*, and the next draw walks that
+changed order. A stable splice would pick a different house from the same
+random value.
+
+Weights themselves needed a decision. `HOUSE_SPECS` has no `probability`
+column and inventing per-house numbers would be porting from imagination, so
+every original weighs 1 and the *mechanism* is what changed — which is exactly
+what a GRF needs, since a GRF house does carry prop 0x18 and can then outweigh
+the defaults.
+
+**Arctic is two climates, not one.** `houseClimateBit` takes the altitude
+because upstream picks `ClimateSubarcticAboveSnow` or `...BelowSnow` on
+`maxz > HighestSnowLine()` (town_cmd.cpp:2831) — an arctic map has two
+different house rosters by height, which is why `HOUSE_SPECS` carries both `Aa`
+and `Ab` letters and why passing "arctic" alone would have been wrong.
+
+**The override registry translates on read, not on write.** `GetHouseType(Tile)`
+runs every map read through `GetTranslatedHouseID` (house.h:140-144), so an
+overridden original *becomes* the new house without the map being rewritten —
+which is what lets an override apply to a game already in progress. Vars 0x61
+and 0x67 fall out of the same registry, and 0x67's three answers are genuinely
+distinct: `0xFFFFFFFF` for a non-house tile, **`0`** for an original house
+(which has no GRF), and the GRF id otherwise. A test asserts all three, because
+collapsing the first two is the obvious mistake.
+
+**Our tile encoding caps house ids at 511, not upstream's 4096.**
+`makeHouseTile` packs the id into `m3` bit 0 plus `m4`. That is 110 originals
+plus 401 GRF houses — more than any real house set — but it is a real limit, so
+the override manager is sized to it and `MAX_STORABLE_HOUSE_ID` says why,
+rather than leaving it to be discovered when a spec silently fails to store.
+
+**Cargo acceptance has two callbacks that do different things.**
+`CBID_HOUSE_ACCEPT_CARGO` supplies **5-bit cargo ids** and replaces only the
+types; `CBID_HOUSE_CARGO_ACCEPTANCE` supplies **4-bit amounts** and **returns
+early**, replacing the table outright. Bit 12 is a non-temperate special case
+sending slot 2 to food. Four tests, one per behaviour, because the bit widths
+differ and swapping them would look plausible.
+
+**The plan's `IndustryBehaviour` names were wrong** — they came from an older
+OpenTTD. At this pin there is no `BuiltOnDesert`, `BuiltOnSnow`,
+`AiCreatesAirSupply`, `AiCreatesShipSupply`, `DontIncrTwice` or
+`NoProduceGrowth`. Desert and snow siting is not a flag at all but a
+`check_proc` dispatch table (industry_cmd.cpp:1258-1400); air and ship AI
+routing merged into `AIAirShipRoutes`; "don't increase production" is
+`DontIncrProd`. The real 20-flag enum is ported, and a test pins the bit values
+so the next person to read the plan finds the correction rather than the claim.
+
+**Two behaviours now change the world.** `PlantFields` gives the farm its
+fields: a `Chance16(1, 8)` roll per production step, an offset of
+`Random() % 31 - 16`, a size of 4-7 per axis (8-11 in arctic), and — the part
+that is easy to miss — the field is **abandoned entirely** unless over half its
+area is suitable (`count * 2 < ta.w * ta.h`). Upstream does not plant a sparse
+field. `CutTrees` gives the lumber mill its only source of production: a
+40-tile spiral for **one** grown tree per call, at half the production cadence
+(`INDUSTRY_CUT_TREE_TICKS = PRODUCE_TICKS * 2`), for 45 units. N1 recorded that
+without this a lumber mill produces nothing at all, and an integration test now
+demonstrates both the chop and that a sapling is left alone.
+
+**The input multiplier is a matrix, not a constant.**
+`DEFAULT_INPUT_MULTIPLIER` applied one flat 256 to every (input, output) pair;
+upstream's `input_cargo_multiplier[in][out]` (industrytype.h:118) is per pair.
+Every temperate row is 256, which is exactly why the flattening was
+undetectable — and why a default-256 matrix changes nothing until a GRF or a
+non-temperate row says otherwise.
+
+**An industry is a tile list, not a rectangle.** `_tile_table_coal_mine_0` is
+**six tiles inside a 3×3 box**, so `size: [4, 4]` both over-reserves and
+mis-shapes it. `build` now walks an explicit offset list, defaulting to the
+`w × h` grid when no layout is registered — so nothing moves today — and writes
+the per-tile gfx into `m5`, which industry tiles left free. The layout-choice
+walk reproduces one detail worth having: upstream increments *before* first
+use, so the initial `RandomRange` value is the **last** candidate tried, not
+the first.
+
+**Opt-in, for a stated reason rather than habit.** The weighted pick consumes a
+different number of random values than the uniform one, and both behaviour
+branches draw, so turning either on unconditionally would move every worldgen
+hash on a map with **no GRF loaded at all**. `enableGrfGameplay()` flips both
+halves together; off, the growth loop and the industry tick run exactly as
+before. Tests assert the off state and the on state separately.
+
+Gate: typecheck · lint · **44 new Q3 tests** · full suite 3425/3425 ·
+determinism 3/3 · build.
+
+**Deferred, named:** trying the *next* layout when one does not fit needs
+`build` restructured around the candidate loop — with a single layout
+registered (the common case) the two are identical. Airports and objects are
+still parse-only; they have no live gameplay path of their own to wire into
+yet.

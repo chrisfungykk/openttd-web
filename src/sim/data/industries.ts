@@ -19,6 +19,22 @@ export interface IndustrySpec {
   life: IndustryLife;
   /** Tile footprint (w×h simplification of upstream tile tables). */
   size: [number, number];
+  /**
+   * Q3 (spec 95 §4): `IndustrySpec::behaviour` (industrytype.h:59-82) as a
+   * bitmask over `IndustryBehaviour`. Absent = no flags, which is exactly the
+   * pre-Q3 model, so only the rows that name one change.
+   *
+   * Two flags actually do something today: `PlantFields` (the farm's fields)
+   * and `CutTrees` (the lumber mill's only source of production — N1's note
+   * that a lumber mill cannot be founded usefully without it).
+   */
+  behaviour?: number;
+  /**
+   * Q3 (spec 95 §5): `input_cargo_multiplier[input][output]`
+   * (industrytype.h:118) — a **matrix**, not the single flat 256 our
+   * `acceptCargo` applied. Absent = all-256, i.e. today's arithmetic exactly.
+   */
+  inputMultiplier?: readonly (readonly number[])[];
 }
 
 export const INDUSTRY_SPECS: readonly IndustrySpec[] = [
@@ -33,7 +49,9 @@ export const INDUSTRY_SPECS: readonly IndustrySpec[] = [
   // before N1, so nothing changes for a temperate game.
   { id: 'factory', name: 'Factory', costMultiplier: 208, appearCreation: [5, 0, 0, 0], produces: [{ cargo: 'goods', rate: 0 }], accepts: ['mixed:livestock', 'mixed:grain', 'steel'], life: 'processing', size: [4, 4] },
   { id: 'steel_mill', name: 'Steel Mill', costMultiplier: 215, appearCreation: [5, 0, 0, 0], produces: [{ cargo: 'steel', rate: 0 }], accepts: ['iron_ore'], life: 'processing', size: [4, 4] },
-  { id: 'farm', name: 'Farm', costMultiplier: 250, appearCreation: [9, 9, 0, 0], produces: [{ cargo: 'mixed:grain', rate: 10 }, { cargo: 'mixed:livestock', rate: 10 }], accepts: [], life: 'organic', size: [3, 3] },
+  // Q3: IndustryBehaviour::PlantFields (bit 0) — the farm plants the fields
+  // around it (industry_cmd.cpp:1048-1097), which nothing did before.
+  { id: 'farm', name: 'Farm', costMultiplier: 250, appearCreation: [9, 9, 0, 0], produces: [{ cargo: 'mixed:grain', rate: 10 }, { cargo: 'mixed:livestock', rate: 10 }], accepts: [], life: 'organic', size: [3, 3], behaviour: 1 << 0 },
   { id: 'oil_wells', name: 'Oil Wells', costMultiplier: 220, appearCreation: [4, 5, 5, 0], produces: [{ cargo: 'mixed:oil', rate: 12 }], accepts: [], life: 'extractive', size: [3, 3] },
   { id: 'iron_mine', name: 'Iron Ore Mine', costMultiplier: 210, appearCreation: [5, 0, 0, 0], produces: [{ cargo: 'iron_ore', rate: 10 }], accepts: [], life: 'extractive', size: [4, 4] },
   { id: 'bank', name: 'Bank', costMultiplier: 255, appearCreation: [7, 4, 0, 0], produces: [{ cargo: 'mixed:valuables', rate: 6 }], accepts: ['mixed:valuables'], life: 'blackhole', size: [2, 2] },
@@ -69,7 +87,10 @@ export const INDUSTRY_SPECS: readonly IndustrySpec[] = [
   { id: 'farm_tropic', name: 'Farm', costMultiplier: 250, appearCreation: [0, 0, 2, 0], produces: [{ cargo: 'mixed:grain', rate: 11 }], accepts: [], life: 'organic', size: [3, 3] },
   // Weight 0 in every climate: the lumber mill is placed by the player, not by
   // worldgen (upstream's `CHECK_LUMBERMILL` + `CutTrees` behaviour).
-  { id: 'lumber_mill', name: 'Lumber Mill', costMultiplier: 135, appearCreation: [0, 0, 0, 0], produces: [{ cargo: 'mixed:wood', rate: 0 }], accepts: [], life: 'processing', size: [4, 4] },
+  // Q3: IndustryBehaviour::CutTrees (bit 1). Its production rate is 0 because
+  // *all* of its output comes from chopping (industry_cmd.cpp:1113-1141) — N1
+  // recorded that without this flag the lumber mill produces nothing at all.
+  { id: 'lumber_mill', name: 'Lumber Mill', costMultiplier: 135, appearCreation: [0, 0, 0, 0], produces: [{ cargo: 'mixed:wood', rate: 0 }], accepts: [], life: 'processing', size: [4, 4], behaviour: 1 << 1 },
 
   // Toyland.
   { id: 'candyfloss_forest', name: 'Candyfloss Forest', costMultiplier: 195, appearCreation: [0, 0, 0, 5], produces: [{ cargo: 'candyfloss', rate: 13 }], accepts: [], life: 'organic', size: [4, 4] },

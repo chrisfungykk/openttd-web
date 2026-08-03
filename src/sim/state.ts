@@ -836,6 +836,20 @@ export class GameState {
   }
 
   /**
+   * Q3 (spec 95): let the parsed NewGRF specs affect play — the weighted house
+   * pick and the industry behaviour flags.
+   *
+   * One flag for both because both change the RNG draw sequence, and a game
+   * that wants one almost certainly wants the other. Off, the town growth loop
+   * and the industry tick run exactly as before, which is what keeps every
+   * pinned worldgen hash valid (spec 95 §6).
+   */
+  enableGrfGameplay(): void {
+    this.townManager.enableGrfHouses();
+    this.industryManager.enableIndustryBehaviours();
+  }
+
+  /**
    * Per-tile animation spec providers, in the order the tick consults them.
    *
    * Upstream dispatches by tile type in `AnimateTile` (animated_tile.cpp:98

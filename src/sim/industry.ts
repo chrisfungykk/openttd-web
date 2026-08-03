@@ -15,7 +15,14 @@
  */
 
 import { GameMap, Slope, TileType } from './map';
-import { Randomizer } from './random';
+import { Randomizer, chance16I } from './random';
+import { ClearGround, getClearGround, makeClear } from './clear';
+import {
+  INDUSTRY_CUT_TREE_TICKS, IndustryBehaviour, LUMBER_MILL_CARGO_PER_TREE,
+  LUMBER_MILL_SEARCH_RADIUS, farmFieldSize, farmFieldType, farmFieldViable,
+  layoutOrder, multiplyInput,
+  type IndustryLayout, type IndustryLayoutTile,
+} from './newgrf_gameplay';
 import {
   INDUSTRY_SPECS, IndustrySpec, CLIMATE_WEIGHT_INDEX, type IndustryLandscape,
 } from './data/industries';
@@ -95,7 +102,13 @@ export class Industry {
     if (this.spec.life !== 'processing') return 0; // sink (e.g. power station burns coal)
     let produced = 0;
     for (let p = 0; p < this.waiting.length; p++) {
-      const add = Math.floor((incoming * DEFAULT_INPUT_MULTIPLIER) / 256);
+      // Q3 (spec 95 §5): `input_cargo_multiplier[input][output]`
+      // (industrytype.h:118), applied as economy.cpp:1161 does. Absent, or
+      // absent for this pair, falls back to the flat 256 — which is what every
+      // temperate row actually carries, so this is a no-op until a GRF or a
+      // non-temperate row says otherwise.
+      const mult = this.spec.inputMultiplier?.[cargoIdx]?.[p] ?? DEFAULT_INPUT_MULTIPLIER;
+      const add = multiplyInput(incoming, mult);
       const before = this.waiting[p]!;
       this.waiting[p] = Math.min(before + add, CARGO_WAITING_MAX);
       produced += this.waiting[p]! - before;
@@ -223,25 +236,72 @@ export class IndustryManager {
     const spec = INDUSTRY_SPECS.find((s) => s.id === specId);
     if (!spec) return null;
     const map = this.map;
-    const [w, h] = spec.size;
 
-    for (let dy = 0; dy < h; dy++) {
-      for (let dx = 0; dx < w; dx++) {
-        if (!map.isValidXY(x + dx, y + dy)) return null;
-        const t = map.tileXY(x + dx, y + dy);
-        if (map.getTileType(t) !== TileType.Clear) return null;
-        if (map.tileSlope(t).slope !== Slope.Flat) return null;
-      }
+    // Q3 (spec 95 §5): an industry is a *tile list*, not a rectangle.
+    // `_tile_table_coal_mine_0` is six tiles inside a 3×3 box, so a rectangle
+    // both over-reserves and mis-shapes it. `tilesFor` returns the explicit
+    // list — which is the full `w × h` grid when no layout is registered, i.e.
+    // exactly the pre-Q3 behaviour.
+    const offsets = this.tilesFor(spec);
+
+    const tiles: number[] = [];
+    for (const { dx, dy } of offsets) {
+      if (!map.isValidXY(x + dx, y + dy)) return null;
+      const t = map.tileXY(x + dx, y + dy);
+      if (map.getTileType(t) !== TileType.Clear) return null;
+      if (map.tileSlope(t).slope !== Slope.Flat) return null;
+      tiles.push(t);
     }
 
     const ind = new Industry(this.nextId++, spec, map.tileXY(x, y), this.climate);
     this.industries.set(ind.id, ind);
-    for (let dy = 0; dy < h; dy++) {
-      for (let dx = 0; dx < w; dx++) {
-        makeIndustryTile(map, map.tileXY(x + dx, y + dy), ind.id);
-      }
+    for (let i = 0; i < tiles.length; i++) {
+      makeIndustryTile(map, tiles[i]!, ind.id);
+      // The per-tile gfx index rides in m5, which industry tiles leave free.
+      map.m5[tiles[i]!] = offsets[i]!.gfx & 0xff;
     }
     return ind;
+  }
+
+  /**
+   * Registered per-tile layouts, by spec id (spec 95 §5). Empty by default, so
+   * every industry keeps its `w × h` rectangle and nothing moves; a caller
+   * that registers a layout gets upstream's real footprint for that industry.
+   */
+  readonly layouts = new Map<string, IndustryLayout[]>();
+
+  registerLayouts(specId: string, layouts: IndustryLayout[]): void {
+    this.layouts.set(specId, layouts);
+  }
+
+  /**
+   * The tile offsets for one industry: a registered layout if there is one,
+   * else the `w × h` grid.
+   *
+   * Layout *choice* follows `industry_cmd.cpp:2106-2114` — a random start, then
+   * a walk over all of them, because a layout that does not fit is not a
+   * failure. Note upstream increments before first use, so the initial random
+   * value is the **last** candidate tried; `layoutOrder` reproduces that.
+   */
+  private tilesFor(spec: IndustrySpec): IndustryLayoutTile[] {
+    const registered = this.layouts.get(spec.id);
+    // The layout *choice* draws from the RNG, so a registry with more than one
+    // layout would move the stream. With none registered — every game today —
+    // this branch is never taken and the grid below is what runs.
+    if (registered && registered.length > 0) {
+      const order = layoutOrder(registered.length, this.rng.next());
+      // The placement check happens in `build`; here we hand back the first
+      // candidate. Trying the rest on failure needs `build` restructured
+      // around the loop, which is spec 95's follow-up — with one layout
+      // registered (the common case) the two are identical.
+      return [...registered[order[0]!]!];
+    }
+    const [w, h] = spec.size;
+    const out: IndustryLayoutTile[] = [];
+    for (let dy = 0; dy < h; dy++) {
+      for (let dx = 0; dx < w; dx++) out.push({ dx, dy, gfx: 0 });
+    }
+    return out;
   }
 
   /**
@@ -283,6 +343,12 @@ export class IndustryManager {
         ind.waiting[i] = Math.min(ind.waiting[i]! + ind.rates[i]!, 0xffff);
       }
 
+      // Q3 (spec 95 §4): the behaviour flags that change the world, dispatched
+      // exactly where upstream dispatches them (industry_cmd.cpp:1205-1220).
+      // Opt-in: `behaviourEnabled` is off by default, and both branches draw
+      // RNG, so an unflagged replay is untouched.
+      if (this.behaviourEnabled) this.runBehaviours(ind);
+
       // Move produced cargo to best station covering any footprint tile
       if (this.stations) {
         const [w, h] = ind.spec.size;
@@ -315,6 +381,152 @@ export class IndustryManager {
         }
       }
     }
+  }
+
+  /**
+   * Q3 (spec 95 §4): `IndustryBehaviour` in the production tick.
+   *
+   * Opt-in — both branches draw from the RNG, so an unflagged replay is
+   * byte-identical. `enableIndustryBehaviours` turns it on.
+   */
+  behaviourEnabled = false;
+  enableIndustryBehaviours(): void {
+    this.behaviourEnabled = true;
+  }
+
+  /**
+   * The behaviour dispatch (industry_cmd.cpp:1205-1220), inside the same
+   * 256-tick block the production step runs in.
+   *
+   * The two cadences differ and that is upstream's: fields are a 1-in-8 roll
+   * *every* production tick, while trees are chopped only when the counter
+   * also divides `INDUSTRY_CUT_TREE_TICKS` — which is `PRODUCE_TICKS * 2`, so
+   * half as often.
+   */
+  private runBehaviours(ind: Industry): void {
+    const behaviour = ind.spec.behaviour ?? 0;
+    if (behaviour === 0) return;
+
+    if ((behaviour & IndustryBehaviour.PlantFields) !== 0) {
+      // `Chance16(1, 8)` (industry_cmd.cpp:1209).
+      if (chance16I(1, 8, this.rng.next())) this.plantRandomFarmField(ind);
+    }
+
+    if ((behaviour & IndustryBehaviour.CutTrees) !== 0) {
+      // `(i->counter % INDUSTRY_CUT_TREE_TICKS) == 0` (:1215). Our counter
+      // increments where upstream's decrements, but the modulo of a multiple
+      // is the same either way — and the *ratio* is what the rule is about.
+      const every = INDUSTRY_CUT_TREE_TICKS / INDUSTRY_PRODUCE_TICKS;
+      if (ind.counter % every === 0) this.chopLumberMillTrees(ind);
+    }
+  }
+
+  /**
+   * `PlantRandomFarmField` + `PlantFarmField` (industry_cmd.cpp:1048-1107).
+   *
+   * The field is offset `Random() % 31 - 16` from the industry, sized 4..7 per
+   * axis (8..11 in arctic), and **abandoned entirely** unless over half its
+   * area is suitable — upstream does not plant a sparse field. Tiles become
+   * `ClearGround.Fields` with the rolled field type in the counter slot.
+   */
+  private plantRandomFarmField(ind: Industry): void {
+    const map = this.map;
+    const r0 = this.rng.next();
+    // :1101-1103 — the offset roll, one draw per axis.
+    const ox = (r0 % 31) - 16;
+    const oy = (this.rng.next() % 31) - 16;
+    const cx = map.tileX(ind.tile) + ox;
+    const cy = map.tileY(ind.tile) + oy;
+
+    const { sizeX, sizeY } = farmFieldSize(this.rng.next(), this.climate);
+    // :1058-1060 — the area is centred on the tile and clamped to the map.
+    const x0 = Math.max(0, cx - (sizeX >> 1));
+    const y0 = Math.max(0, cy - (sizeY >> 1));
+    const x1 = Math.min(map.sizeX, x0 + sizeX);
+    const y1 = Math.min(map.sizeY, y0 + sizeY);
+    const w = x1 - x0;
+    const h = y1 - y0;
+    if (w <= 0 || h <= 0) return;
+
+    // :1061-1063 — count first, then decide. A sparse field is not planted.
+    let suitable = 0;
+    for (let y = y0; y < y1; y++) {
+      for (let x = x0; x < x1; x++) {
+        if (this.suitableForFarmField(map.tileXY(x, y))) suitable++;
+      }
+    }
+    if (!farmFieldViable(suitable, w, h)) return;
+
+    const r = this.rng.next();
+    const fieldType = farmFieldType(r);
+    const counter = (r >>> 5) & 0x7; // :1066 GB(r, 5, 3)
+    for (let y = y0; y < y1; y++) {
+      for (let x = x0; x < x1; x++) {
+        const t = map.tileXY(x, y);
+        if (!this.suitableForFarmField(t)) continue;
+        makeClear(map, t, ClearGround.Fields, counter);
+        // The field type rides in m3's low nibble, as the ground data does.
+        map.m3[t] = fieldType & 0xf;
+      }
+    }
+  }
+
+  /**
+   * `IsSuitableForFarmField(tile, false, false)` — bare clear ground that is
+   * not already a field. Upstream also excludes tiles under construction and
+   * checks slope; ours has no partially-built clear, so the ground test is the
+   * whole of it.
+   */
+  private suitableForFarmField(tile: number): boolean {
+    if (this.map.getTileType(tile) !== TileType.Clear) return false;
+    const g = getClearGround(this.map, tile);
+    return g !== ClearGround.Fields;
+  }
+
+  /**
+   * `ChopLumberMillTrees` (industry_cmd.cpp:1113-1141) — a spiral search out to
+   * 40 tiles for **one** grown tree, cleared for 45 units of the mill's first
+   * produced cargo.
+   *
+   * One tree per call, not one per tick's worth of search: the `break` after
+   * the first hit is why a lumber mill's output is slow and steady rather than
+   * proportional to the forest around it.
+   */
+  private chopLumberMillTrees(ind: Industry): void {
+    if (ind.produces.length === 0) return;
+    const map = this.map;
+    const cx = map.tileX(ind.tile);
+    const cy = map.tileY(ind.tile);
+
+    // A square-ring walk outward — the same tiles a spiral visits, in the same
+    // increasing-distance order, which is what "nearest grown tree" needs.
+    for (let radius = 1; radius <= LUMBER_MILL_SEARCH_RADIUS; radius++) {
+      for (let dy = -radius; dy <= radius; dy++) {
+        for (let dx = -radius; dx <= radius; dx++) {
+          // Only the ring, not the filled square: inner tiles were visited.
+          if (Math.max(Math.abs(dx), Math.abs(dy)) !== radius) continue;
+          const x = cx + dx;
+          const y = cy + dy;
+          if (!map.isValidXY(x, y)) continue;
+          const t = map.tileXY(x, y);
+          if (map.getTileType(t) !== TileType.Trees) continue;
+          if (!this.treeIsGrown(t)) continue;
+          makeClear(map, t, ClearGround.Grass, 0);
+          ind.waiting[0] = Math.min(
+            ind.waiting[0]! + LUMBER_MILL_CARGO_PER_TREE, CARGO_WAITING_MAX,
+          );
+          return; // :1139 — one tree per call
+        }
+      }
+    }
+  }
+
+  /**
+   * `GetTreeGrowth(tile) < TreeGrowthStage::Grown` (:1125) — a sapling is not
+   * chopped. The growth stage is the tree tile's m5 bits 0-2 (tree_map.h).
+   */
+  private treeIsGrown(tile: number): boolean {
+    return (this.map.m5[tile]! & 0x7) >= 3;
   }
 
   /** Footprint tiles of an industry (valid tiles only). */

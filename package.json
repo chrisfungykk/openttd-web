@@ -1,6 +1,6 @@
 {
   "name": "openttd-web",
-  "version": "0.87.0",
+  "version": "0.88.0",
   "private": true,
   "description": "Faithful from-scratch TypeScript reimplementation of OpenTTD for the web, with a modern 3D presentation layer.",
   "license": "GPL-2.0-only",
