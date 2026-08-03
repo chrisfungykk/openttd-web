@@ -67,10 +67,82 @@ export interface ClientListMessage {
   clients: { id: number; name: string }[];
 }
 
+/* ------------------------------------------------------- R6 (spec 104) */
+
+/**
+ * An administration request: remove a client, optionally banning its address.
+ *
+ * `NetworkServerKickClient` (network_server.cpp:2029) refuses
+ * `client_id == CLIENT_ID_SERVER` — kicking the authority ends the game for
+ * everyone — and a **ban is by address, not by client id**
+ * (`NetworkServerKickOrBanIP`, :2041), because the id is assigned per
+ * connection and a banned id would be free again on the next reconnect.
+ *
+ * Both rules are enforced *server-side*. A UI guard is a courtesy; the rule has
+ * to hold against a hand-crafted message.
+ *
+ * There is no authentication on this relay and never has been, so "admin" means
+ * "any connected client may ask" — fine for a LAN game between people who know
+ * each other, not fine on the open internet. Recorded in the deferred ledger
+ * rather than half-built: a password field that gates nothing is worse than no
+ * password field.
+ */
+export interface AdminMessage {
+  kind: 'admin';
+  action: 'kick' | 'ban';
+  /** The client to remove. */
+  clientId: number;
+  reason: string;
+}
+
+/** Sent to the one client being removed, before its socket closes. */
+export interface KickedMessage {
+  kind: 'kicked';
+  reason: string;
+}
+
+/**
+ * The server's first message: your client id.
+ *
+ * The relay has sent this since P16b and it was never in the union — nothing on
+ * the client side read it, because nothing on the client side had a connection.
+ * R6 needs it (the id decides who is the authority), so it joins the protocol
+ * rather than being parsed out of a raw socket message beside it.
+ */
+export interface WelcomeMessage {
+  kind: 'welcome';
+  clientId: number;
+}
+
+/**
+ * Pause or unpause the game **at a definite frame**.
+ *
+ * This is the message that makes pause-on-join safe, and the frame number is
+ * the whole reason it exists. Our sim advances by frames driven by the lockstep
+ * client, and every peer must execute the same frames in the same order — so a
+ * client that simply stops stepping has not paused the game, it has fallen
+ * behind it, and its commands will land at the wrong tick when it resumes.
+ *
+ * Carrying the frame makes the pause a synchronised event rather than one whose
+ * effect depends on arrival time, which is the one thing that differs between
+ * peers (spec 104 §3).
+ */
+export interface PauseMessage {
+  kind: 'pause';
+  frame: number;
+  paused: boolean;
+  /** Why, for the chat notice — 'join' or 'manual'. */
+  reason: 'join' | 'manual';
+}
+
 export type NetMessage =
   | FrameMessage
   | CheckMessage
   | SnapshotMessage
   | RequestSnapshotMessage
   | ChatMessage
-  | ClientListMessage;
+  | ClientListMessage
+  | AdminMessage
+  | KickedMessage
+  | WelcomeMessage
+  | PauseMessage;

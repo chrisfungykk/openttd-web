@@ -1,64 +1,60 @@
-feat(sim): close the last real command gaps (R5, spec 103, save v16)
+feat(net): connect the multiplayer that Q9 built but never wired (R6, spec 104)
 
-R1's audit named nine upstream commands with no counterpart here. Six are out of
-scope by design — GS-only (CmdChangeBankBalance, CmdCreateSubsidy,
-CmdCustomNewsItem), multiplayer admin (CmdCompanyCtrl, CmdCompanyAllowListCtrl,
-both R6), and one that is a client-side preference rather than a command
-(CmdSetVehicleVisibility). This closes the other three plus two model gaps a
-command-shaped audit could not see.
+Q9 built the multiplayer models and tested them — server list, chat scrollback,
+connection state, client-list rows — plus the transport, the lockstep client and
+a 99-line relay. What it never did was connect them: nothing in src/app had ever
+constructed a LockstepClient, so the chat log had no chat in it and the client
+list had no clients.
 
-Road waypoints. Rail had an orderable marker, ships had buoys, road vehicles had
-nothing. The interesting part is what a road waypoint *is*: a drive-through road
-stop whose station type says "waypoint" rather than "bus"/"truck"
-(StationType::RoadWaypoint, station_type.h:38). That is why
-CmdBuildRoadWaypoint sits beside CmdBuildRailWaypoint and shares almost none of
-its body — rail consumes existing track, road writes MakeDriveThroughRoadStop
-and lays its own road on bare land. So the tile encoding is makeDriveThroughStop
-with one different m6.
+Three windows over the Q9 models. The lobby is deliberately not a server
+browser: upstream's is fed by openttd.org's master server, which we neither run
+nor should pretend to, so it lists addresses the player has actually used.
+Calling it a browser would promise a directory that does not exist.
 
-clear_order_backup. K3 stashes a sold vehicle's orders for a replacement built
-at the same depot, and nothing could discard the stash — an order list you meant
-to be rid of came back on the next purchase. Upstream gets two behaviours from
-one argument: `tile == 0 ? INVALID_TILE : tile` (order_backup.cpp:135), so tile
-0 clears everything rather than clearing tile 0. Tile 0 is the map corner and
-never holds a depot, which is what makes the overload safe.
+NetSession is the seam — connection, chat, servers, peers in one object so the
+windows do not reach into src/net. It narrates joins and leaves into the chat
+(the client list is a window a player may not have open), and says "Not
+connected" rather than swallowing a message sent offline.
 
-Per-company settings. The command writes one of nine fields — four autorenew
-flags, five service-interval defaults — and we had every one of them as
-*globals* (pY autoreplace.ts, pV vehicle_manage.ts). The missing thing was the
-per-company dimension, which is the entire content of the command. Defaults come
-from the same constants, so a single-company game computes identically. Nine
-names as an explicit allowlist: upstream resolves through its settings table and
-returns CMD_ERROR for an unknown one, and this is the same guarantee without a
-settings registry.
+It deliberately does not drive the frame loop. Handing the sim to lockstep makes
+every tick a network event, which is a change to loop.ts and to how commands are
+submitted everywhere — its own phase. What ships is a real connection with real
+chat, a real client list and working kick/ban over a locally-stepping sim.
 
-Ship + aircraft depot orders. serviceInterval has been saved on both types since
-pV, and Q4 shipped a stopgap that serviced a vehicle where it stood, saying it
-needed "a depot-order model these two types do not have". This adds it: routes
-to the nearest ship depot, or the nearest airport *with a hangar*. The hangar
-check is not a detail — Airport::HasHangar() is !GetSpec()->depots.empty(), and
-airport_movement.h has a _airport_depots_* for every type except the Heliport,
-so a plane sent there would have nowhere to be serviced. When nothing is
-reachable, Q4's in-place servicing becomes the documented fallback.
+Two rules the server must enforce, because a hand-crafted message never goes
+near the UI. Both in server/admin.mjs, extracted so they are testable:
 
-Bay-stop registration — the gap the audit could not see. Upstream finds *or
-creates* the station once (BuildStationPart, station_cmd.cpp:687) and adds every
-tile to it, so two adjacent bay stops are one station with two stops. Ours
-called register([tile]) per stop: two stations, two names, two catchments. No
-command was missing; the registration was wrong.
+- the authority cannot be removed (NetworkServerKickClient returns early on
+  CLIENT_ID_SERVER, network_server.cpp:2031 — kicking it ends the game for
+  everyone, including whoever pressed the button)
+- a ban is by address, not client id (NetworkServerKickOrBanIP, :2041): the id
+  is per connection and free again on reconnect, so a ban by id is a kick with
+  extra steps. Banned addresses are refused at accept time.
 
-Save v16 — settings, road waypoints, depot orders. All additive; a v15 save
-loads with global defaults and none of the new state, which is what it was saved
-with.
+There is no authentication and the spec says so plainly: "admin" means "any
+connected client may ask". Fine on a LAN, not on the internet — deferred ledger
+rather than half-built, since a password field that gates nothing is worse than
+none.
 
-Determinism: additive commands change no existing replay, but bay-stop joining
-alters which Station a tile belongs to and station ids are hashed — so a replay
-building two adjacent bay stops would differ. Two-run agreement was proved
-rather than assumed: 7/7 across three fresh processes.
+Pause-on-join is the part that is easy to get wrong. "When a client joins, stop
+stepping the sim" desyncs the game: our sim advances by frames and every peer
+must execute the same frames in the same order, so a client that stops stepping
+has not paused, it has fallen behind, and its commands land at the wrong tick on
+resume. The pause therefore rides the wire carrying the frame it takes effect
+at, two ahead of the latest seen. NetSession holds it against that frame rather
+than applying it on arrival.
 
-The audit now reads 6 open, all six the out-of-scope ones.
+Also fixed: WebSocketTransport.send threw on a still-connecting socket (reads as
+a crash, not as "not connected yet") — it queues and flushes on open; and it had
+no close, so a reconnecting session leaked a socket per attempt. `welcome` joined
+the protocol union — the relay has sent it since P16b and nothing read it,
+because nothing client-side had a connection to read it with.
 
-Gates: 3649 tests · determinism 7/7 across three fresh processes · typecheck,
-lint, build clean.
+Verified against a live relay, not just in tests: two peers exchange chat;
+pause-on-join fires and lifts; a self-kick is refused with the authority still
+open; a ban kicks and refuses the reconnect from that address.
+
+Gates: 3681 tests · determinism 7/7 · typecheck, lint, build clean · gap-audit
+68 windows shipped / 16 open. No sim change, no save bump.
 
 Co-Authored-By: Claude Fable 5 <noreply@anthropic.com>

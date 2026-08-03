@@ -148,6 +148,10 @@ export const WINDOWS = {
   WC_SCEN_LAND_GEN: 'src/ui/pix/toolbar_editor.ts',
   WC_LINKGRAPH_LEGEND: 'src/ui/linkgraph_overlay.ts',
   WC_AIRCRAFT_HANGAR: 'src/ui/pix/window_hangar.ts',
+  // R6 (spec 104): the three multiplayer windows.
+  WC_NETWORK_LOBBY: 'src/ui/pix/window_multiplayer.ts',
+  WC_NETWORK_CHAT: 'src/ui/pix/window_multiplayer.ts',
+  WC_CLIENT_LIST: 'src/ui/pix/window_multiplayer.ts',
 
   // Deliberately absent. The value is the reason, not a path.
   WC_OSK: null,
@@ -158,9 +162,6 @@ export const WINDOWS = {
 
 /** Windows we have not built, whose absence R2..R8 close. Value = phase. */
 export const OPEN_WINDOWS = {
-  WC_NETWORK_LOBBY: 'R6',
-  WC_CLIENT_LIST: 'R6',
-  WC_NETWORK_CHAT: 'R6',
   WC_SAVELOAD: 'R8',
   WC_HIGHSCORE: 'R8',
   WC_ENDSCREEN: 'R8',

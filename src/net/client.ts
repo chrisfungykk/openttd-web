@@ -101,8 +101,45 @@ export class LockstepClient {
       this.compareFrame(m.frame);
       return;
     }
+    /* --------------------------------------------------- R6 (spec 104) */
+    if (m.kind === 'kicked') {
+      this.onKicked?.(m.reason);
+      return;
+    }
+    if (m.kind === 'pause') {
+      // The frame is the point (spec 104 §3): every peer applies the pause at
+      // the *same* frame, so the game stops together rather than each client
+      // stopping when its own socket happened to deliver the message.
+      this.onPause?.(m.frame, m.paused, m.reason);
+      return;
+    }
+    if (m.kind === 'welcome') {
+      this.onWelcome?.(m.clientId);
+      return;
+    }
+    if (m.kind === 'admin') return; // server-side only; a peer ignores it
     for (const c of m.cmds) this.buffer.enqueue(m.frame, c);
     this.buffer.commit(m.frame, m.clientId);
+  }
+
+  /* ------------------------------------------------------ R6 (spec 104) */
+
+  /** This client has been removed by the server. */
+  onKicked: ((reason: string) => void) | null = null;
+  /** The game pauses or resumes at `frame`. */
+  onPause: ((frame: number, paused: boolean, reason: 'join' | 'manual') => void) | null = null;
+  /**
+   * The server has assigned our client id.
+   *
+   * The relay has sent `welcome` since P16b and nothing read it, because
+   * nothing on the client side had a connection to read it with. It decides who
+   * is the authority (client 1), so R6 needs it.
+   */
+  onWelcome: ((clientId: number) => void) | null = null;
+
+  /** Ask the server to remove a client, optionally banning its address. */
+  requestAdmin(action: 'kick' | 'ban', clientId: number, reason = ''): void {
+    this.transport.send({ kind: 'admin', action, clientId, reason });
   }
 
   /* ----------------------------------------------------- Q9 (spec 100) */

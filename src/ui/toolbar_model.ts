@@ -137,7 +137,13 @@ export function buildToolbarModel(): ToolbarButton[] {
     {
       wid: 'WID_TN_COMPANIES', id: 'tn.companies', icon: 'company', group: 'info',
       tooltip: str('STR_COMPANY_MENU_COMPANY_INFORMATION'), action: 'win.company', // :574
+      // toolbar_gui.cpp:167-176 — upstream's companies dropdown leads with the
+      // client list and a spectate entry when networked, then the per-company
+      // rows. R6 gives us the first of those for real.
       menu: [
+        { id: 'win.clients', label: str('STR_NETWORK_COMPANY_LIST_CLIENT_LIST') },
+        { id: 'win.lobby', label: str('STR_MP_LOBBY') },
+        { id: 'win.chat', label: str('STR_MP_CHAT') },
         { id: 'win.company', label: str('STR_COMPANY_MENU_COMPANY_INFORMATION') },
         { id: 'win.companycolour', label: str('STR_COMPANY_MENU_COMPANY_COLOUR') },
         { id: 'win.companyface', label: str('STR_COMPANY_MENU_COMPANY_FACE') },

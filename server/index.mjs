@@ -15,6 +15,8 @@
  */
 
 import { WebSocketServer } from 'ws';
+// R6 (spec 104): the two rules a UI cannot enforce, in a file a test can import.
+import { resolveAdmin, resolvePauseOnJoin } from './admin.mjs';
 
 const port = process.env.PORT ? Number(process.env.PORT) : 7777;
 const wss = new WebSocketServer({ port });
@@ -33,6 +35,30 @@ const clients = new Map();
  */
 let snapshot = null;
 
+/**
+ * R6 (spec 104 §2): banned remote addresses.
+ *
+ * **A ban is by address, not by client id** — upstream's
+ * `NetworkServerKickOrBanIP` (network_server.cpp:2041) bans the IP and then
+ * kicks, because the id is assigned per connection and would be free again on
+ * the next reconnect. A ban by id is a kick with extra steps.
+ */
+const banned = new Set();
+
+/**
+ * R6 (spec 104 §3): the current frame, and whether a joiner has paused the game.
+ *
+ * `latestFrame` is the highest frame any client has sent, so a pause can be
+ * scheduled *ahead* of it — a pause at a frame already executed would be
+ * executed by nobody.
+ */
+let latestFrame = 0;
+let pausedForJoin = false;
+/** Clients that have connected but not yet reported themselves active. */
+const joining = new Set();
+/** `pause_on_join` — a server-side setting; a client cannot turn it off. */
+const pauseOnJoin = process.env.PAUSE_ON_JOIN !== '0';
+
 const broadcast = (text, except = null) => {
   for (const c of clients.keys()) {
     if (c !== except && c.readyState === c.OPEN) c.send(text);
@@ -44,11 +70,44 @@ const sendClientList = () => {
   broadcast(JSON.stringify({ kind: 'clients', clients: list }));
 };
 
-wss.on('connection', (ws) => {
+/**
+ * `CheckPauseOnJoin` (network.cpp:458). Pause while any client is between
+ * connected and active; unpause when the last one finishes.
+ *
+ * The pause goes out as a *message carrying a frame*, not as a server-local
+ * flag, so every peer stops at the same frame. A client that merely stopped
+ * stepping would fall behind rather than pause (spec 104 §3).
+ */
+const checkPauseOnJoin = () => {
+  const msg = resolvePauseOnJoin({
+    pauseOnJoin,
+    joiningCount: joining.size,
+    currentlyPaused: pausedForJoin,
+    latestFrame,
+  });
+  if (!msg) return;
+  pausedForJoin = msg.paused;
+  broadcast(JSON.stringify(msg));
+};
+
+wss.on('connection', (ws, req) => {
+  const address = req?.socket?.remoteAddress ?? '';
+  if (banned.has(address)) {
+    // Refuse at accept time — the point of a ban is that the connection never
+    // becomes a client.
+    ws.send(JSON.stringify({ kind: 'kicked', reason: 'Banned from this server' }));
+    ws.close();
+    return;
+  }
+
   const clientId = nextClientId++;
-  clients.set(ws, { id: clientId, name: `Player ${clientId}` });
+  clients.set(ws, { id: clientId, name: `Player ${clientId}`, address });
   ws.send(JSON.stringify({ kind: 'welcome', clientId }));
   sendClientList();
+  // A fresh client is joining until it says otherwise — it has not got the
+  // world yet, which is exactly what `NetworkHasJoiningClient` tests.
+  joining.add(ws);
+  checkPauseOnJoin();
 
   ws.on('message', (data) => {
     const text = data.toString();
@@ -85,13 +144,40 @@ wss.on('connection', (ws) => {
       return;
     }
 
+    if (msg.kind === 'admin') {
+      // R6 (spec 104 §2). Both guards live here rather than in the UI: a UI
+      // guard is a courtesy, and these have to hold against a hand-crafted
+      // message.
+      const verdict = resolveAdmin([...clients.values()], msg);
+      if (verdict.kick === null) return;
+      if (verdict.ban) banned.add(verdict.ban);
+      const entry = [...clients.entries()].find(([, c]) => c.id === verdict.kick);
+      if (entry) {
+        entry[0].send(JSON.stringify({ kind: 'kicked', reason: verdict.reason }));
+        entry[0].close();
+      }
+      return; // an admin request is for the server, not for every peer
+    }
+
+    if (msg.kind === 'frame' && typeof msg.frame === 'number' && msg.frame > latestFrame) {
+      latestFrame = msg.frame;
+    }
+
+    if (msg.kind === 'check') {
+      // A client sending state checks has the world and is running it — that
+      // is `STATUS_ACTIVE`, and it is what ends the join pause.
+      if (joining.delete(ws)) checkPauseOnJoin();
+    }
+
     // Everything else — frames, checks, chat — is relayed unchanged.
     broadcast(text);
   });
 
   ws.on('close', () => {
     clients.delete(ws);
+    joining.delete(ws);
     sendClientList();
+    checkPauseOnJoin();
   });
 });
 

@@ -102,6 +102,22 @@ export const ENGLISH_STRINGS: Record<string, string> = {
   STR_TOOLBAR_TOOLTIP_ZOOM_THE_VIEW_OUT: 'Zoom out',
   STR_TOWN_MENU_TOWN_DIRECTORY: 'Town directory',
 
+  // ---- R6 (spec 104): the multiplayer windows. ----
+  STR_MP_LOBBY: 'Multiplayer',
+  STR_MP_PLAYER_NAME: 'Your name',
+  STR_MP_SERVER_ADDRESS: 'Server address',
+  STR_MP_CONNECT: 'Connect',
+  STR_MP_DISCONNECT: 'Disconnect',
+  STR_MP_RECENT_SERVERS: 'Recently played',
+  STR_MP_NO_SERVERS: '(no servers yet)',
+  STR_MP_CHAT: 'Chat',
+  STR_MP_SEND: 'Send',
+  STR_MP_NO_MESSAGES: '(no messages)',
+  STR_MP_CLIENT_LIST: 'Clients',
+  STR_NETWORK_COMPANY_LIST_CLIENT_LIST: 'Client list',
+  STR_MP_KICK: 'Kick',
+  STR_MP_BAN: 'Ban',
+
   // ---- units + money ----
   // The currency symbol is part of the string, as upstream's is: a pack for a
   // language that puts it after the amount can say so.

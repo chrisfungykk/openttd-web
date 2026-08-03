@@ -8297,3 +8297,89 @@ that was a real gameplay gap is closed.
 
 **Gates:** `npm test` 3649/3649 · determinism 7/7 across three fresh processes ·
 typecheck, lint, build clean. Save v16.
+
+### R6 — Multiplayer windows and administration (2026-08-03, tag `v1.1.0-r6`)
+
+Q9 built the multiplayer *models* and tested them — the server list, the chat
+scrollback, the connection state, the client-list rows, all pure and DOM-free —
+and built the transport, the lockstep client and a 99-line relay. What it never
+did was **connect them**: nothing in `src/app` had ever constructed a
+`LockstepClient`, so the chat log had no chat in it and the client list had no
+clients. That is the gap this phase closes, plus the administration upstream has
+and we did not.
+
+`docs/spec/104-multiplayer-ui-admin.md` is the spec.
+
+**Three windows** (`window_multiplayer.ts`), each projecting a Q9 model and
+owning no state of its own. The lobby is deliberately *not* a server browser:
+upstream's is fed by openttd.org's master server, which we neither run nor
+should pretend to — `ServerList`'s own comment says so — so it lists the
+addresses the player has actually used. Calling it a browser would promise a
+directory that does not exist. The chat entry reuses `Textbuf` + `TextFocus`
+(Q6), so there is one text-entry implementation rather than two.
+
+**`NetSession`** (`src/app/net_session.ts`) is the seam: one object holding the
+connection, the chat log, the server list and the peers, so the windows have
+something to read and press against rather than reaching into `src/net`. It
+narrates joins and leaves into the chat, because the client list is a window a
+player may not have open and a silent arrival is how a multiplayer game gets
+confusing. It says "Not connected" rather than swallowing a message sent
+offline, for the same reason.
+
+**What it deliberately does not do is drive the frame loop.** Handing the sim
+over to lockstep makes every tick a network event — a change to `loop.ts` and to
+how commands are submitted everywhere — and that is its own phase. What ships is
+a real connection with real chat, a real client list and working kick/ban over a
+sim that still steps locally. In the deferred ledger, not half-built.
+
+**Two rules the server has to enforce, because a UI cannot.** A hand-crafted
+message never goes near the UI, so both live in `server/admin.mjs` — extracted
+from the relay precisely so they are testable:
+
+1. **The authority cannot be removed.** `NetworkServerKickClient`
+   (network_server.cpp:2031) returns early on `CLIENT_ID_SERVER`; kicking the
+   authority ends the game for everyone, including whoever pressed the button.
+2. **A ban is by address, not by client id** (`NetworkServerKickOrBanIP`,
+   :2041). The id is assigned per connection and would be free again on the next
+   reconnect — a ban by id is a kick with extra steps. The server refuses a
+   banned address at accept time, so the connection never becomes a client.
+
+There is **no authentication**, and the spec says so plainly rather than
+implying otherwise: this relay has never had a password, so "admin" means "any
+connected client may ask". Fine for a LAN game between people who know each
+other; not fine on the open internet. Recorded in the deferred ledger, because a
+password field that gates nothing is worse than no password field.
+
+**Pause on join is the part that is easy to get wrong.** The obvious
+implementation — "when a client joins, stop stepping the sim" — desyncs the
+game. Our sim advances by frames driven by the lockstep client, and every peer
+must execute the same frames in the same order; a client that stops stepping
+locally has not paused the game, it has *fallen behind* it, and its commands
+land at the wrong tick when it resumes. So the pause rides the wire as a message
+**carrying the frame it takes effect at**, two ahead of the latest seen: far
+enough that every peer has it in time, close enough that the pause is not
+visibly late. `NetSession` holds it against that frame rather than applying it
+on arrival, which is the behaviour the test asserts.
+
+**Also fixed in passing:** `WebSocketTransport.send` threw on a still-connecting
+socket (the browser's behaviour), which reads as a crash rather than as "not
+connected yet" — it queues and flushes on open. And it had no `close`, so a
+session that reconnected leaked a socket per attempt. `welcome` joined the
+protocol union: the relay has sent it since P16b and nothing had ever read it,
+because nothing on the client side had a connection to read it with.
+
+**Verified end to end against a live relay**, not just in tests: two peers
+connect and exchange chat; pause-on-join fires on the join and lifts when the
+client reports active; a self-kick is refused with the authority's socket still
+open; a ban kicks the victim *and* refuses its reconnection from the same
+address. The two-tab browser check hit the known WebGL context-exhaustion
+failure mode, so the second peer is a node client over the real socket — which
+exercises the same protocol and does not depend on a second GPU context.
+
+`test/net/multiplayer_r6.test.ts` (19) covers the session;
+`test/net/server_admin_r6.test.ts` (13) covers the two rules including the
+crafted-message cases.
+
+**Gates:** `npm test` 3681/3681 · determinism 7/7 · typecheck, lint, build clean
+· gap-audit 68 windows shipped / 16 open. Render + network only — no sim change,
+no save bump, no determinism impact.

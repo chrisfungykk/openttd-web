@@ -112,6 +112,12 @@ export const COMMAND_SPECS: readonly CommandSpec[] = [
   // windows predate this phase; only the ids were app-local.
   { id: 'win.paymentrates', category: 'Windows', title: 'Cargo payment rates', defaults: [], upstream: 'cargo_payment_rates', keywords: 'graph income distance' },
   { id: 'win.console', category: 'Windows', title: 'Toggle console', defaults: [], upstream: 'console', keywords: 'command debug cheat' },
+  // R6 (spec 104): the three multiplayer windows. Unbound — upstream reaches
+  // them from the toolbar and the client list from Ctrl+Shift+C, which we
+  // leave free rather than claiming a chord for a window most games never open.
+  { id: 'win.lobby', category: 'Windows', title: 'Multiplayer', defaults: [], upstream: 'network', keywords: 'multiplayer server join connect lan' },
+  { id: 'win.chat', category: 'Windows', title: 'Chat', defaults: [], upstream: 'chat', keywords: 'multiplayer message talk say' },
+  { id: 'win.clients', category: 'Windows', title: 'Client list', defaults: [], upstream: 'client_list', keywords: 'multiplayer players kick ban' },
   { id: 'win.hotkeys', category: 'Windows', title: 'Hotkeys', defaults: [], keywords: 'keybinding rebind keyboard' },
   { id: 'win.closeAll', category: 'Windows', title: 'Close all windows', defaults: [WKC_DELETE], upstream: 'delete_windows' },
 

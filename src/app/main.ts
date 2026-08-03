@@ -40,6 +40,8 @@ import { openErrorWindow } from '../ui/pix/dialog';
 // R2 (spec 101): the text menubar is replaced by upstream's icon strip.
 import { MainToolbar, type ToolbarHooks } from '../ui/toolbar_main';
 import { buildToolActions } from './tool_actions';
+import { buildNetActions } from './net_actions';
+import { NetSession } from './net_session';
 import { buildViewActions } from './view_actions';
 import { openRailToolbar } from '../ui/pix/toolbar_rail';
 import { openRoadToolbar } from '../ui/pix/toolbar_road';
@@ -1747,6 +1749,15 @@ async function startGame(sim: Simulation, veil: HTMLElement, visualTier: VisualT
     'debug.demoLine': () => buildDemoLine(),
     'debug.coverage': () => coverageDemo(),
   };
+  // R6 (spec 104): the multiplayer session and its three windows. The session
+  // holds a real connection — chat, client list, kick/ban all work over it —
+  // but does not yet drive the frame loop; that is its own phase (see the
+  // module header and the deferred ledger).
+  const netSession = new NetSession(sim, globalThis.localStorage ?? null);
+  (window as unknown as Record<string, unknown>)['__net'] = netSession;
+  Object.assign(actions, buildNetActions({
+    mgr: pixMgr, focus: textFocus, session: netSession, openOnce,
+  }));
   Object.assign(actions, buildToolActions({
     setTool,
     cancelTool: () => toolController.cancel(),
