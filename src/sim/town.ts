@@ -20,9 +20,15 @@ import { Randomizer, chance16I } from './random';
 import { ClearGround, getClearGround, makeClear } from './clear';
 import { RoadBits, RoadBuilder, isRoadTile, makeRoadNormal } from './road';
 import { isWaterTile } from './water';
+import { DEF_SNOWLINE_HEIGHT } from './climate';
 import { TunnelBridgeBuilder } from './tunnelbridge';
 import { Terraformer } from './terraform';
-import { HOUSE_SPECS, HOUSE_BY_ID, HouseSpec } from './data/houses';
+import {
+  HOUSE_BY_ID, HouseSpec,
+  // R3 (spec 102): the merged table plus the flag/zone bit names.
+  HOUSE_SPECS_FULL, HOUSE_FULL_BY_ID, HouseSpecFull,
+  BuildingFlag, BUILDING_HAS_1_TILE, HouseZone,
+} from './data/houses';
 import {
   pickWeighted, takeCandidate, totalProbability, type HouseCandidate,
 } from './newgrf_gameplay';
@@ -113,6 +119,15 @@ export class Town {
 
   /** Local-authority state (P10b, town.h:82-86). Lazily populated — empty in
    *  normal play, so guarded out of the hash until used. */
+  /**
+   * R3 (spec 102 §2): upstream's `TownFlag::HasChurch` / `HasStadium` — a town
+   * gets one of each, and a candidate carrying the flag is skipped once it has
+   * (town_cmd.cpp:2890-2898). Absent before, which is another reason the
+   * skyline repeated: nothing was one-of, so nothing was special.
+   */
+  hasChurch = false;
+  hasStadium = false;
+
   ratings = new Map<number, number>();
   unwanted = new Map<number, number>();
   statues = new Set<number>();
@@ -130,13 +145,93 @@ export class Town {
 
 // --- House tile encoding (town_map.h) ------------------------------------
 
-export function makeHouseTile(map: GameMap, t: number, townId: number, houseId: number): void {
+/**
+ * `TOWN_HOUSE_COMPLETED` (town_map.h) — the terminal building stage.
+ *
+ * R3 (spec 102 §3): while a house is under construction `m5` is
+ * `stage << 3 | counter` (bits 3-4 stage, bits 0-2 tick counter). Once the
+ * stage reaches 3 the completed bit goes up in `m3` and **`m5` is reused as the
+ * house age**, so the stage bits stop meaning that. `houseBuildingStage` reads
+ * the completed flag first for exactly this reason.
+ */
+export const TOWN_HOUSE_COMPLETED = 3;
+
+/** `IsHouseCompleted` (town_map.h:167) — `m3` bit 7. */
+export function isHouseCompleted(map: GameMap, t: number): boolean {
+  return (map.m3[t]! & 0x80) !== 0;
+}
+
+function setHouseCompleted(map: GameMap, t: number, done: boolean): void {
+  map.m3[t] = done ? (map.m3[t]! | 0x80) : (map.m3[t]! & ~0x80);
+}
+
+/** `GetHouseBuildingStage` (town_map.h:205). Completed houses answer 3. */
+export function houseBuildingStage(map: GameMap, t: number): number {
+  return isHouseCompleted(map, t) ? TOWN_HOUSE_COMPLETED : (map.m5[t]! >> 3) & 0x3;
+}
+
+/** `GetHouseConstructionTick` (town_map.h:217). */
+export function houseConstructionTick(map: GameMap, t: number): number {
+  return isHouseCompleted(map, t) ? 0 : map.m5[t]! & 0x7;
+}
+
+/**
+ * `IncHouseConstructionTick` (town_map.h:230).
+ *
+ * Upstream is `AB(m5, 0, 5, 1)` — add one to the **combined five-bit field**,
+ * so the three tick bits roll over into the two stage bits on their own; there
+ * is no separate "advance the stage" step, and looking for one is how this gets
+ * ported wrong. Reaching `TOWN_HOUSE_COMPLETED` sets the completed flag, after
+ * which `m5` is the house age instead.
+ *
+ * @returns true when this tick completed the house.
+ */
+export function incHouseConstructionTick(map: GameMap, t: number): boolean {
+  map.m5[t] = ((map.m5[t]! & 0x1f) + 1) & 0x1f;
+  if (((map.m5[t]! >> 3) & 0x3) === TOWN_HOUSE_COMPLETED) {
+    setHouseCompleted(map, t, true);
+    return true;
+  }
+  return false;
+}
+
+/** `ResetHouseAge` (town_map.h:249) — m5 becomes the age counter at 0. */
+export function resetHouseAge(map: GameMap, t: number): void {
+  map.m5[t] = 0;
+}
+
+/** `IncrementHouseAge` (town_map.h:257), capped at 0xFF. */
+export function incrementHouseAge(map: GameMap, t: number): void {
+  if (isHouseCompleted(map, t) && map.m5[t]! < 0xff) map.m5[t]! += 1;
+}
+
+/** `GetHouseAge` (town_map.h:265) — 0 while still building. */
+export function houseAge(map: GameMap, t: number): number {
+  return isHouseCompleted(map, t) ? map.m5[t]! : 0;
+}
+
+/**
+ * `MakeHouseTile` (town_map.h:375).
+ *
+ * R3 (spec 102 §3/§5.3): gains the construction stage, its tick counter and the
+ * random-bits byte. `m1` is upstream's `random_bits` and was written as a hard
+ * zero before, which is why every house of a type looked identical — the retro
+ * tier picks its variant from a tile hash rather than this byte, but the 3D
+ * tier's per-instance colour (R4) reads it, and NewGRF house callbacks already
+ * expect it.
+ */
+export function makeHouseTile(
+  map: GameMap, t: number, townId: number, houseId: number,
+  stage: number = TOWN_HOUSE_COMPLETED, counter = 0, randomBits = 0,
+): void {
   map.setTileType(t, TileType.House);
-  map.m1[t] = 0;
+  map.m1[t] = randomBits & 0xff;
   map.m2[t] = townId;
   map.m3[t] = (houseId >> 8) & 0x1; // high bit
   map.m4[t] = houseId & 0xff;
-  map.m5[t] = 0;
+  const done = stage >= TOWN_HOUSE_COMPLETED;
+  setHouseCompleted(map, t, done);
+  map.m5[t] = done ? 0 : ((stage & 0x3) << 3) | (counter & 0x7);
   map.m6[t] = 0;
   map.m7[t] = 0;
   map.m8[t] = 0;
@@ -284,9 +379,32 @@ export class TownManager {
     private stations: StationManager | null = null,
     /** Game year for house min-year checks (calendar model P9; fixed 1970 default). */
     public currentYear = 1970,
+    /**
+     * R3 (spec 102 §1.2): the map's climate, which decides which climate bit
+     * goes into the `HouseZones` mask a candidate is tested against. Defaulted
+     * to temperate rather than required, because every existing caller and
+     * every determinism fixture constructs the manager without one — and
+     * temperate is what the old hardcoded filter assumed, so the default
+     * reproduces the previous behaviour exactly.
+     */
+    public landscape: 'temperate' | 'arctic' | 'tropic' | 'toyland' = 'temperate',
+    /**
+     * Arctic's snow line, in map height units. The above/below-snow split is
+     * per tile, not per map (town_cmd.cpp:2828).
+     */
+    public snowLine = DEF_SNOWLINE_HEIGHT,
   ) {
     this.roadBuilder = new RoadBuilder(map, this.prices);
   }
+
+  /**
+   * R3 (spec 102 §3): true while the world is being generated.
+   *
+   * Upstream reads the global `_generating_world`; the flag decides whether a
+   * house is born complete (worldgen, except a 1-in-7 that starts scaffolded)
+   * or at stage 0 ticking up (play). `generateTowns` sets it around its work.
+   */
+  worldgen = false;
 
   /** T7: the road-bridge builder, constructed on first use (opt-in growth path). */
   private get tunnelBridge(): TunnelBridgeBuilder {
@@ -463,15 +581,30 @@ export class TownManager {
     return dx * dx + dy * dy;
   }
 
-  /** House zone of a tile for this town (0 edge..4 centre, -1 outside). */
+  /**
+   * House zone of a tile for this town (0 edge..4 centre).
+   *
+   * `GetTownRadiusGroup` (town_cmd.cpp:2516) starts at `TownEdge` and only ever
+   * *raises* it — **there is no "outside the town" answer.** Distance decides
+   * how central a tile is, not whether it can be built on at all; what stops a
+   * town sprawling is that growth walks its own road network, and roads only
+   * reach so far.
+   *
+   * Ours returned -1 for a tile past every radius, and `tryBuildHouse` read
+   * that as "refuse". With the old, tight house filter this rarely mattered.
+   * With R3's real filter it deadlocks a young town: a 2-house town has
+   * `zoneRadius[0] = 4`, so every tile more than two from the centre is
+   * "outside", no house is built, `numHouses` never rises, and the radius never
+   * grows. The town stops at two houses forever. Upstream cannot reach that
+   * state because the floor is `TownEdge`, and now neither can we.
+   */
   zoneOf(t: Town, tile: number): number {
     const d = this.distSq(t, tile);
     // Zone = innermost zone whose radius contains the tile (upstream GetTownRadiusGroup)
-    let zone = -1;
+    let zone = 0;
     for (let z = 0; z < 5; z++) {
       if (t.zoneRadius[z]! > 0 && d < t.zoneRadius[z]!) zone = z;
     }
-    if (zone === -1 && d < (t.zoneRadius[0]! || 4)) zone = 0;
     return zone;
   }
 
@@ -491,8 +624,28 @@ export class TownManager {
     return { ok: true };
   }
 
-  /** Found a town at a tile (worldgen or command). */
+  /**
+   * Found a town at a tile (worldgen or command).
+   *
+   * R3 (spec 102 §3): upstream wraps the whole of `CmdFoundTown`'s execute path
+   * in `Backup<bool> old_generating_world(_generating_world, true)`
+   * (town_cmd.cpp:2250) — founding a town is *always* worldgen for the purposes
+   * of house construction, even when a player does it mid-game. So a town's
+   * seed houses stand finished on the day it appears rather than as a field of
+   * scaffolding, which is both what upstream does and the only reading that
+   * makes a founded town immediately worth anything.
+   */
   foundTown(tile: number, opts?: FoundTownOptions): Town | null {
+    const wasWorldgen = this.worldgen;
+    this.worldgen = true;
+    try {
+      return this.foundTownInner(tile, opts);
+    } finally {
+      this.worldgen = wasWorldgen;
+    }
+  }
+
+  private foundTownInner(tile: number, opts?: FoundTownOptions): Town | null {
     const map = this.map;
     const { slope } = map.tileSlope(tile);
     if (slope !== Slope.Flat || map.getTileType(tile) !== TileType.Clear) return null;
@@ -606,19 +759,34 @@ export class TownManager {
 
       if (isRoadTile(map, nt)) {
         cur = nt;
-        // Try building a house on a random side of this road tile
-        const hs = (r >>> 4) & 3;
-        const [hdx, hdy] = DELTAS[hs]!;
-        const hx = map.tileX(nt) + hdx;
-        const hy = map.tileY(nt) + hdy;
-        if (map.isValidXY(hx, hy)) {
-          const ht = map.tileXY(hx, hy);
-          if (
-            map.getTileType(ht) === TileType.Clear &&
-            map.tileSlope(ht).slope === Slope.Flat &&
-            this.tryBuildHouse(t, ht, r)
-          ) {
-            built = true;
+        // Try building a house on a random side of this road tile.
+        //
+        // R3: the 60% gate is upstream's, and it is load-bearing rather than
+        // flavour — `allow_house = (!IsRoadAllowedHere(...) || Chance16(6, 10))`
+        // (town_cmd.cpp:1696). A town grows by *alternating* houses and road,
+        // and every tile that takes a house is a tile the road can no longer
+        // run through. Before R3 the house filter was strict enough that most
+        // attempts failed and the road got its turn by accident; with the real
+        // candidate list almost every attempt succeeds, so without the gate the
+        // first ring of houses seals the town in and growth stops dead at 13
+        // houses. Same reason upstream has it.
+        //
+        // Bits 20-25 of the step's random value, which nothing else reads.
+        const allowHouse = ((r >>> 20) & 0x3f) < 38; // 38/64 ≈ 60%
+        if (allowHouse) {
+          const hs = (r >>> 4) & 3;
+          const [hdx, hdy] = DELTAS[hs]!;
+          const hx = map.tileX(nt) + hdx;
+          const hy = map.tileY(nt) + hdy;
+          if (map.isValidXY(hx, hy)) {
+            const ht = map.tileXY(hx, hy);
+            if (
+              map.getTileType(ht) === TileType.Clear &&
+              map.tileSlope(ht).slope === Slope.Flat &&
+              this.tryBuildHouse(t, ht, r)
+            ) {
+              built = true;
+            }
           }
         }
         continue;
@@ -698,48 +866,273 @@ export class TownManager {
     return res.ok;
   }
 
-  /** Pick and place a house matching climate/zone/year. */
-  private tryBuildHouse(t: Town, tile: number, r: number): boolean {
-    const zone = this.zoneOf(t, tile);
-    if (zone < 0) return false;
-
-    // T6: multi-tile houses (1x2/2x1/2x2) only when townBuildsEnabled; otherwise
-    // 1x1 only, so the off path (and the determinism snapshot) is unchanged.
-    const allowMulti = this.townBuildsEnabled;
-    const candidates = HOUSE_SPECS.filter(
-      (h) =>
-        h.climates.includes('T') &&
-        h.zones.includes(zone) &&
-        h.minYear <= this.currentYear &&
-        (allowMulti || h.size === '1x1') &&
-        h.population > 0,
-    );
-    if (candidates.length === 0) return false;
-
-    // Q3 (spec 95 §1): upstream weights the pick by `HouseSpec::probability`
-    // and samples *without replacement*, retrying when a drawn house fails a
-    // later check. Ours picked uniformly and gave up on first failure.
-    //
-    // Opt-in, and the reason is precise: the weighted walk consumes a
-    // different number of random values, so switching unconditionally would
-    // move every worldgen hash even with no GRF loaded (spec 95 §6).
-    const spec = this.grfHousesEnabled
-      ? this.pickWeightedHouse(candidates, r)
-      : candidates[(r >>> 16) % candidates.length]!;
-    if (!spec) return false;
-    const foot = houseFootprintTiles(this.map, tile, spec.size);
-    if (!foot) return false;
-    for (const ft of foot) {
-      if (this.map.getTileType(ft) !== TileType.Clear || this.map.tileSlope(ft).slope !== Slope.Flat) {
-        return false;
-      }
+  /**
+   * The tile's `HouseZones` mask (spec 102 §1.2) — its town-radius zone bit
+   * plus the map's climate bit, which is what `building_availability.All(zones)`
+   * tests against.
+   *
+   * The arctic case is per *tile*, not per map: a house marked above-snow is
+   * buildable only above the snow line and below-snow only below it, on the same
+   * map (`town_cmd.cpp:2828`). Our data carried `Aa`/`Ab` from the first
+   * extraction and nothing ever read them.
+   */
+  private zonesForTile(t: Town, tile: number): number {
+    // `zoneOf` always answers 0..4 — there is no "outside" (see its comment).
+    let mask = 1 << this.zoneOf(t, tile);
+    switch (this.landscape) {
+      case 'arctic':
+        mask |= this.map.tileSlope(tile).maxH > this.snowLine
+          ? HouseZone.ClimateSubarcticAboveSnow
+          : HouseZone.ClimateSubarcticBelowSnow;
+        break;
+      case 'tropic': mask |= HouseZone.ClimateSubtropic; break;
+      case 'toyland': mask |= HouseZone.ClimateToyland; break;
+      default: mask |= HouseZone.ClimateTemperate; break;
     }
-    for (const ft of foot) makeHouseTile(this.map, ft, t.id, spec.id);
+    return mask;
+  }
+
+  /**
+   * `CheckBuildHouseSameZ` (town_cmd.cpp:2612).
+   *
+   * Note what this is *not*: a flatness test. A house may sit on a slope and get
+   * a levelling foundation; what it may not do is span tiles whose max heights
+   * differ. Only `NotSloped` houses demand `SLOPE_FLAT`, and only of their own
+   * north tile. Our old code demanded flat on every footprint tile, which is
+   * part of why large houses were rare even with the multi-tile gate open.
+   */
+  private canBuildHouseHere(tile: number, noslope: boolean): boolean {
+    if (this.map.getTileType(tile) !== TileType.Clear) return false;
+    const s = this.map.tileSlope(tile);
+    if (noslope && s.slope !== Slope.Flat) return false;
+    return true;
+  }
+
+  private checkBuildHouseSameZ(tile: number, z: number, noslope: boolean): boolean {
+    if (!this.canBuildHouseHere(tile, noslope)) return false;
+    return this.map.tileSlope(tile).maxH === z;
+  }
+
+  /**
+   * `CheckFree2x2Area` (town_cmd.cpp:2631) — the tile plus the three reached by
+   * walking SE, SW, NW in turn, each accumulating on the last so the walk traces
+   * the block.
+   */
+  private checkFree2x2Area(tile: number, z: number, noslope: boolean): boolean {
+    if (!this.checkBuildHouseSameZ(tile, z, noslope)) return false;
+    let cur = tile;
+    // DIAGDIR_SE, SW, NW as (dx,dy) — the same order upstream iterates.
+    for (const [dx, dy] of [[0, 1], [1, 0], [0, -1]] as const) {
+      const x = this.map.tileX(cur) + dx;
+      const y = this.map.tileY(cur) + dy;
+      if (!this.map.isValidXY(x, y)) return false;
+      cur = this.map.tileXY(x, y);
+      if (!this.checkBuildHouseSameZ(cur, z, noslope)) return false;
+    }
+    return true;
+  }
+
+  /**
+   * `CheckTownBuild2House` (town_cmd.cpp:2724) — try the neighbour in `second`;
+   * failing that try the opposite one and, if it works, **move the north tile
+   * there**. Returns the (possibly moved) north tile, or -1.
+   */
+  private checkTownBuild2House(
+    tile: number, maxz: number, noslope: boolean, second: readonly [number, number],
+  ): number {
+    const at = (from: number, dx: number, dy: number): number => {
+      const x = this.map.tileX(from) + dx;
+      const y = this.map.tileY(from) + dy;
+      return this.map.isValidXY(x, y) ? this.map.tileXY(x, y) : -1;
+    };
+    const fwd = at(tile, second[0], second[1]);
+    if (fwd >= 0 && this.checkBuildHouseSameZ(fwd, maxz, noslope)) return tile;
+    const back = at(tile, -second[0], -second[1]);
+    if (back >= 0 && this.checkBuildHouseSameZ(back, maxz, noslope)) return back;
+    return -1;
+  }
+
+  /**
+   * `CheckTownBuild2x2House` (town_cmd.cpp:2749) — walk clockwise around the
+   * four north-corners of a 2x2 that covers `tile`, first hit wins.
+   */
+  private checkTownBuild2x2House(tile: number, maxz: number, noslope: boolean): number {
+    let cur = tile;
+    // Reverse of SE, SW, NW — the steps upstream takes between attempts.
+    const steps = [[0, -1], [-1, 0], [0, 1]] as const;
+    for (let i = 0; ; i++) {
+      if (this.checkFree2x2Area(cur, maxz, noslope)) return cur;
+      const step = steps[i];
+      if (!step) return -1;
+      const x = this.map.tileX(cur) + step[0];
+      const y = this.map.tileY(cur) + step[1];
+      if (!this.map.isValidXY(x, y)) return -1;
+      cur = this.map.tileXY(x, y);
+    }
+  }
+
+  /**
+   * `TryBuildTownHouse` (town_cmd.cpp:2808) — R3, spec 102 §2.
+   *
+   * What this replaces, and why the towns looked flat: the old version filtered
+   * the 110-house table with `climates.includes('T')` (hardcoded temperate, on
+   * every map), `population > 0` (which threw away parks, statues and
+   * fountains — and, worse, was standing in for the real rule), and a
+   * `townBuildsEnabled` gate that left only 1x1 houses by default. About 23 of
+   * 110 specs were reachable, none of them a tower, a stadium or a mall.
+   *
+   * The `population > 0` filter deserves its own note, because removing it
+   * naively is a bug: the table's population-0, empty-climate rows at 0x08,
+   * 0x15-0x17, 0x21… are **not junk**, they are the *other tiles* of the
+   * multi-tile houses above them — `MakeTownHouse` writes `type`, `type+1`,
+   * `type+2`, `type+3` across the footprint (town_cmd.cpp:2565), and the
+   * renderer reads the per-tile id to pick the right quarter of the sprite.
+   * They are excluded because they lack `BUILDING_HAS_1_TILE`, not because
+   * their population is zero.
+   *
+   * The order of operations here *is* the RNG consumption order, so it is the
+   * thing determinism depends on: build the candidate list with no random draw
+   * at all, then sample without replacement (swap-remove, not splice — the
+   * order of the remainder changes and the next walk reads that order), then
+   * apply the per-candidate rejections, each of which continues the loop rather
+   * than failing the call.
+   */
+  private tryBuildHouse(t: Town, tile: number, r: number): boolean {
+    const zones = this.zonesForTile(t, tile);
+    if (zones === 0) return false;
+    if (!this.canBuildHouseHere(tile, false)) return false;
+
+    const baseTile = tile;
+    const maxz = this.map.tileSlope(tile).maxH;
+    const slope = this.map.tileSlope(tile).slope;
+
+    // --- the candidate list. No RNG here: it is a pure function of the tile
+    // and the calendar, which is what makes the single draw below meaningful.
+    const pool: HouseCandidate[] = [];
+    for (const h of HOUSE_SPECS_FULL) {
+      if ((h.availability & zones) !== zones) continue;
+      if ((h.flags & BUILDING_HAS_1_TILE) === 0) continue; // a continuation tile
+      pool.push({ houseId: h.id, probability: h.probability });
+    }
+    let probabilityMax = totalProbability(pool);
+    if (probabilityMax <= 0) return false;
+
+    let draw = r;
+    while (probabilityMax > 0) {
+      // Reset every iteration: the multi-tile checks below *move* `tile`, and
+      // without this a rejected 2x2 would leave the next 1x1 candidate building
+      // in the wrong place (town_cmd.cpp:2854 says exactly this).
+      tile = baseTile;
+
+      const idx = pickWeighted(pool, draw % probabilityMax);
+      const chosen = pool[idx];
+      if (!chosen) break;
+      probabilityMax = takeCandidate(pool, idx, probabilityMax);
+      // Re-stir between draws so a rejected candidate does not hand the next
+      // iteration the same index. Upstream calls RandomRange again; we have one
+      // value per growth step, so this is our documented stand-in (spec 102 §6).
+      draw = (Math.imul(draw, 0x2545f491) + 0x9e3779b9) >>> 0;
+
+      const spec = HOUSE_FULL_BY_ID.get(chosen.houseId);
+      if (!spec) continue;
+
+      if (this.currentYear < spec.minYear || this.currentYear > spec.maxYear) continue;
+
+      // One church and one stadium per town (town_cmd.cpp:2890-2898).
+      if ((spec.flags & BuildingFlag.IsChurch) !== 0 && t.hasChurch) continue;
+      if ((spec.flags & BuildingFlag.IsStadium) !== 0 && t.hasStadium) continue;
+
+      const noslope = (spec.flags & BuildingFlag.NotSloped) !== 0;
+      if (noslope && slope !== Slope.Flat) continue;
+
+      if ((spec.flags & BuildingFlag.Size2x2) !== 0) {
+        const at = this.checkTownBuild2x2House(tile, maxz, noslope);
+        if (at < 0) continue;
+        tile = at;
+      } else if ((spec.flags & BuildingFlag.Size2x1) !== 0) {
+        const at = this.checkTownBuild2House(tile, maxz, noslope, [1, 0]);
+        if (at < 0) continue;
+        tile = at;
+      } else if ((spec.flags & BuildingFlag.Size1x2) !== 0) {
+        const at = this.checkTownBuild2House(tile, maxz, noslope, [0, 1]);
+        if (at < 0) continue;
+        tile = at;
+      }
+
+      const foot = houseFootprintTiles(this.map, tile, spec.size);
+      if (!foot) continue;
+
+      this.placeHouseTiles(t, tile, foot, spec, draw);
+      if ((spec.flags & BuildingFlag.IsChurch) !== 0) t.hasChurch = true;
+      if ((spec.flags & BuildingFlag.IsStadium) !== 0) t.hasStadium = true;
+      return true;
+    }
+    return false;
+  }
+
+  /**
+   * `BuildTownHouse` + `MakeTownHouse` (town_cmd.cpp:2775, 2565).
+   *
+   * The footprint tiles take **consecutive house ids** — north, +y, +x, +xy —
+   * which is what the population-0 table rows are for (see `tryBuildHouse`).
+   *
+   * Construction stage: during worldgen a house is born complete except for a
+   * 1-in-7 chance of a random stage 0..3, which is what gives a freshly
+   * generated town its handful of scaffolded buildings. During play it starts at
+   * stage 0 and ticks up, and **its population lands when it finishes**, not
+   * when it starts (`AdvanceSingleHouseConstruction`, town_cmd.cpp:504).
+   */
+  private placeHouseTiles(
+    t: Town, tile: number, foot: readonly number[], spec: HouseSpecFull, rnd: number,
+  ): void {
+    let stage = TOWN_HOUSE_COMPLETED;
+    let counter = 0;
+    if (this.worldgen) {
+      if ((rnd & 0xffff) % 7 === 0) {
+        stage = rnd & 0x3;
+        if (stage !== TOWN_HOUSE_COMPLETED) counter = (rnd >>> 2) & 0x3;
+      }
+    } else {
+      stage = 0;
+    }
+    const randomBits = (rnd >>> 8) & 0xff;
+
+    foot.forEach((ft, i) => {
+      makeHouseTile(this.map, ft, t.id, spec.id + i, stage, counter, randomBits);
+    });
     t.numHouses++; // a multi-tile house counts once
-    t.population += spec.population;
+    if (stage >= TOWN_HOUSE_COMPLETED) t.population += spec.population;
     this.updateRadius(t);
     this.buildVersion++; // render dirty-counter (R1.1)
-    return true;
+  }
+
+  /**
+   * `AdvanceHouseConstruction` (town_cmd.cpp:516) — tick one house's stage,
+   * fanning out over its footprint. Called from the tile loop.
+   *
+   * Only the north tile is passed in; the flags say how far the house extends,
+   * exactly as `MakeTownHouse` used them to write the tiles.
+   */
+  advanceHouseConstruction(tile: number): void {
+    const spec = HOUSE_FULL_BY_ID.get(getHouseType(this.map, tile));
+    if (!spec) return;
+    const foot = houseFootprintTiles(this.map, tile, spec.size);
+    if (!foot) return;
+    let completed = false;
+    for (const ft of foot) {
+      if (this.map.getTileType(ft) !== TileType.House) continue;
+      if (isHouseCompleted(this.map, ft)) continue;
+      if (incHouseConstructionTick(this.map, ft)) completed = true;
+    }
+    if (completed) {
+      const t = this.towns.get(getHouseTownId(this.map, tile));
+      if (t) {
+        t.population += spec.population;
+        this.updateRadius(t);
+      }
+      for (const ft of foot) resetHouseAge(this.map, ft);
+      this.buildVersion++;
+    }
   }
 
   /**
@@ -813,8 +1206,24 @@ export class TownManager {
    * the best-rated station whose catchment covers the house.
    */
   houseTileLoop(tile: number, tick: number): void {
-    if (!this.stations) return;
     const houseId = getHouseType(this.map, tile);
+
+    // R3 (spec 102 §3): an unfinished house advances instead of producing.
+    // Upstream's `TileLoop_Town` returns straight after `AdvanceHouseConstruction`
+    // (town_cmd.cpp:659) — a building site generates no passengers and no mail,
+    // and its population is not counted until it tops out. This runs before the
+    // `stations` guard because construction is not a cargo concern.
+    if (!isHouseCompleted(this.map, tile)) {
+      // Only the north tile drives the fan-out; the others are advanced by it.
+      const full = HOUSE_FULL_BY_ID.get(houseId);
+      if (full && (full.flags & BUILDING_HAS_1_TILE) !== 0) {
+        this.advanceHouseConstruction(tile);
+      }
+      return;
+    }
+    incrementHouseAge(this.map, tile);
+
+    if (!this.stations) return;
     const spec: HouseSpec | undefined = HOUSE_BY_ID.get(houseId);
     if (!spec) return;
 
@@ -911,6 +1320,19 @@ export class TownManager {
 
   /** Worldgen: found n towns at random suitable tiles. */
   generateTowns(count: number): number {
+    // R3 (spec 102 §3): houses placed during worldgen are born complete, bar a
+    // 1-in-7 that starts part-built. `_generating_world` is a global upstream;
+    // here it is a flag with a scope, restored in `finally` so an exception
+    // cannot leave the manager thinking the world is still being generated.
+    this.worldgen = true;
+    try {
+      return this.generateTownsInner(count);
+    } finally {
+      this.worldgen = false;
+    }
+  }
+
+  private generateTownsInner(count: number): number {
     let founded = 0;
     let attempts = count * 30;
     while (founded < count && attempts-- > 0) {

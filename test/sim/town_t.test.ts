@@ -72,17 +72,36 @@ describe('T6 — multi-tile houses', () => {
     expect(houseFootprintTiles(m, m.tileXY(m.sizeX - 1, m.sizeY - 1), '2x2')).toBeNull();
   });
 
-  it('multi-tile houses are gated off by default (1x1 growth)', () => {
+  /**
+   * R3 (spec 102) replaced this test's subject.
+   *
+   * T6 put multi-tile houses behind `townBuildsEnabled` so the flag-off path
+   * stayed byte-identical, and this test pinned that: with the flag off, every
+   * house is 1x1. That gate is gone — it was one of the three filters keeping
+   * ~23 of 110 house specs reachable and the skyline flat, and the phase exists
+   * to remove it. The determinism argument it protected is handled instead by
+   * rebaselining the worldgen fixtures, which is what a growth change is
+   * supposed to cost.
+   *
+   * What is worth pinning now is the opposite: a town left to grow *does* build
+   * something larger than 1x1, which is the visible result of the change.
+   */
+  it('a grown town places multi-tile houses', () => {
     const sim = flatSim();
     const m = sim.state.map;
-    const tm = sim.state.townManager; // townBuildsEnabled stays false
+    const tm = sim.state.townManager;
     const town = tm.foundTown(m.tileXY(30, 30))!;
     grow(tm, town, 300);
+
+    const sizes = new Map<string, number>();
     for (let t = 0; t < m.size; t++) {
       if (m.getTileType(t) !== TileType.House) continue;
       const spec = HOUSE_SPECS.find((h) => h.id === getHouseType(m, t));
-      expect(spec?.size).toBe('1x1'); // off path never places multi-tile
+      if (spec) sizes.set(spec.size, (sizes.get(spec.size) ?? 0) + 1);
     }
+    const multi = [...sizes].filter(([size]) => size !== '1x1').reduce((n, [, c]) => n + c, 0);
+    expect(sizes.get('1x1') ?? 0).toBeGreaterThan(0);
+    expect(multi).toBeGreaterThan(0);
   });
 });
 

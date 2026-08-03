@@ -42,7 +42,17 @@ describe('GameMap', () => {
     }
 
     it('flat', () => {
-      expect(slopeOf(2, 2, 2, 2)).toEqual({ slope: Slope.Flat, minH: 2 });
+      expect(slopeOf(2, 2, 2, 2)).toEqual({ slope: Slope.Flat, minH: 2, maxH: 2 });
+    });
+    // R3: `maxH` is upstream's GetTileMaxZ (tile_map.cpp:70). It was always
+    // computed here — the steep test needs it — and simply not returned; town
+    // house placement needs it, because a multi-tile house may sit on a slope
+    // with a foundation but not span differing max heights (town_cmd.cpp:2612).
+    it('reports the max corner height alongside the min', () => {
+      expect(slopeOf(2, 2, 2, 2)).toMatchObject({ minH: 2, maxH: 2 });
+      expect(slopeOf(3, 2, 2, 2)).toMatchObject({ minH: 2, maxH: 3 });
+      expect(slopeOf(2, 4, 2, 2)).toMatchObject({ minH: 2, maxH: 4 });
+      expect(slopeOf(3, 3, 3, 2)).toMatchObject({ minH: 2, maxH: 3 });
     });
     it('single raised corners', () => {
       expect(slopeOf(3, 2, 2, 2).slope).toBe(Slope.N);

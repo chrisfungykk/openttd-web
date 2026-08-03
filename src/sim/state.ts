@@ -556,7 +556,14 @@ export class GameState {
     this.stationManager = new StationManager(this.map, this.prices, this.rng.random);
     this.roadBuilder = new RoadBuilder(this.map, this.prices);
     this.roadVehicles = new RoadVehicleManager(this.map, this.prices);
-    this.townManager = new TownManager(this.map, this.rng.random, this.prices, this.stationManager);
+    // R3 (spec 102 §1.2): the town manager needs the climate, because a house's
+    // availability mask carries the climate bit alongside the town-radius zone
+    // and both are tested at once. The snow line follows separately — arctic
+    // splits above/below it per tile, and worldgen recomputes it.
+    this.townManager = new TownManager(
+      this.map, this.rng.random, this.prices, this.stationManager,
+      undefined, this.landscape, this.snowLineHeight,
+    );
     this.industryManager = new IndustryManager(this.map, this.rng.random, this.stationManager);
     this.waterAir = new WaterAirManager(this.map, this.prices, this.stationManager);
     this.water = new WaterBuilder(this.map, this.prices);

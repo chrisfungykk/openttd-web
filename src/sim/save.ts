@@ -78,7 +78,15 @@ import type { DisasterManagerSave } from './disasters';
 // upstream's REF_ORDERLIST and what our own .sav importer already did. Pre-v14
 // saves keep their inline `orders` field and load with sharing lost — the
 // state they were actually saved in.
-export const SAVE_VERSION = 14;
+// v15 (R3, spec 102): town house parity. The per-tile construction stage and
+// the random-bits byte need no new field — they live in `m5` and `m1`, which
+// were always saved and were simply always zero. What is new is per-town:
+// `hasChurch` / `hasStadium`, upstream's one-of `TownFlags`. Losing them across
+// a save let a town build a second church, which also diverged a continued run
+// from the same save — the failure that found this. Pre-v15 saves load with
+// both false, so an old town may build one more of each; the alternative is a
+// tile scan per town on every load, and this is the harmless direction.
+export const SAVE_VERSION = 15;
 /** Oldest save version this build can load. */
 const MIN_SAVE_VERSION = 4;
 
@@ -528,6 +536,12 @@ export function saveGame(sim: Simulation): Uint8Array {
       // Vanilla towns (T1) — only meaningful when the flag is on.
       isCity: t.isCity,
       timeUntilRebuild: t.timeUntilRebuild,
+      // R3 (spec 102 §2): the one-of flags. A town gets one church and one
+      // stadium, and a candidate carrying either is skipped once it has one —
+      // so losing these across a save/load lets a town build a second, and
+      // diverges a continued run from the same save.
+      hasChurch: t.hasChurch,
+      hasStadium: t.hasStadium,
       // Town builds (T5) road layout — only meaningful when townBuildsEnabled.
       layout: t.layout,
       // New Towns (T2) service counters — only meaningful when that flag is on.
@@ -960,6 +974,11 @@ export function loadGame(bytes: Uint8Array): Simulation {
     // Vanilla towns (T1) — v4 saves lack these → flag-off defaults.
     town.isCity = (td['isCity'] as boolean) ?? false;
     town.timeUntilRebuild = (td['timeUntilRebuild'] as number) ?? 0;
+    // R3: v≤14 saves predate the one-of flags. Defaulting them false lets an
+    // old town build one more church than it should; the alternative is a
+    // per-town tile scan on every load, and this is the harmless direction.
+    town.hasChurch = (td['hasChurch'] as boolean) ?? false;
+    town.hasStadium = (td['hasStadium'] as boolean) ?? false;
     town.layout = (td['layout'] as number) ?? 0;
     // New Towns (T2) service counters.
     town.cargoServedThisMonth = (td['cargoServedThisMonth'] as number) ?? 0;

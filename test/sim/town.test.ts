@@ -6,8 +6,8 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { Simulation } from '../../src/sim/simulation';
 import { ClearGround, makeClear } from '../../src/sim/clear';
 import { englishOriginalTownName } from '../../src/sim/data/townnames';
-import { HOUSE_SPECS } from '../../src/sim/data/houses';
-import { isHouseTile } from '../../src/sim/town';
+import { HOUSE_SPECS, HOUSE_FULL_BY_ID } from '../../src/sim/data/houses';
+import { isHouseTile, getHouseType, houseFootprintTiles } from '../../src/sim/town';
 import { RailType } from '../../src/sim/rail';
 import { resetTrainIds } from '../../src/sim/train';
 import { resetRvIds } from '../../src/sim/road';
@@ -86,11 +86,15 @@ describe('TownManager', () => {
   it('houses generate passengers into station catchment', () => {
     const sim = flatSim();
     const s = sim.state;
-    const town = s.townManager.foundTown(s.map.tileXY(60, 60))!;
-    expect(town.numHouses).toBeGreaterThan(0);
-    // Station right in town
+    // R3: the station goes down *before* the town, because the town is now
+    // dense enough at founding to have taken these tiles. The point of the test
+    // is that houses in catchment produce passengers, not that a particular
+    // patch of map is free — and building first is also the honest ordering,
+    // since a real player cannot place track through a house either.
     const res = s.stationManager.build(56, 58, 0, 1, 3, RailType.Rail, true);
     expect(res.ok).toBe(true);
+    const town = s.townManager.foundTown(s.map.tileXY(60, 60))!;
+    expect(town.numHouses).toBeGreaterThan(0);
     const st = s.stationManager.stations.get(res.stationId!)!;
     sim.run(15000);
     const pax = st.goods.get('passengers')!;
@@ -117,13 +121,49 @@ describe('TownManager', () => {
     const sim = flatSim();
     const s = sim.state;
     const town = s.townManager.foundTown(s.map.tileXY(60, 60))!;
-    let found = 0;
+    let tiles = 0;
     for (let t = 0; t < s.map.size; t++) {
       if (isHouseTile(s.map, t)) {
         expect(s.map.m2[t]).toBe(town.id);
-        found++;
+        tiles++;
       }
     }
-    expect(found).toBe(town.numHouses);
+    // R3 (spec 102 §2.2): `numHouses` counts *houses*, and a multi-tile house
+    // is one house on four tiles — so tiles >= houses, with equality only when
+    // every house happens to be 1x1. This used to be an equality because
+    // multi-tile placement was gated off by default and nothing could be built
+    // but 1x1s.
+    expect(tiles).toBeGreaterThanOrEqual(town.numHouses);
+    expect(town.numHouses).toBeGreaterThan(0);
+  });
+
+  it('a multi-tile house occupies consecutive house ids across its footprint', () => {
+    // The population-0, empty-climate rows in the spec table (0x08, 0x15-0x17,
+    // 0x21…) are the *other tiles* of the houses above them: MakeTownHouse
+    // writes type, type+1, type+2, type+3 over the footprint
+    // (town_cmd.cpp:2565) and the renderer reads the per-tile id to pick the
+    // right quarter of the sprite. Deleting them as "junk rows" would break
+    // every large building.
+    const sim = flatSim();
+    const s = sim.state;
+    s.townManager.foundTown(s.map.tileXY(60, 60));
+    sim.run(60000);
+
+    let checked = 0;
+    for (let t = 0; t < s.map.size; t++) {
+      if (!isHouseTile(s.map, t)) continue;
+      const id = getHouseType(s.map, t);
+      const spec = HOUSE_FULL_BY_ID.get(id);
+      // Only the north tile of a multi-tile house carries a placeable spec.
+      if (!spec || spec.size === '1x1') continue;
+      const foot = houseFootprintTiles(s.map, t, spec.size);
+      if (!foot) continue;
+      foot.forEach((ft, i) => {
+        expect(isHouseTile(s.map, ft)).toBe(true);
+        expect(getHouseType(s.map, ft)).toBe(id + i);
+      });
+      checked++;
+    }
+    expect(checked).toBeGreaterThan(0);
   });
 });

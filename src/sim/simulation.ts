@@ -285,6 +285,10 @@ export class Simulation {
     if (s.landscape === 'arctic') {
       s.snowLineHeight = calculateSnowLine(s.map, settings.snowCoverage);
       s.trees.snowLine = s.snowLineHeight;
+      // R3 (spec 102 §1.2): town house availability splits above/below the snow
+      // line per tile, so the town manager needs the computed value rather than
+      // the default it was constructed with.
+      s.townManager.snowLine = s.snowLineHeight;
     } else if (s.landscape === 'tropic') {
       const desertLine = calculateDesertLine(s.map, settings.desertCoverage);
       createDesertOrRainForest(s.map, desertLine, (tick) => this.runTileLoop(tick));

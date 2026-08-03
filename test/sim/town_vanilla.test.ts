@@ -67,7 +67,14 @@ describe('vanilla towns (T1)', () => {
     let houseTiles = 0;
     for (let t = 0; t < map.size; t++) if (map.getTileType(t) === TileType.House) houseTiles++;
     const sumNumHouses = [...sim.state.townManager.towns.values()].reduce((a, t) => a + t.numHouses, 0);
-    expect(houseTiles).toBe(sumNumHouses);
+    // R3 (spec 102 §2.2): a multi-tile house is *one* house on up to four
+    // tiles, so tiles ≥ houses. This was an equality only because multi-tile
+    // placement was gated off and nothing but 1x1s could be built. The
+    // bookkeeping claim the test is really making — that modernization never
+    // leaks or double-counts — is that the two stay in a fixed relationship,
+    // and the upper bound is four tiles per house.
+    expect(houseTiles).toBeGreaterThanOrEqual(sumNumHouses);
+    expect(houseTiles).toBeLessThanOrEqual(sumNumHouses * 4);
   });
 
   it('save round-trips flag-on and continues hash-identical', async () => {

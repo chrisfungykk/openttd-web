@@ -7,6 +7,8 @@
  * S subtropic, Y toyland. Zones: 0 edge..4 centre.
  */
 
+import { HOUSE_SPECS_EXT } from './houses_ext';
+
 export interface HouseSpec {
   id: number;
   minYear: number;
@@ -146,3 +148,118 @@ export const HOUSE_BY_ID: ReadonlyMap<number, HouseSpec> = (() => {
   for (const h of HOUSE_SPECS) if (!m.has(h.id)) m.set(h.id, h);
   return m;
 })();
+
+// ---- R3 (spec 102 §1): the fields the first extraction left behind --------
+
+/**
+ * `BuildingFlags` bit numbers (house.h:37-46), and the derived masks
+ * (house.h:48-52) that decide a house's footprint.
+ *
+ * The naming is a trap worth stating once: `Size2x1` means "two tiles along
+ * **x**", so it belongs to `BUILDING_2_TILES_X`, and `Size1x2` to
+ * `BUILDING_2_TILES_Y`. Our `size` string says the same thing in the same
+ * order, which is why `footprintOf` can read either.
+ */
+export const BuildingFlag = {
+  Size1x1: 1 << 0,
+  NotSloped: 1 << 1,
+  Size2x1: 1 << 2,
+  Size1x2: 1 << 3,
+  Size2x2: 1 << 4,
+  IsAnimated: 1 << 5,
+  IsChurch: 1 << 6,
+  IsStadium: 1 << 7,
+} as const;
+
+/** A spec with any of these is a *placeable* house rather than a continuation tile. */
+export const BUILDING_HAS_1_TILE =
+  BuildingFlag.Size1x1 | BuildingFlag.Size2x1 | BuildingFlag.Size1x2 | BuildingFlag.Size2x2;
+export const BUILDING_2_TILES_X = BuildingFlag.Size2x1 | BuildingFlag.Size2x2;
+export const BUILDING_2_TILES_Y = BuildingFlag.Size1x2 | BuildingFlag.Size2x2;
+export const BUILDING_HAS_4_TILES = BuildingFlag.Size2x2;
+
+/**
+ * `HouseZone` bit numbers (house.h:54-68).
+ *
+ * One 16-bit mask carries both halves of upstream's single availability test:
+ * the five town-radius zones in bits 0-4 and the five climates in bits 11-15.
+ * `TryBuildTownHouse` builds a `zones` value holding the tile's zone bit plus
+ * the map's climate bit and asks whether the spec's mask contains **both**
+ * (town_cmd.cpp:2843) — so one `AND` replaces our two array scans, and the
+ * arctic split (above vs below the snow line, decided per tile) becomes
+ * expressible, which it was not before.
+ */
+export const HouseZone = {
+  TownEdge: 1 << 0,
+  TownOutskirt: 1 << 1,
+  TownOuterSuburb: 1 << 2,
+  TownInnerSuburb: 1 << 3,
+  TownCentre: 1 << 4,
+  ClimateSubarcticAboveSnow: 1 << 11,
+  ClimateTemperate: 1 << 12,
+  ClimateSubarcticBelowSnow: 1 << 13,
+  ClimateSubtropic: 1 << 14,
+  ClimateToyland: 1 << 15,
+} as const;
+
+/**
+ * The values `MS()` fixes for every original house (town_land.h:1793-1817), so
+ * they are constants here rather than 110 identical columns.
+ *
+ * `DEFAULT_HOUSE_PROBABILITY` is upstream's "standard value" of 16 — every
+ * original house carries it, and only a NewGRF can vary it (Action 0 property
+ * 0x1F). The weighted pick is therefore *uniform over the candidate set* for a
+ * GRF-less game, which is worth knowing before reading a distribution test:
+ * what changed in R3 is the size of that set, not the weighting inside it.
+ */
+export const DEFAULT_HOUSE_PROBABILITY = 16;
+/** `minimum_life` — years before the town may rebuild the house. */
+export const DEFAULT_HOUSE_MIN_LIFE = 0;
+
+/** Merged view: the spec-10 fields plus the R3 ones, keyed by id. */
+export interface HouseSpecFull extends HouseSpec {
+  /** Last calendar year the house may be built. */
+  maxYear: number;
+  /** `BuildingFlags` bitfield. */
+  flags: number;
+  /** `HouseZones` mask — zones bits 0-4, climates bits 11-15. */
+  availability: number;
+  /** Relative weight in the pick; 16 for every original house. */
+  probability: number;
+}
+
+/**
+ * The two tables joined, in table order.
+ *
+ * They are separate files because they come from different reads of the same
+ * upstream array and each is generated: joining them in a third place keeps
+ * both regenerable without a merge conflict, and keeps the join itself one
+ * obvious loop rather than an edit spread over 110 lines.
+ */
+export const HOUSE_SPECS_FULL: readonly HouseSpecFull[] = HOUSE_SPECS.map((h, i) => {
+  const ext = HOUSE_SPECS_EXT[i];
+  if (!ext || ext.id !== h.id) {
+    throw new Error(`houses: table mismatch at ${i} (${h.id} vs ${ext?.id})`);
+  }
+  return {
+    ...h,
+    maxYear: ext.maxYear,
+    flags: ext.flags,
+    availability: ext.availability,
+    probability: DEFAULT_HOUSE_PROBABILITY,
+  };
+});
+
+export const HOUSE_FULL_BY_ID: ReadonlyMap<number, HouseSpecFull> = (() => {
+  const m = new Map<number, HouseSpecFull>();
+  for (const h of HOUSE_SPECS_FULL) if (!m.has(h.id)) m.set(h.id, h);
+  return m;
+})();
+
+/** Footprint width/height from the `BuildingFlags`, as upstream reads it. */
+export function footprintOf(flags: number): { w: number; h: number } {
+  return {
+    w: (flags & BUILDING_2_TILES_X) !== 0 ? 2 : 1,
+    h: (flags & BUILDING_2_TILES_Y) !== 0 ? 2 : 1,
+  };
+}

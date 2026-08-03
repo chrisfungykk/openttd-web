@@ -8014,3 +8014,123 @@ No sim change, no save bump, no determinism impact.
 flat 900ms for a command the sim executes on its next tick — on a loaded box, or
 under SwiftShader where the frame loop crawls, that tick can be 1.5s away. It
 polls now. The command was never the problem; the wait was.
+
+### R3 — Town growth sim parity (2026-08-03, tag `v1.1.0-r3`, save v15)
+
+The deep review compared our towns against `ref/screen_reference/city.png` and
+called them flat and repetitive. **The art was never the problem.** The retro
+tier already carries all 127 completed-stage sprites *and* the construction
+stage rows — 1760 of them, extracted at spec 10. What starved it was
+`src/sim/town.ts`'s `tryBuildHouse`, which filtered the 110-house table down to
+about 23 reachable entries with three filters, none of which upstream has:
+
+- `climates.includes('T')` — **hardcoded temperate**, on arctic, tropic and
+  toyland maps alike. Four of the five climates were unreachable in their
+  entirety, and the `Aa`/`Ab` above/below-snow codes the first extraction
+  dutifully carried had never been read by anything.
+- `population > 0` — parks, statues and fountains never grew. Removing this
+  naively is its own bug, which is the interesting part: the table's
+  population-0, empty-climate rows at 0x08, 0x15-0x17, 0x21… are **not junk
+  rows**, they are the *other tiles* of the multi-tile houses above them.
+  `MakeTownHouse` writes `type`, `type+1`, `type+2`, `type+3` across a footprint
+  (`town_cmd.cpp:2565`) and the renderer reads the per-tile id to pick the right
+  quarter of the sprite. The real rule is `BUILDING_HAS_1_TILE`, which those rows
+  lack — population is a coincidence that happened to correlate.
+- multi-tile placement behind `townBuildsEnabled`, default off: no towers, no
+  stadium, no mall, no hotel. The entire skyline.
+
+And `makeHouseTile` wrote `m5` as zero, so every house was born finished. No
+building ever had scaffolding on it, in any tier, ever.
+
+`docs/spec/102-town-growth-parity.md` is the port spec.
+`tools/extract-house-specs.mjs` pulls the fields the first extraction left —
+`probability`, `building_flags`, `max_year`, and the `HouseZones` availability
+mask — into `src/sim/data/houses_ext.ts`, and `houses.ts` joins the two tables.
+The extractor exists rather than a hand edit because the interesting claim is
+"everything else `MS()` supplies is a constant", and a generator makes that
+checkable against the macro instead of asserted in a comment.
+
+**The availability mask is one value doing two jobs**, which is the part worth
+reading twice: upstream packs the five town-radius zones into bits 0-4 and the
+five climates into bits 11-15 of one `HouseZones`, and tests
+`building_availability.All(zones)` where `zones` holds the tile's zone bit *and*
+the map's climate bit. One `AND` replaces our two array scans — and it makes the
+arctic split expressible, which it was not before: above-snow and below-snow are
+decided **per tile** by `GetTileMaxZ(tile) > HighestSnowLine()`, so the same
+arctic map builds different houses at different altitudes.
+
+**Construction stages** (`town_map.h:184-240`): `m5` is `stage << 3 | counter`
+while a house goes up, and `IncHouseConstructionTick` is `AB(m5, 0, 5, 1)` — one
+add to the **combined five-bit field**, so the tick bits roll into the stage bits
+by themselves. There is no separate advance-the-stage step, and looking for one
+is how this gets ported wrong. On completion the flag goes up in `m3` and `m5`
+becomes the house *age*. The population lands **when the house finishes**, not
+when it starts, which is where our old code added it.
+
+**Three bugs found by making the change, each a real defect the old filters were
+hiding:**
+
+1. **`zoneOf` returned -1 for "outside the town", and upstream has no such
+   answer.** `GetTownRadiusGroup` (`town_cmd.cpp:2516`) starts at `TownEdge` and
+   only ever raises it — distance decides how *central* a tile is, not whether it
+   can be built on. What stops a town sprawling is that growth walks its own road
+   network. With the old tight filter the -1 rarely mattered; with the real one
+   it deadlocks a young town: a 2-house town has `zoneRadius[0] = 4`, so
+   everything past two tiles is "outside", no house is built, `numHouses` never
+   rises, the radius never grows, and the town sits at two houses forever.
+2. **Houses sealed the town in.** Upstream gates house placement on
+   `Chance16(6, 10)` (`town_cmd.cpp:1696`) and it is load-bearing, not flavour: a
+   town grows by *alternating* houses and road, and every tile that takes a house
+   is a tile the road can no longer run through. Before R3 most house attempts
+   failed and the road got its turn by accident. With the real candidate list
+   almost every attempt succeeds — so without the gate the first ring of houses
+   walls the town off and growth stops dead at 13 houses.
+3. **The one-of flags were missing entirely.** Upstream's
+   `TownFlag::HasChurch` / `HasStadium` gives a town one of each; we had neither
+   flag, so nothing was special and a town could build any number. Adding them
+   then surfaced the save bug: they were not persisted, so a continued run from a
+   save diverged from the run it was saved out of — which is what the vanilla
+   round-trip test caught, and exactly what that test is for.
+
+**Save v15.** The per-tile stage and the random-bits byte need no new field —
+they live in `m5` and `m1`, always saved, always zero until now. What is new is
+per-town: `hasChurch` / `hasStadium`. Pre-v15 saves load with both false, so an
+old town may build one more of each; the alternative is a tile scan per town on
+every load, and this is the harmless direction.
+
+**Determinism: the suite was green for the wrong reason.** `test/determinism`
+never generated a town, so the phase that rewrote house selection end to end
+passed it untouched. Growth is the most RNG-dense thing in the sim — every walk
+step draws, the candidate walk draws per rejection, and the pool itself depends
+on tile, calendar, climate and the town's own radius. Four new determinism tests
+cover it: two-run agreement on worldgen + 20k ticks of growth, tile-for-tile map
+equality including `m1`/`m5`, a different-seed guard so agreement cannot come
+from nothing happening, and a pinned snapshot. Agreement was proven across two
+fresh runs *before* the snapshot was written, and re-checked across three fresh
+processes after — the rebaseline rule, in that order.
+
+**Four existing tests changed, each because it pinned behaviour this phase
+deliberately removes**, not because it broke:
+
+- `town_t.test.ts` asserted "multi-tile houses are gated off by default". That
+  gate is the thing being deleted; the test now asserts the opposite.
+- two tests asserted `houseTiles === numHouses`. A multi-tile house is *one*
+  house on four tiles, so that is now `>=` (with a 4x upper bound, which is
+  the bookkeeping claim they were really making).
+- the passenger test built its station after founding the town, on tiles the
+  town is now dense enough to have taken. It builds first — also the honest
+  ordering, since a player cannot lay track through a house either.
+
+`test/sim/town_growth_r3.test.ts` (15 tests) covers the outcome rather than the
+mechanism: multi-tile houses appear, population-0 amenities appear, a tropic map
+builds tropic houses, an arctic map respects the snow line per tile, a town gets
+at most one church and one stadium, stages only ever advance and the population
+lands on completion, and every tile of a multi-tile house advances together.
+The candidate-pool test measures what actually changed and records why a grown
+town does not exhibit all of it: our `growTown` is a 30-step random walk rather
+than upstream's `GrowTownAtRoad` iteration, so a town saturates near 30 houses.
+That limit predates R3 and is untouched by it — noted here rather than left for
+the next reader to rediscover.
+
+**Gates:** `npm test` 3618/3618 (226 files) · determinism 7/7 across three fresh
+processes · typecheck, lint, build clean. Save v15.

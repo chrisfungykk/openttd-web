@@ -1,3 +1,5 @@
 // Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
 
 exports[`determinism > hash is stable across process runs (pinned snapshot) 1`] = `"afd5d6a3"`;
+
+exports[`determinism — town growth (R3) > growth is stable across process runs (pinned snapshot) 1`] = `"c9565ccf"`;

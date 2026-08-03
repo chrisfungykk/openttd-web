@@ -145,11 +145,17 @@ export class GameMap {
   }
 
   /**
-   * Slope + min height of a tile from its four corner heights.
+   * Slope + min/max height of a tile from its four corner heights.
    * Corners: N=(x,y), W=(x+1,y), E=(x,y+1), S=(x+1,y+1) — tile_map.cpp:55-68,
    * with x+1/y+1 clamped to the map maximum.
+   *
+   * R3: `maxH` is upstream's `GetTileMaxZ` (tile_map.cpp:70). It was already
+   * computed here for the steep-slope test and simply not returned; town house
+   * placement needs it, because a multi-tile house may sit on a slope with a
+   * levelling foundation but not span differing *max* heights
+   * (`CheckBuildHouseSameZ`, town_cmd.cpp:2612).
    */
-  tileSlope(t: TileIndex): { slope: Slope; minH: number } {
+  tileSlope(t: TileIndex): { slope: Slope; minH: number; maxH: number } {
     const x1 = this.tileX(t);
     const y1 = this.tileY(t);
     const x2 = Math.min(x1 + 1, this.sizeX - 1);
@@ -169,6 +175,6 @@ export class GameMap {
     if (hE !== hmin) r |= Slope.E;
     if (hS !== hmin) r |= Slope.S;
     if (hmax - hmin === 2) r |= Slope.Steep;
-    return { slope: r, minH: hmin };
+    return { slope: r, minH: hmin, maxH: hmax };
   }
 }
