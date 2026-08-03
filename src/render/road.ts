@@ -88,6 +88,22 @@ export class RoadRenderer {
     this.lampBulbMat.emissiveIntensity = 0.1 + factor * 1.1;
     this.lampHaloMat.opacity = factor * 0.4;
   }
+  /**
+   * R4: lane markings and kerbs.
+   *
+   * A road piece was one dark slab, so a town's street grid read as a smear
+   * rather than as streets. The centre line is a thin light strip laid on top of
+   * each piece; the kerbs are two paler strips along its verges. Both are
+   * instanced against the same piece matrices the surface already computes, so
+   * they cost two more instanced meshes and no extra tile walk.
+   *
+   * The marking is drawn for `Normal` road only — a level crossing has its own
+   * strips, and a depot or stop tile is a building, not a carriageway.
+   */
+  private markGeo = new THREE.BoxGeometry(0.34, 0.012, 0.035);
+  private markMat = new THREE.MeshStandardNodeMaterial({ color: 0xd8d2b8, roughness: 0.75 });
+  private kerbGeo = new THREE.BoxGeometry(0.5, 0.035, 0.055);
+  private kerbMat = new THREE.MeshStandardNodeMaterial({ color: 0x8d8d94, roughness: 0.9 });
   private depotGeo = new THREE.BoxGeometry(0.8, 0.28, 0.8);
   private depotMat = new THREE.MeshStandardNodeMaterial({ color: 0x775555, roughness: 0.85 });
   private stopGeo = new THREE.BoxGeometry(0.9, 0.1, 0.9);
@@ -124,6 +140,8 @@ export class RoadRenderer {
 
     const map = this.map;
     const roadMats: THREE.Matrix4[] = [];
+    const markMats: THREE.Matrix4[] = []; // R4: lane markings
+    const kerbMats: THREE.Matrix4[] = []; // R4: kerbs / sidewalk edge
     const depotMats: THREE.Matrix4[] = [];
     const stopMats: THREE.Matrix4[] = [];
     const tramMats: THREE.Matrix4[] = [];
@@ -149,6 +167,22 @@ export class RoadRenderer {
             this.dummy.scale.setScalar(1);
             this.dummy.updateMatrix();
             roadMats.push(this.dummy.matrix.clone());
+
+            // R4: centre line + the two kerbs, on the same piece.
+            this.dummy.position.set(x + 0.5 + p.dx, h + 0.032, y + 0.5 + p.dz);
+            this.dummy.updateMatrix();
+            markMats.push(this.dummy.matrix.clone());
+            for (const side of [-1, 1] as const) {
+              // The verge offset is half the road slab's 0.34 width, so the kerb
+              // sits on its edge rather than in the carriageway.
+              this.dummy.position.set(
+                x + 0.5 + p.dx + (horizontal ? 0 : side * 0.17),
+                h + 0.03,
+                y + 0.5 + p.dz + (horizontal ? side * 0.17 : 0),
+              );
+              this.dummy.updateMatrix();
+              kerbMats.push(this.dummy.matrix.clone());
+            }
           }
           // Tram rails (m3 bits) ride the same half-piece slots, raised slightly.
           const tbits = getTramBits(map, t);
@@ -213,6 +247,8 @@ export class RoadRenderer {
     };
 
     make(roadMats, this.roadGeo, this.roadMat);
+    make(markMats, this.markGeo, this.markMat);
+    make(kerbMats, this.kerbGeo, this.kerbMat);
     make(depotMats, this.depotGeo, this.depotMat, this.buildingsGroup);
     make(stopMats, this.stopGeo, this.stopMat, this.buildingsGroup);
     make(tramMats, this.tramGeo, this.tramMat);

@@ -175,12 +175,20 @@ const NEW_HOUSE_OFFSET = 110; // house.h:28
 
 /**
  * DrawTile_Town — town_cmd.cpp:281: index = house_id << 4 | hash2bit << 2 | stage.
- * Our sim always renders houses complete (no construction-stage state on the
- * tile yet), matching GetHouseBuildingStage's completed short-circuit.
+ *
+ * R4: `stage` is a real argument now. The draw table has carried four stages
+ * per house per hash since spec 10 — 1760 rows, of which we were drawing 440 —
+ * and R3 gave the tile the stage bits to index them with. A house under
+ * construction draws its scaffolding; a completed one short-circuits to stage 3
+ * exactly as `GetHouseBuildingStage` does, which is why this used to look
+ * correct while ignoring three quarters of the table.
  */
-export function houseDraw(houseId: number, x: number, y: number): HouseDraw | null {
+export function houseDraw(
+  houseId: number, x: number, y: number, stage: number = TOWN_HOUSE_COMPLETED,
+): HouseDraw | null {
   if (houseId >= NEW_HOUSE_OFFSET) return null; // NewGRF house — no original art
-  const row = TOWN_DRAW_TILE_DATA[(houseId << 4) | (tileHash2Bit(x, y) << 2) | TOWN_HOUSE_COMPLETED];
+  const s = Math.max(0, Math.min(TOWN_HOUSE_COMPLETED, stage | 0));
+  const row = TOWN_DRAW_TILE_DATA[(houseId << 4) | (tileHash2Bit(x, y) << 2) | s];
   if (!row) return null;
   return { ground: row[0], building: row[2] };
 }

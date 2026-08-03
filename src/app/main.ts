@@ -8,25 +8,16 @@
 import * as THREE from 'three/webgpu';
 import { Simulation, DAY_TICKS, MILLISECONDS_PER_TICK } from '../sim';
 import { TileType } from '../sim/map';
-import { TerrainRenderer } from '../render/terrain';
-import { TerrainDetailRenderer } from '../render/terrain_detail';
-import { TreeRenderer } from '../render/trees';
-import { RailRenderer } from '../render/rail';
-import { TrainRenderer } from '../render/trains';
-import { RoadRenderer } from '../render/road';
-import { HouseRenderer } from '../render/houses';
-import { IndustryRenderer } from '../render/industries';
+import { buildWorldRenderers } from './scene_build';
 import { StationStructureRenderer } from '../render/stations';
 import { ShipRenderer } from '../render/watercraft';
 import { AircraftRenderer } from '../render/aircraft';
-import { ParticleRenderer } from '../render/particles';
 import { RetroRenderer, type RetroVehicle } from '../render/retro';
 import { loadGrfAssets, GrfAssets } from '../render/grf_assets';
 import { GrfVehicleSprites } from '../render/grf_vehicles';
 import { GrfStationSprites } from '../render/grf_stations';
 import { landscapeSpriteSet } from '../render/data/landscape_sprites';
 import { DayNightCycle } from '../render/sky';
-import { WaterRenderer } from '../render/water';
 import { Toolbar, MONTHS } from '../ui/toolbar';
 import { OrbitIsoCamera } from '../render/camera';
 import { TilePicker } from '../render/picking';
@@ -58,7 +49,6 @@ import { openEditorToolbar } from '../ui/pix/toolbar_editor';
 // moved with their openers into src/app/windows/game_windows.ts.
 import { TrainState } from '../sim/train';
 import { RailVehType } from '../sim/data/rail_engines';
-import { CatchmentOverlay } from '../render/catchment';
 import { catchmentTiles } from '../ui/catchment';
 import { CA_TRAIN } from '../sim/station';
 import { paymentRateSeries } from '../ui/payment_rates';
@@ -266,16 +256,16 @@ async function startGame(sim: Simulation, veil: HTMLElement, visualTier: VisualT
   scene.background = dayNight.buildSkyTexture();
   scene.fog = new THREE.Fog(0xbcd3e6, mapSize * 1.4, mapSize * 4.5);
 
-  // V4: the 3D tier's fallback height bands take the sim's derived snow line
-  // (real snow/desert comes from per-tile climate state, spec 45 §9).
-  const terrain = new TerrainRenderer(map, sim.state.landscape, sim.state.snowLineHeight);
-  scene.add(terrain.group);
-  const terrainDetail = new TerrainDetailRenderer(map); // G6c rock/field/river detail
-  scene.add(terrainDetail.group);
-  const waterRenderer = new WaterRenderer(map); // G-P5 animated water (TSL)
-  scene.add(waterRenderer.group);
-  const treeRenderer = new TreeRenderer(map);
-  scene.add(treeRenderer.group);
+  // R4: every static-world renderer is constructed in `scene_build.ts` — the
+  // block grew past main.ts's structure cap, and construction order reads
+  // better as its own file than as forty lines in the middle of boot.
+  const world = buildWorldRenderers(scene, map, sim.state);
+  const {
+    terrain, terrainDetail, water: waterRenderer, trees: treeRenderer,
+    rail: railRenderer, trains: trainRenderer, road: roadRenderer,
+    houses: houseRenderer, industries: industryRenderer,
+    catchment: catchmentOverlay, particles: particleRenderer,
+  } = world;
   // R1.1 render dirty-tracking: gate house/road rebuilds on the town buildVersion,
   // trees on a wall-clock throttle, window refresh on the day boundary.
   let seenBuildVersion = -1;
@@ -284,20 +274,6 @@ async function startGame(sim: Simulation, veil: HTMLElement, visualTier: VisualT
   const climateAnimates = sim.state.landscape === 'arctic' || sim.state.landscape === 'tropic';
   let lastClimateRebuild = 0;
   let lastDay = -1;
-  const railRenderer = new RailRenderer(map);
-  scene.add(railRenderer.group);
-  const trainRenderer = new TrainRenderer(map, sim.state.trainManager);
-  scene.add(trainRenderer.group);
-  const roadRenderer = new RoadRenderer(map, sim.state.roadVehicles);
-  scene.add(roadRenderer.group);
-  const houseRenderer = new HouseRenderer(map);
-  scene.add(houseRenderer.group);
-  const industryRenderer = new IndustryRenderer(map, sim.state.industryManager);
-  scene.add(industryRenderer.group);
-  // pU (GAP_SCREENS row 1): station-catchment highlight overlay, toggled from
-  // the station view (WID_SV_CATCHMENT). Render-only, reads no sim state.
-  const catchmentOverlay = new CatchmentOverlay(map);
-  scene.add(catchmentOverlay.group);
   // U3 QA probe: how many tiles the catchment overlay is currently painting.
   (window as unknown as Record<string, unknown>)['__coverageTiles'] = (): number =>
     catchmentOverlay.group.children.length;
@@ -305,8 +281,6 @@ async function startGame(sim: Simulation, veil: HTMLElement, visualTier: VisualT
     JSON.stringify({ on: coverageOn, pick: stationPick });
   /** The station whose catchment is highlighted (_viewport_highlight_station). */
   let highlightStation: number | null = null;
-  const particleRenderer = new ParticleRenderer(map, sim.state.industryManager);
-  scene.add(particleRenderer.group);
   // V1a: retro sprite mode (atlas + instanced quads, spec 39) is the DEFAULT
   // presentation tier (Roadmap v4 decision #1) — load the freely-licensed
   // OpenGFX base set and build the billboard layer as soon as it's ready.

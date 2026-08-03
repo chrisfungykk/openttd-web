@@ -8134,3 +8134,82 @@ the next reader to rediscover.
 
 **Gates:** `npm test` 3618/3618 (226 files) · determinism 7/7 across three fresh
 processes · typecheck, lint, build clean. Save v15.
+
+### R4 — Town visuals (2026-08-03, tag `v1.1.0-r4`)
+
+R3 unlocked the house table; this phase draws what it unlocked. Both tiers, and
+the retro half is almost entirely wiring — which is the point.
+
+**Retro: 1320 sprite rows were unreachable, and nothing was missing.**
+`_town_draw_tile_data` has carried four *construction stages* per house per
+tile-hash since spec 10 — 1760 rows — and `houseDraw` hardcoded
+`TOWN_HOUSE_COMPLETED` as the index, so we drew 440 of them. That looked correct
+because it *was* correct: with no stage on the tile, upstream's own
+`GetHouseBuildingStage` short-circuits to 3 as well. R3 gave the tile the stage
+bits; R4 passes them in. A house going up now has scaffolding on it, in the
+default tier, for the first time.
+
+Worth recording because it is easy to expect the opposite: `TileHash`
+(`tile_map.h:324`) is built from `x >> 4`, `x >> 6`, `y >> 4`, `y >> 6` — every
+shift discards the low four bits, so **the hash is constant across any 16×16
+block**. A terrace of one house spec really is one repeated sprite upstream too.
+Variety along a street comes from the mix of *specs*, which is exactly what R3
+restored; the hash varies the look between neighbourhoods. A test that expected
+per-tile variation would have been pinning a bug.
+
+**3D: five archetypes to eleven, plus per-instance variation.** The five buckets
+were chosen when only ~23 specs could ever be built and all of them were 1×1
+with population > 0; bucketing by population alone now puts a stadium and an
+office block in the same box. The new set is keyed on the upstream *name* first
+(`STR_TOWN_BUILDING_NAME_*`, carried since spec 10) because that is what
+upstream's own art is drawn from — a STADIUM should read as a stadium whatever
+its population is — and falls back to size and population for anything unnamed,
+so a NewGRF house still gets a sensible body.
+
+Three things make a street stop looking extruded:
+
+- **Height varies** by population (up to +60%, sqrt-damped) and by the tile's own
+  random-bits byte (±12%). That byte is `m1`, upstream's `random_bits`, which
+  R3 started writing and which was a hard zero before — so every house of a type
+  was previously identical in both height and colour.
+- **Colour varies** per instance through `setColorAt`, from the same byte. The
+  palette is ours rather than ported: upstream gives each spec four
+  `random_colour` entries and every original house leaves them at
+  `COLOUR_BEGIN`, so there is nothing to port. A narrow per-bucket spread,
+  multiplied against the vertex colours already baked into each template.
+- **Multi-tile houses are drawn once**, from their north tile, at their real
+  2×2 footprint. A naive per-tile loop stacks four stadiums on one stadium — the
+  continuation tiles carry the consecutive ids R3 writes and are skipped by
+  their missing `BUILDING_HAS_1_TILE` flag.
+
+**Streets read as streets.** Road pieces were one dark slab: they now get a
+centre line and two kerbs, instanced against the piece matrices the surface
+already computes, so it costs two more meshes and no extra tile walk. And street
+trees — a small tree on the verge of a road tile that faces a house, every other
+tile, on the house side. Deliberately *not* sim state: a tree the sim owned
+would be a `TileType.Trees` tile, which would block the house the town is trying
+to build there. They take the map's own silhouette family, so a tropic town is
+lined with palms rather than oaks (and not cactus — a cactus avenue is not what
+a desert town looks like, and the towns sit in the rainforest half anyway).
+
+**One placement bug, caught by a test rather than by eye:** the first tree
+offset put it 0.06 units from `lampPostPlacements`'s post on the same tile
+corner — it would have grown through the lamp. It is offset across the street
+axis now, so the two stand side by side the way they do on a real street.
+
+`test/render/town_visuals_r4.test.ts` (10 tests) covers the pure halves: stage
+indexing and its clamp, the neighbourhood-scale hash, and street-tree placement
+including the lamp-post clearance. The three.js half needs a GPU and is covered
+on-device.
+
+**main.ts hit its structure cap again**, so the block that constructs every
+static-world renderer became `src/app/scene_build.ts`. Construction order reads
+better as its own file than as forty lines in the middle of boot, which is what
+the cap exists to force.
+
+**Gates:** `npm test` 3628/3628 · determinism 7/7 · typecheck, lint, build clean
+· `qa:screenshots` 8/8 · `qa:drivers` r2 19/19, u1 18/18 · on-device `/browse`
+verified both tiers: eleven distinct house types on one map (was ~4), six houses
+mid-construction, every house tile carrying random bits, a 2×2 stadium placed as
+four consecutive ids, and lane markings, kerbs and street trees visible in the
+3D tier. Render-only — no sim change, no save bump, no determinism impact.

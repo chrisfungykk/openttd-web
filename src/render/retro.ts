@@ -19,7 +19,7 @@
 import * as THREE from 'three/webgpu';
 import { attribute, clamp, max, mix, nodeObject, positionLocal, texture, uv, vec2, vec3 } from 'three/tsl';
 import { GameMap, TileType, TropicZone } from '../sim/map';
-import { isHouseTile, getHouseType } from '../sim/town';
+import { isHouseTile, getHouseType, houseBuildingStage } from '../sim/town';
 import { getTreeCount, getTreeType, getTreeGround, getTreeDensity } from '../sim/trees';
 import { getClearGround, getClearDensity, isSnowTile } from '../sim/clear';
 import { isPlainRail, getRailTileType, getTrackBits, getDepotDirection, RailTileType } from '../sim/rail';
@@ -249,7 +249,9 @@ export class RetroRenderer {
         // `_town_draw_tile_data` — house_id << 4 | hash2bit << 2 | stage
         // (town_cmd.cpp:281). Falls back to the G5 empirical set for ids
         // without an original-art row (NewGRF substitutes).
-        const hd = houseDraw(getHouseType(map, t), tx, ty);
+        // R4: the stage comes from the tile now (R3 wrote it into m5), so a
+        // house going up draws its scaffolding rather than its finished self.
+        const hd = houseDraw(getHouseType(map, t), tx, ty, houseBuildingStage(map, t));
         if (hd) {
           raw.push({ spriteId: hd.ground, x, y, z, kind: 'ground', dh });
           if (hd.building !== 0) {

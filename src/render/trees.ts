@@ -21,6 +21,7 @@ import {
   TREE_SUB_TROPICAL,
   TREE_TOYLAND,
 } from '../sim/trees';
+import { isRoadTile, getRoadTileType, RoadTileType } from '../sim/road';
 import { HEIGHT_STEP } from './terrain';
 import { InstancePool } from './instances';
 
@@ -40,6 +41,21 @@ export enum TreeSpecies {
   Cactus = 3,
   SubTropical = 4,
   Toyland = 5,
+}
+
+/**
+ * R4: the silhouette family a *map* uses, for decorations that have no tile to
+ * read a tree type from (street trees). Tropic gets palms rather than cactus —
+ * a cactus-lined avenue is not what a desert town looks like, and the rainforest
+ * half of a tropic map is where the towns are anyway.
+ */
+export function treeSpeciesForLandscape(landscape: string): TreeSpecies {
+  switch (landscape) {
+    case 'arctic': return TreeSpecies.Arctic;
+    case 'tropic': return TreeSpecies.SubTropical;
+    case 'toyland': return TreeSpecies.Toyland;
+    default: return TreeSpecies.Temperate;
+  }
 }
 
 /** Map an upstream tree type to its silhouette family (tree_map.h:26-44). */
@@ -159,6 +175,66 @@ interface SpeciesPools {
   canopyMat: THREE.MeshStandardNodeMaterial;
 }
 
+/** One decorative street tree: where it stands, and which tile it belongs to. */
+export interface StreetTree {
+  tile: number;
+  x: number;
+  z: number;
+  h: number;
+}
+
+/**
+ * R4: street trees — a small tree on the verge between a town road and a house.
+ *
+ * Purely decorative: no tile carries one, the sim does not know they exist, and
+ * nothing reads them back. That is deliberate — a tree the sim owned would be a
+ * `TileType.Trees` tile, which would block the house the town is trying to build
+ * there. These are computed from map state on each rebuild and drawn into the
+ * existing tree pools.
+ *
+ * Placement rule, chosen to look planted rather than scattered: a `Normal` road
+ * tile with a house on one side and road continuing on the axis across it gets
+ * one tree, on the *house* side, offset to the verge. So trees line the streets
+ * that have buildings on them and leave open country road bare — which is where
+ * they read as a town rather than as scenery.
+ *
+ * Pure and export-ed so it is testable without three.js, following
+ * `lampPostPlacements` (road.ts:26).
+ */
+export function streetTreePlacements(map: GameMap): StreetTree[] {
+  const out: StreetTree[] = [];
+  const DIRS: ReadonlyArray<readonly [number, number]> = [[0, -1], [1, 0], [0, 1], [-1, 0]];
+  for (let t = 0; t < map.size; t++) {
+    if (!isRoadTile(map, t) || getRoadTileType(map, t) !== RoadTileType.Normal) continue;
+    const x = map.tileX(t);
+    const y = map.tileY(t);
+    // One tree per tile at most, and only every other tile along a street —
+    // a tree on every verge is a hedge, not an avenue.
+    if ((x + y) % 2 !== 0) continue;
+    for (const [dx, dy] of DIRS) {
+      const nx = x + dx;
+      const ny = y + dy;
+      if (!map.isValidXY(nx, ny)) continue;
+      if (map.getTileType(map.tileXY(nx, ny)) !== TileType.House) continue;
+      // Along the verge, not on the tile's corner: `lampPostPlacements`
+      // (road.ts:26) puts its post at ±0.42 on the same axis, and a tree at the
+      // same corner would grow through the lamp. Offsetting *across* the street
+      // axis by a third of a tile puts the two side by side, which is where
+      // they are on a real street.
+      const alongX = dx !== 0 ? 0 : 0.32;
+      const alongZ = dy !== 0 ? 0 : 0.32;
+      out.push({
+        tile: t,
+        x: x + 0.5 + dx * 0.34 + alongX,
+        z: y + 0.5 + dy * 0.34 + alongZ,
+        h: map.tileSlope(t).minH * HEIGHT_STEP,
+      });
+      break;
+    }
+  }
+  return out;
+}
+
 export class TreeRenderer {
   readonly group = new THREE.Group();
   private pools = new Map<TreeSpecies, SpeciesPools>();
@@ -214,6 +290,13 @@ export class TreeRenderer {
   private maxPerTile = TREE_OFFSETS.length;
   private drawTrunks = true;
 
+  /**
+   * R4: which silhouette a street tree uses. Set by the app from the map's
+   * landscape, so a tropic town gets palms rather than oaks. Temperate by
+   * default — every existing caller constructs the renderer without one.
+   */
+  climateSpecies: TreeSpecies = TreeSpecies.Temperate;
+
   /** Returns true if the budget actually changed (so the caller can rebuild). */
   setLodBudget(maxPerTile: number, drawTrunks: boolean): boolean {
     const capped = Math.min(Math.max(maxPerTile, 0), TREE_OFFSETS.length);
@@ -248,6 +331,18 @@ export class TreeRenderer {
         this.dummy.updateMatrix();
         bucket.push(this.dummy.matrix.clone());
       }
+    }
+
+    for (const p of streetTreePlacements(map)) {
+      // R4: one small tree on the verge of a house-facing road tile. Purely
+      // decorative — no tile carries it and nothing in the sim knows — so it is
+      // computed from map state each rebuild rather than stored, and drops out
+      // entirely when the tree budget is tight.
+      this.dummy.position.set(p.x, p.h, p.z);
+      this.dummy.scale.setScalar(0.62);
+      this.dummy.rotation.y = (p.tile % 16) * (Math.PI / 8);
+      this.dummy.updateMatrix();
+      mats.get(this.climateSpecies)!.push(this.dummy.matrix.clone());
     }
 
     for (const species of ALL_SPECIES) {
