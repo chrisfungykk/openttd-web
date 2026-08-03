@@ -70,6 +70,27 @@ export class LockstepClient {
   }
 
   private onMessage(m: NetMessage): void {
+    // Q9 (spec 100): the messages that are not frame data.
+    if (m.kind === 'snapshot') {
+      this.applySnapshot(m.frame, m.data);
+      return;
+    }
+    if (m.kind === 'request_snapshot') {
+      // Only the lowest-numbered connected client answers (spec 100 §3): it is
+      // deterministic, needs no election, and the next-lowest takes over on
+      // its own if that client leaves.
+      if (this.clientId === Math.min(...this.participants)) this.offerSnapshot();
+      return;
+    }
+    if (m.kind === 'chat') {
+      this.onChat?.({ clientId: m.clientId, name: m.name, text: m.text });
+      return;
+    }
+    if (m.kind === 'clients') {
+      this.peers = m.clients;
+      this.onClients?.(m.clients);
+      return;
+    }
     if (m.kind === 'check') {
       let byPeer = this.peerHashes.get(m.frame);
       if (!byPeer) {
@@ -82,6 +103,75 @@ export class LockstepClient {
     }
     for (const c of m.cmds) this.buffer.enqueue(m.frame, c);
     this.buffer.commit(m.frame, m.clientId);
+  }
+
+  /* ----------------------------------------------------- Q9 (spec 100) */
+
+  /** Who is connected, from the server's last `clients` broadcast. */
+  peers: { id: number; name: string }[] = [];
+  onChat: ((m: { clientId: number; name: string; text: string }) => void) | null = null;
+  onClients: ((c: { id: number; name: string }[]) => void) | null = null;
+  /** Fired after a snapshot is adopted, so a caller can rebuild its views. */
+  onResync: ((frame: number) => void) | null = null;
+
+  /** How to serialise and restore the world. Injected so `src/net` does not
+   *  depend on the save module, and so a test can use cheap stand-ins. */
+  snapshotCodec: {
+    save: () => Uint8Array;
+    load: (bytes: Uint8Array) => void;
+  } | null = null;
+
+  /** Our display name, sent with chat. */
+  name = '';
+
+  /** Send a chat line. */
+  chat(text: string): void {
+    if (text.trim() === '') return;
+    this.transport.send({ kind: 'chat', clientId: this.clientId, name: this.name, text });
+  }
+
+  /** Ask whoever has the world for a copy — a join, or a desync recovery. */
+  requestSnapshot(): void {
+    this.transport.send({ kind: 'request_snapshot', clientId: this.clientId });
+  }
+
+  /** Offer our world to the server, which holds the newest for joiners. */
+  offerSnapshot(): void {
+    if (!this.snapshotCodec) return;
+    const bytes = this.snapshotCodec.save();
+    this.transport.send({
+      kind: 'snapshot',
+      frame: this.tick,
+      clientId: this.clientId,
+      data: bytesToBase64(bytes),
+    });
+  }
+
+  /**
+   * Adopt a snapshot: load it, take its frame, and discard everything buffered
+   * for frames it already contains.
+   *
+   * That last step is the one that is easy to miss and fatal to skip — those
+   * commands are *in* the snapshot, so replaying them applies each twice, which
+   * looks like a failed resync and is actually a fresh desync.
+   */
+  private applySnapshot(frame: number, data: string): void {
+    if (!this.snapshotCodec) return;
+    try {
+      this.snapshotCodec.load(base64ToBytes(data));
+    } catch {
+      return; // a corrupt snapshot leaves us where we were, still desynced
+    }
+    this.buffer.dropBefore(frame);
+    // Every participant is treated as committed up to the snapshot frame:
+    // their commands for those frames are already applied.
+    for (let f = 0; f < frame + this.delay; f++) {
+      for (const p of this.participants) this.buffer.commit(f, p);
+    }
+    this.desynced = false;
+    this.myHashes.clear();
+    this.peerHashes.clear();
+    this.onResync?.(frame);
   }
 
   /** Compare our hash against all peer hashes recorded for `frame`. */
@@ -129,4 +219,27 @@ export class LockstepClient {
     this.prune(this.myHashes);
     this.prune(this.peerHashes);
   }
+}
+
+
+/* --------------------------------------------------------- Q9 (spec 100) */
+
+/**
+ * Base64, because the transport is JSON text and a `Uint8Array` does not
+ * survive `JSON.stringify` intact — it becomes `{"0":12,"1":34,...}`, which
+ * parses back as an object and fails much later, looking like a corrupt save.
+ */
+export function bytesToBase64(bytes: Uint8Array): string {
+  let s = '';
+  for (let i = 0; i < bytes.length; i += 8192) {
+    s += String.fromCharCode(...bytes.subarray(i, i + 8192));
+  }
+  return btoa(s);
+}
+
+export function base64ToBytes(b64: string): Uint8Array {
+  const bin = atob(b64);
+  const out = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+  return out;
 }

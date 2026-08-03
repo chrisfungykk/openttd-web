@@ -7705,3 +7705,74 @@ pre-Q8 saves load unchanged.
 
 Gate: typecheck · lint · **18 new Q8 tests** · full suite 3546/3546 ·
 determinism 3/3 · build.
+
+## Q9 — Multiplayer completion (v0.94.0-q9, 2026-08-03)
+
+P16 shipped the lockstep client, the wire protocol, a dedicated relay and
+desync **detection**. What it left — and ROADMAP has listed since — is what
+happens *after* a desync is detected, how a client joins a game already running,
+and the windows a player needs for either. Spec
+`docs/spec/100-multiplayer-completion.md`.
+
+**Our save is already the snapshot.** `saveGame(sim)` produces a deterministic
+byte image that `loadGame` restores hash-identically, and the save round-trip
+test has asserted exactly that since P13b. So resync did not need a new
+serialisation format — it needed the *exchange*.
+
+**Two details in that exchange are easy to miss and fatal to skip.**
+
+The **frame a snapshot was taken at travels with it**, always, as a
+`{ frame, data }` pair. A snapshot restored at the wrong frame desyncs
+immediately and permanently, because the client then executes commands for
+frames the snapshot already contains.
+
+And **commands buffered for earlier frames must be dropped** — they are already
+*in* the snapshot, so replaying them applies each twice. That is a fresh desync
+that looks like a failed resync, which is the worst kind of bug to debug.
+`LockstepBuffer.dropBefore` is the one-line primitive that avoids it, and it has
+its own test.
+
+**The relay now holds exactly one thing it cannot avoid holding.** A stateless
+relay cannot answer "what is the world right now", which is precisely what a
+joining client asks. So the server keeps the newest snapshot and the frame it
+belongs to — and replaces it only with a *newer* frame, because two clients can
+offer within one interval and the network reorders them; taking the older would
+hand a joiner a world further behind than the one already held.
+
+**Which client answers is a policy decision**, and the honest one for
+peer-to-peer lockstep is the **lowest-numbered connected client**. It is
+deterministic (every peer computes the same answer), needs no election, and if
+that client leaves the next-lowest takes over on its own. A test asserts
+exactly one of three clients responds.
+
+**Base64 on the wire, for a stated reason.** The transport is JSON text and a
+`Uint8Array` does not survive `JSON.stringify` — it becomes
+`{"0":12,"1":34,…}`, which parses back as an object and fails much later
+looking like a corrupt save. There is a test that demonstrates the naive
+version producing exactly that, so the next person to "simplify" it sees why.
+
+**Join-in-progress is the same exchange minus prior state**, which is why it
+needed no separate path — and the soak test proves it: a client created at tick
+0 requests a snapshot and lands hash-identical to a peer 30 frames in.
+
+**The lobby says what it is.** There is no master-server list to browse — that
+is openttd.org infrastructure we neither run nor should pretend to — so the
+"server browser" is the list of addresses the player has actually used.
+Claiming otherwise would promise a directory that does not exist.
+
+`desynced` is a *separate* connection state from `connected`, not folded into
+it: a desynced client is still connected and still receiving, and a player has
+to be told the difference to know that resyncing will help.
+
+**The soak.** Three tests carry the phase's real claims: two clients issuing
+commands over 60 frames stay hash-identical; a client diverged by a change no
+command could cause recovers to the other's **exact hash**; and a fresh client
+joining mid-game adopts the world at the frame it was taken.
+
+Gate: typecheck · lint · **28 new Q9 tests** · full suite 3574/3574 ·
+determinism 3/3 · build.
+
+**Deferred, named:** the pix windows for lobby, chat and client list — the
+models are done and tested, and the windows are thin projections of them, but
+they are browser-tier work that belongs with a real two-machine session rather
+than a headless driver. Admin commands (kick, ban, pause-on-join) likewise.

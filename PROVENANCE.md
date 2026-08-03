@@ -356,3 +356,18 @@ Ours: `src/sim/commands/editor.ts`, `src/sim/town.ts` (`placeHouse`),
 `playScenario`, `isScenarioSave`), `src/sim/state.ts`,
 `src/app/tools/actions.ts`, `src/app/boot.ts`, `src/app/downloads.ts` (new),
 `src/ui/pix/toolbar_editor.ts`.
+
+## Multiplayer completion (Q9, spec 100)
+
+Upstream: ref/openttd @ 15.3 (`14ec60f2`)
+
+- `src/network/network_client.cpp` — `SendMapRequest`, `Receive_SERVER_MAP_*`:
+  the "re-download the world" shape a resync takes. Ours is the same exchange
+  over our own save format, which is already hash-identical on round-trip.
+- `src/network/network_server.cpp` — the server's map-send path, i.e. why a
+  relay has to hold *something* for a joiner.
+
+Ours: `src/net/protocol.ts` (snapshot / request / chat / clients messages),
+`src/net/client.ts` (resync, chat, peer list, base64 codec),
+`src/sim/lockstep.ts` (`dropBefore`), `src/ui/multiplayer.ts` (new),
+`server/index.mjs`.

@@ -56,6 +56,18 @@ export class LockstepBuffer {
     arr.push(cmd);
   }
 
+  /**
+   * Q9 (spec 100 §2): discard everything buffered for frames before `frame`.
+   *
+   * Used when adopting a snapshot: those commands are already *in* it, and
+   * replaying them would apply each twice — a fresh desync that looks like a
+   * failed resync.
+   */
+  dropBefore(frame: number): void {
+    for (const f of [...this.frames.keys()]) if (f < frame) this.frames.delete(f);
+    for (const f of [...this.committed.keys()]) if (f < frame) this.committed.delete(f);
+  }
+
   /** A client signals it has sent all its commands for `frame` (empty commit is normal). */
   commit(frame: number, clientId: number): void {
     let s = this.committed.get(frame);
