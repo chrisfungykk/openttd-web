@@ -64,6 +64,15 @@ export const COMMAND_SPECS: readonly CommandSpec[] = [
   { id: 'win.costats', category: 'Windows', title: 'Company league', defaults: [F(11)], upstream: 'league', keywords: 'stats rating' },
   { id: 'win.industries', category: 'Windows', title: 'Industry list', defaults: [F(12)], upstream: 'industry_list' },
   { id: 'win.fleet', category: 'Windows', title: 'Vehicle list', defaults: [WKC_SHIFT | F(1)], upstream: 'train_list', keywords: 'trains fleet' },
+  // R2 (spec 101 §4): upstream's four per-type list windows, which the icon
+  // toolbar gives four adjacent buttons. Shift+F1..F4 are upstream's own
+  // bindings for them (toolbar_gui.cpp:2118-2157); Shift+F1 already points at
+  // our cross-type list, so the train list takes Shift+F2 onward and the four
+  // stay contiguous on the keyboard the way they are on the strip.
+  { id: 'win.trains', category: 'Windows', title: 'Train list', defaults: [WKC_SHIFT | F(2)], upstream: 'train_list', keywords: 'rail fleet' },
+  { id: 'win.roadvehs', category: 'Windows', title: 'Road vehicle list', defaults: [WKC_SHIFT | F(3)], upstream: 'roadveh_list', keywords: 'lorry bus fleet' },
+  { id: 'win.ships', category: 'Windows', title: 'Ship list', defaults: [WKC_SHIFT | F(4)], upstream: 'ship_list', keywords: 'boat fleet' },
+  { id: 'win.aircraft', category: 'Windows', title: 'Aircraft list', defaults: [], upstream: 'aircraft_list', keywords: 'plane fleet' },
   { id: 'win.depots', category: 'Windows', title: 'Depots', defaults: [], keywords: 'hangar' },
   { id: 'win.groups', category: 'Windows', title: 'Vehicle groups', defaults: [] },
   { id: 'win.autoreplace', category: 'Windows', title: 'Autoreplace', defaults: [], keywords: 'renew engine' },
@@ -99,6 +108,10 @@ export const COMMAND_SPECS: readonly CommandSpec[] = [
   { id: 'win.companyface', category: 'Windows', title: 'Company manager face', defaults: [], upstream: 'company_face', keywords: 'president portrait avatar' },
   { id: 'win.buycompany', category: 'Windows', title: 'Buy company', defaults: [], upstream: 'buy_company', keywords: 'takeover bankrupt merge acquire' },
   { id: 'win.help', category: 'Windows', title: 'Help / about', defaults: [] },
+  // R2 (spec 101 §2): reachable from the graphs and help dropdowns. Both
+  // windows predate this phase; only the ids were app-local.
+  { id: 'win.paymentrates', category: 'Windows', title: 'Cargo payment rates', defaults: [], upstream: 'cargo_payment_rates', keywords: 'graph income distance' },
+  { id: 'win.console', category: 'Windows', title: 'Toggle console', defaults: [], upstream: 'console', keywords: 'command debug cheat' },
   { id: 'win.hotkeys', category: 'Windows', title: 'Hotkeys', defaults: [], keywords: 'keybinding rebind keyboard' },
   { id: 'win.closeAll', category: 'Windows', title: 'Close all windows', defaults: [WKC_DELETE], upstream: 'delete_windows' },
 
@@ -108,18 +121,40 @@ export const COMMAND_SPECS: readonly CommandSpec[] = [
   { id: 'build.water', category: 'Build', title: 'Water construction', defaults: [WKC_SHIFT | F(9)], upstream: 'build_docks', keywords: 'canal dock' },
   { id: 'build.air', category: 'Build', title: 'Airport construction', defaults: [WKC_SHIFT | F(10)], upstream: 'build_airport' },
   { id: 'build.land', category: 'Build', title: 'Landscaping', defaults: [K('L')], upstream: 'terraform' },
-  { id: 'build.editor', category: 'Build', title: 'Scenario editor tools', defaults: [] },
+  // R2 (spec 101 §5.4): the editor toolbar was palette-only — the action
+  // existed and nothing bound it. Upstream has no equivalent key (its editor is
+  // a separate game mode), so Ctrl+E is ours.
+  { id: 'build.editor', category: 'Build', title: 'Scenario editor tools', defaults: [WKC_CTRL | K('E')], keywords: 'scenario map editor' },
+  // R2 (spec 101 §1): WID_TN_TRAMS is its own toolbar button upstream; ours
+  // opens the road toolbar with the tram tool armed, which is the same state.
+  { id: 'build.tram', category: 'Build', title: 'Tramway construction', defaults: [], upstream: 'build_tram', keywords: 'tram rail street' },
 
   // ---- Tools: these set a tool on the FSM (spec 48 §7) ----
   { id: 'tool.railX', category: 'Tools', title: 'Rail track (X)', defaults: [DIGIT(1)], upstream: 'build_ns' },
   { id: 'tool.railY', category: 'Tools', title: 'Rail track (Y)', defaults: [DIGIT(2)], upstream: 'build_x' },
   { id: 'tool.railDepot', category: 'Tools', title: 'Rail depot', defaults: [DIGIT(3)], upstream: 'depot' },
   { id: 'tool.railRemove', category: 'Tools', title: 'Remove rail track', defaults: [DIGIT(4)], upstream: 'demolish' },
+  // R2 (spec 101 §5.1): real autorail — the track piece follows the drag axis.
+  // Upstream's `autorail` hotkey is 5, which is free here.
+  { id: 'tool.railAuto', category: 'Tools', title: 'Autorail', defaults: [DIGIT(5)], upstream: 'autorail', keywords: 'diagonal auto track' },
   { id: 'tool.terraformUp', category: 'Tools', title: 'Raise land', defaults: [K('T')], upstream: 'raise' },
   { id: 'tool.terraformDown', category: 'Tools', title: 'Lower land', defaults: [K('G')], upstream: 'lower' },
   { id: 'tool.tree', category: 'Tools', title: 'Plant trees', defaults: [WKC_SHIFT | F(11)], upstream: 'build_trees' },
   { id: 'tool.clear', category: 'Tools', title: 'Demolish / clear', defaults: [K('D')], upstream: 'dynamite' },
   { id: 'tool.cancel', category: 'Tools', title: 'Cancel current tool', defaults: [WKC_ESC], upstream: 'reset_object_to_place' },
+  // R2 (spec 101 §3/§5): the ids the icon strip's build dropdowns dispatch.
+  // All unbound — they are menu entries, and the keyboard already reaches the
+  // toolbars that hold them.
+  { id: 'tool.sign', category: 'Tools', title: 'Place sign', defaults: [], upstream: 'build_sign', keywords: 'label annotate' },
+  { id: 'tool.fundIndustry', category: 'Tools', title: 'Fund new industry', defaults: [], keywords: 'prospect build industry' },
+  { id: 'tool.convertRailElec', category: 'Tools', title: 'Convert to electrified rail', defaults: [], keywords: 'upgrade railtype' },
+  { id: 'tool.convertRailMono', category: 'Tools', title: 'Convert to monorail', defaults: [], keywords: 'upgrade railtype' },
+  { id: 'tool.convertRailMaglev', category: 'Tools', title: 'Convert to maglev', defaults: [], keywords: 'upgrade railtype' },
+  // R2 (spec 101 §5.2): `convert_road` shipped in K1 with no button anywhere.
+  { id: 'tool.convertRoad', category: 'Tools', title: 'Convert road type', defaults: [], keywords: 'upgrade roadtype' },
+  { id: 'tool.convertTram', category: 'Tools', title: 'Convert tram type', defaults: [], keywords: 'upgrade tramtype' },
+  // R2 (spec 101 §5.3): likewise `build_aqueduct`.
+  { id: 'tool.aqueduct', category: 'Tools', title: 'Build aqueduct', defaults: [], upstream: 'build_aqueduct', keywords: 'canal bridge water' },
 
   // ---- View ----
   { id: 'view.zoomIn', category: 'View', title: 'Zoom in', defaults: [WKC_NUM_PLUS, WKC_EQUALS, WKC_SHIFT | F(5)], upstream: 'zoomin' },
@@ -144,8 +179,11 @@ export const COMMAND_SPECS: readonly CommandSpec[] = [
   { id: 'ui.palette', category: 'UI', title: 'Command palette', defaults: [WKC_CTRL | K('K')], keywords: 'search commands find' },
 
   // ---- Debug ----
-  { id: 'debug.demoLine', category: 'Debug', title: 'Build demo rail line', defaults: [DIGIT(5)] },
-  { id: 'debug.coverage', category: 'Debug', title: 'Build coverage scene', defaults: [DIGIT(6)] },
+  // R2: digit 5 went to `tool.railAuto` — upstream's own `autorail` binding,
+  // and a build tool outranks a debug scaffold for a number key. The two debug
+  // scenes move up one; they are reachable from the palette regardless.
+  { id: 'debug.demoLine', category: 'Debug', title: 'Build demo rail line', defaults: [DIGIT(6)] },
+  { id: 'debug.coverage', category: 'Debug', title: 'Build coverage scene', defaults: [DIGIT(7)] },
 ];
 
 /** The 9 transparency + 8 invisibility toggles (main_gui.cpp:500-516). */

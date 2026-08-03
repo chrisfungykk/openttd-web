@@ -46,7 +46,10 @@ import { PixWindowManager, type PixWindow } from '../ui/pix/window';
 import { openDemoWindow } from '../ui/pix/demo';
 import { openListWindow } from '../ui/pix/window_list'; // H3: the slot manager
 import { openErrorWindow } from '../ui/pix/dialog';
-import { Menubar, type MenubarHooks } from '../ui/menubar';
+// R2 (spec 101): the text menubar is replaced by upstream's icon strip.
+import { MainToolbar, type ToolbarHooks } from '../ui/toolbar_main';
+import { buildToolActions } from './tool_actions';
+import { buildViewActions } from './view_actions';
 import { openRailToolbar } from '../ui/pix/toolbar_rail';
 import { openRoadToolbar } from '../ui/pix/toolbar_road';
 import { openLandToolbar } from '../ui/pix/toolbar_land';
@@ -75,7 +78,7 @@ import { LabelsOverlay } from '../ui/labels_overlay';
 import { EffectsLayer } from '../render/effects_layer';
 import { HEIGHT_STEP } from '../render/terrain';
 import {
-  TransparencyState, TransparencyOption, DisplayOption, zoomLevelFor,
+  TransparencyState, TransparencyOption, zoomLevelFor,
 } from '../render/transparency';
 import { applyLayerMode } from '../render/layer_mode';
 import { lodPlanFor, needsTreeRebuild, type LodPlan } from '../render/lod';
@@ -1195,7 +1198,10 @@ async function startGame(sim: Simulation, veil: HTMLElement, visualTier: VisualT
       openDepotPicker: openRoadDepotPicker,
       openBridgePicker: openBridgePickerWindow,
     }));
-  const openWater = (): void => openOnce('water', () => openWaterToolbar(pixMgr, { setTool }));
+  // R2 (spec 101 §5.3): the river row only appears in the scenario editor, as
+  // upstream's river tool does.
+  const openWater = (): void => openOnce('water', () =>
+    openWaterToolbar(pixMgr, { setTool, editorMode: () => sim.state.editorMode }));
   const openHangar = (): void => openOnce('hangar', () => openHangarList(pixMgr, sim));
   const openAir = (): void =>
     openOnce('air', () => openAirToolbar(pixMgr, { setTool, openHangar }));
@@ -1707,22 +1713,16 @@ async function startGame(sim: Simulation, veil: HTMLElement, visualTier: VisualT
     'win.towns': () => gwin['__openTownView']!(),
     'win.stations': () => gwin['__openStationList']!(),
     'win.industries': () => gwin['__openIndustryView']!(),
+    // R2 (spec 101 §4): upstream's four per-type list windows, one opener with
+    // a `VehicleType` filter. The dedupe key carries the type, so all four can
+    // be open at once — which is what four upstream windows means.
+    'win.trains': () => gwin['__openFleet']!(VehType.Train),
+    'win.roadvehs': () => gwin['__openFleet']!(VehType.Road),
+    'win.ships': () => gwin['__openFleet']!(VehType.Ship),
+    'win.aircraft': () => gwin['__openFleet']!(VehType.Aircraft),
     // U5 (spec 51): the settings tree replaces the flat toggle list.
     'win.settings': openSettingsTreeWindow,
     'win.help': () => openOnce('w-help', () => openHelp(pixMgr)),
-    'view.map': openSmallmapWindow, // U1: the smallmap is a pix window now
-    'view.rotateCCW': () => cam.snapRotate(-1),
-    'view.rotateCW': () => cam.snapRotate(1),
-    'view.iso': () => cam.toggleIso(),
-    'view.labels': () => { labels.visible = !labels.visible; }, // V2 toggle
-    // V5 (spec 46 §7): the four `_display_opt` label bits, individually.
-    'view.townNames': () => transparency.toggleDisplay(DisplayOption.ShowTownNames),
-    'view.stationNames': () => transparency.toggleDisplay(DisplayOption.ShowStationNames),
-    'view.signs': () => transparency.toggleDisplay(DisplayOption.ShowSigns),
-    'view.waypointNames': () => transparency.toggleDisplay(DisplayOption.ShowWaypointNames),
-    'view.linkgraph': () => { linkOverlayVisible = !linkOverlayVisible; }, // D4 (spec 68)
-    'view.transparency': openTransparency, // V5 (spec 46 §3)
-    'view.perf': () => perfHud.toggle(),
     'game.save': () => void saveNow(),
     'game.slots': openSaveSlots, // H3 (spec 77)
     'game.menu': () => location.reload(),
@@ -1763,46 +1763,52 @@ async function startGame(sim: Simulation, veil: HTMLElement, visualTier: VisualT
     'win.landinfo': () => gwin['__openLandInfo']!(),
     'win.hotkeys': openHotkeys,
     'win.closeAll': () => pixMgr.closeAll(),
-    'view.zoomIn': () => cam.zoomStep(-1),
-    'view.zoomOut': () => cam.zoomStep(+1),
-    'view.retro': () => toggleRetro(),
-    'view.postfx': () => postfx.toggle(),
-    'view.transparencyReset': () => transparency.resetRestoreAll(),
     // Tools route through the FSM (spec 48 §7) — no keyboard path submits a
-    // command directly any more.
-    'tool.railX': () => setTool('rail', { track: 0 }),
-    'tool.railY': () => setTool('rail', { track: 1 }),
-    'tool.railDepot': () => setTool('rail_depot', { dir: 2 }),
-    'tool.railRemove': () => setTool('rail_remove', { track: 0 }),
-    'tool.terraformUp': () => setTool('terraform', { up: 1 }),
-    'tool.terraformDown': () => setTool('terraform', { up: 0 }),
-    'tool.tree': () => setTool('tree'),
-    'tool.clear': () => setTool('clear'),
-    'tool.cancel': () => toolController.cancel(),
+    // command directly any more. The `tool.*` table lives in `tool_actions.ts`
+    // (R2), merged in below.
+    'win.paymentrates': () => openOnce('paymentrates', () =>
+      openGraph(pixMgr, 'Cargo Payment Rates', () => ({ series: paymentRateSeries() }))),
+    'win.console': () => textWindows.openConsole(),
     'ui.palette': () => palette.toggle(),
     'debug.demoLine': () => buildDemoLine(),
     'debug.coverage': () => coverageDemo(),
   };
-  // V5's 9 transparency + 8 invisibility toggles, generated to match the spec
-  // table's generated ids (commands_table.ts `transparencySpecs`).
-  for (let i = 0; i < 9; i++) {
-    actions[`transparency.${i}`] = (): void => transparency.toggleTransparency(i as TransparencyOption);
-    if (i < 8) {
-      actions[`invisibility.${i}`] = (): void =>
-        transparency.toggleInvisibilityWithTransparency(i as TransparencyOption);
-    }
-  }
-  // The menubar only ever activates the ids in its own model, but it fails loud
-  // on a missing hook, so hand it the whole map.
-  const menubarHooks: MenubarHooks = actions;
-  const menubar = new Menubar(container!, menubarHooks, {
+  Object.assign(actions, buildToolActions({
+    setTool,
+    cancelTool: () => toolController.cancel(),
+    openFundIndustry: openFundIndustryWindow,
+    openRoadToolbar: openRoad,
+  }), buildViewActions({
+    transparency,
+    snapRotate: (d) => cam.snapRotate(d),
+    toggleIso: () => cam.toggleIso(),
+    zoomStep: (d) => cam.zoomStep(d),
+    toggleLabels: () => { labels.visible = !labels.visible; },
+    toggleLinkOverlay: () => { linkOverlayVisible = !linkOverlayVisible; },
+    togglePerfHud: () => perfHud.toggle(),
+    toggleRetro: () => toggleRetro(),
+    togglePostfx: () => postfx.toggle(),
+    openSmallmap: openSmallmapWindow,
+    openTransparencyToolbar: openTransparency,
+  }));
+  // R2 (spec 101 §3): the icon strip dispatches through this same map. It only
+  // activates the ids in its own model, but it fails loud on a missing hook, so
+  // hand it the whole thing.
+  const toolbarHooks: ToolbarHooks = actions;
+  const mainToolbar = new MainToolbar(container!, toolbarHooks, {
     togglePause: () => toolbar.togglePause(),
     cycleSpeed: () => toolbar.cycleSpeed(),
     get: () => ({ paused: toolbar.controls.paused, speed: toolbar.controls.speed }),
     onChange: (cb) => toolbar.onControlsChange(cb),
   });
-  // U8 QA probe: the layout mode the menubar is rendering.
-  (window as unknown as Record<string, unknown>)['__menubarMode'] = (): string => menubar.mode;
+  // U8 QA probe: the layout mode the bar is rendering. Kept under its old name
+  // so the existing drivers keep working across the menubar → toolbar swap.
+  (window as unknown as Record<string, unknown>)['__menubarMode'] = (): string => mainToolbar.mode;
+  (window as unknown as Record<string, unknown>)['__toolbarButtons'] = (): string[] => mainToolbar.buttonIds;
+  // R2: pause/speed live on the Toolbar's control state — the sim itself never
+  // knows it is stopped, the frame loop just stops stepping it (loop.ts:61), so
+  // there is no `sim.paused` for a driver to read. This is the handle instead.
+  (window as unknown as Record<string, unknown>)['__toolbar'] = toolbar;
 
   // ---- U2 (spec 48): hotkey registry, rebinding window, command palette ----
   const hotkeys = new HotkeyRegistry();

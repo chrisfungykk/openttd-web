@@ -60,9 +60,14 @@ export function registerDragCommands(): void {
       Number(cmd.payload['end']),
     );
     const railtype = 0 as RailType;
-    // A single tile uses the toolbar-selected piece; a line derives from the axis.
+    // A single tile uses the toolbar-selected piece; a line derives from the
+    // axis. R2 (spec 101 §5.1): under autorail (`auto`) even a single tile takes
+    // the axis, which for a zero-length drag is X — the same first piece
+    // upstream's HT_RAIL draws before the drag has a direction. Absent from
+    // older replays, where it reads 0 and the behaviour is unchanged.
+    const auto = Number(cmd.payload['auto'] ?? 0) !== 0;
     const track: Track =
-      tiles.length <= 1
+      tiles.length <= 1 && !auto
         ? ((Number(cmd.payload['track'] ?? 0)) as Track)
         : horizontal
           ? Track.X

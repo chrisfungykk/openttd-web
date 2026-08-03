@@ -788,7 +788,22 @@ export function createWindowRegistry(
     // UI2: Fleet / vehicle list across all vehicle types.
     // UI-I1: provider re-walks every manager (profits/states tick live).
     // UI-I3: scrollable list; a row click opens that train's details pane.
-    __openFleet: (): void => {
+    /**
+     * R2 (spec 101 §4): upstream has four windows — `WC_TRAINS_LIST`,
+     * `WC_ROADVEH_LIST`, `WC_SHIPS_LIST`, `WC_AIRCRAFT_LIST` — all instances of
+     * one `VehicleListWindow` (vehicle_gui.cpp) parameterised by `VehicleType`,
+     * and the icon toolbar gives each its own button. Ours is one window whose
+     * snapshot already tags every row with `kind`, so the four buttons pass a
+     * filter into the same opener.
+     *
+     * The `openOnce` key carries the filter, so the four can be open at once —
+     * which is what "four upstream windows" means. No argument keeps the
+     * cross-type list that has existed since UI2; upstream has no equivalent
+     * but the palette and the hotkey table already name it.
+     */
+    __openFleet: (typeFilter?: number): void => {
+      const KINDS = ['train', 'road', 'ship', 'aircraft'] as const;
+      const only = typeFilter === undefined ? null : KINDS[typeFilter] ?? null;
       // pU (GAP_SCREENS row 3): the list gains upstream's sort / sort-order /
       // group-by / cargo-filter controls (vehicle_gui.cpp WID_VL_*). All pure
       // presentation over a row snapshot — the sim is only read.
@@ -849,7 +864,7 @@ export function createWindowRegistry(
             model: ac.spec.id, lateness: ac.latenessCounter,
           });
         }
-        return out;
+        return only === null ? out : out.filter((v) => v.kind === only);
       };
 
       const provider = (): string[] => {
@@ -862,11 +877,13 @@ export function createWindowRegistry(
       const cargoOptions = (): string[] =>
         [...new Set(snapshot().map((v) => v.cargo).filter(Boolean))].sort();
 
-      openOnce('fleet', () => openListWindow(pixMgr, provider, {
-        title: 'Vehicle List',
+      const TITLES = ['Trains', 'Road Vehicles', 'Ships', 'Aircraft'] as const;
+      const key = only === null ? 'fleet' : `fleet:${only}`;
+      openOnce(key, () => openListWindow(pixMgr, provider, {
+        title: typeFilter === undefined ? 'Vehicle List' : TITLES[typeFilter] ?? 'Vehicle List',
         width: 340,
         visibleRows: 12,
-        persistKey: 'fleet',
+        persistKey: key,
         controls: [
           // WID_VL_SORT_BY_PULLDOWN
           { text: () => `Sort: ${VEHICLE_SORT_NAMES[sortBy]}`, width: 132,

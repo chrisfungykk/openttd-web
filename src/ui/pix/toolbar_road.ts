@@ -39,6 +39,9 @@ export function openRoadToolbar(
       row([tb(40, '1-way ↻', 90)]),
       label(str('STR_BRIDGE_TUNNEL'), { minHeight: 14 }),
       row([tb(50, 'Bridge', 60), tb(51, 'Tunnel', 60), tb(52, 'Type ↻', 60), tb(53, '⋯', 24)]),
+      // R2 (spec 101 §5.2): `convert_road` shipped in K1 and had no button.
+      label(str('STR_CONVERT'), { minHeight: 14 }),
+      row([tb(60, 'To road', 66), tb(61, 'To tram', 66)]),
     ],
     { space: 2, pad: [3, 3, 3, 3] },
   );
@@ -66,6 +69,9 @@ export function openRoadToolbar(
   win.onClick(52, () => {
     bridgeType = (bridgeType + 1) % 12; // BRIDGE_SPECS tiers
   });
+  // RoadType.Road = 0, Tram = 1 (sim/road.ts) — the command's `rtt` field.
+  win.onClick(60, () => hooks.setTool('convert_road', { rtt: 0 }));
+  win.onClick(61, () => hooks.setTool('convert_road', { rtt: 1 }));
   // U3 (spec 49): the real picker windows.
   win.onClick(14, () => hooks.openDepotPicker?.());
   win.onClick(53, () => hooks.openBridgePicker?.());

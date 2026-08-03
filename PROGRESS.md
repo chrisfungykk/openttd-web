@@ -7923,3 +7923,94 @@ produced them.
 **Gates:** `npm test` 3590/3590 (224 files + the new one) · determinism 3/3 ·
 typecheck, lint, build clean. No save bump, no sim change, no determinism
 impact.
+
+### R2 — Icon toolbar parity (2026-08-03, tag `v1.1.0-r2`)
+
+The text menubar is gone. In its place is upstream's strip of **30 icon
+buttons**, in upstream's order, because that order is load-bearing: pause is
+always leftmost, the four vehicle lists are always adjacent, the six build tools
+are always the same slots. A player who knows OpenTTD knows where to click
+without reading, and the four text dropdowns — Build / Windows / View / Game —
+reached everything while looking like a different game.
+
+`docs/spec/101-toolbar-parity.md` records the arrangement
+(`toolbar_widget.h:14`, arranged `toolbar_gui.cpp:1772-1803`), each button's
+dropdown contents with its upstream `file:line`, and the four deviations, each
+one a decision rather than a discovery:
+
+1. **Group gaps.** Upstream's flat strip reads clearly at its fixed 22px sprite
+   grid; at our 30px hit targets on a wide browser window it reads as a wall. The
+   five gaps are CSS margin only — no button moves relative to its neighbours, so
+   the positional memory the parity exists to serve is intact.
+2. **Per-company submenus collapse to the local company.** `PopupMainCompanyToolbMenu`
+   builds a row per company; we have one until R6 brings the multiplayer company
+   model, and a one-row dropdown is a worse click than the action itself.
+3. **No `WID_TN_SWITCH_BAR`.** Upstream pages the strip in two because a fixed
+   SDL window cannot scroll. A browser can, so the strip scrolls and every button
+   stays one gesture away instead of two.
+4. **Right-click opens a dropdown, left-click runs the action.** Upstream's
+   buttons open the menu on press; a button whose only behaviour was a dropdown
+   would be a dead target for the obvious gesture.
+
+**Dispatch adds no second path.** Every button and menu entry resolves to an id
+in the existing `CommandActions` map — the same map that already feeds the hotkey
+registry and the command palette — and the constructor throws at boot on a
+missing hook, `menubar.ts:55`'s precedent and the net that would have caught
+Q10's unregistered `rename_vehicle` on a click that silently did nothing. Twenty
+new ids joined `commands_table.ts` rather than living only in `main.ts`, because
+U2's rule is that one table is the source of truth for all three surfaces; the
+cross-check is a test.
+
+**Four folded-in gaps, each a button on a toolbar this phase was already
+rewriting:**
+
+- **Autorail was a lie.** `toolbar_rail.ts:57` bound the "Auto" button to
+  `setTool('rail', {track:0})` — it silently built straight X-axis track.
+  Upstream's `HT_RAIL` takes the piece from the drag's dominant axis per tile,
+  which `place.ts`'s `lineAuto` and `drag.ts`'s `build_rail_line` were *already*
+  computing for multi-tile drags. So autorail was never a missing command, only
+  a missing flag: `auto: 1` says "take the axis even for one tile".
+- **`convert_road`** has been registered since K1 (`commands/objects.ts:101`)
+  with no button anywhere. It has one now, next to convert-rail.
+- **`build_aqueduct`** (`commands/water.ts:26`) likewise, on the water toolbar;
+  **`build_river`** joins it, editor-gated as it is upstream.
+- **`build.editor`** was palette-only — the action existed and nothing bound it.
+  `Ctrl+E`. (`tool.railAuto` took digit 5, upstream's own `autorail` binding; the
+  two debug scenes moved up one, which is the right way round for a number key.)
+
+The **road waypoint button is deliberately not here**: it needs
+`CmdBuildRoadWaypoint`, which does not exist yet. That is R5, and the button
+lands with the command rather than ahead of it.
+
+**A real bug, found only on-device.** The dropdowns were correct in the DOM —
+right entries, right height, `getBoundingClientRect` reporting 233px — and
+completely invisible. The strip scrolls horizontally, and CSS cannot clip one
+axis without clipping the other: `overflow-x: auto` makes `overflow-y: auto`
+too, so every menu was cropped to the strip's 30px height. Menus now live on the
+toolbar rather than inside the scroll container and are positioned at open time.
+The first fix then produced a second bug worth recording — clearing the inline
+`left` let the stylesheet's `left: 0` back in, and an absolutely positioned box
+with *both* offsets resolved stretches between them, so a right-flipped menu
+became a 900px band instead of moving. It sets `left: auto`.
+
+Neither would have been caught by a structural assertion, which is why
+`tools/qa-r2.mjs` (19 checks) asserts *rendered geometry*: on screen, under its
+own button, inside the viewport, the width it should be, and with no scrolling
+ancestor between it and the toolbar. `test/ui/toolbar_parity.test.ts` (14 tests)
+keeps the order and the dispatch surface honest as pure data.
+
+**Also retired:** `menubar.ts`, `menubar_model.ts` and their test, plus ~90 lines
+of dead CSS — the U1-era `.ottd-toolbar` block had no remaining callers either.
+`main.ts` went back over its 2400-line structure cap, so the `tool.*` and
+`view.*` action tables became `tool_actions.ts` and `view_actions.ts`; both read
+better as tables than as thirty lines inside a 200-line object literal.
+
+**Gates:** `npm test` 3597/3597 · determinism 3/3 · typecheck, lint, build clean
+· `qa:screenshots` 8/8 · `qa:drivers` 24 drivers · on-device `/browse` verified
+the strip, every dropdown, the four vehicle lists and the pause/speed toggles.
+No sim change, no save bump, no determinism impact.
+
+**One pre-existing flake fixed in passing:** `qa-s4`'s takeover check waited a
+flat 900ms for a command the sim executes on its next tick — on a loaded box, or
+under SwiftShader where the frame loop crawls, that tick can be 1.5s away. It
+polls now. The command was never the problem; the wait was.

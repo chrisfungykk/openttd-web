@@ -117,13 +117,26 @@ export const TOOL_ACTIONS: Record<string, ToolAction> = {
   // --- Rail. B1: single-command drag lines (single click = 1 tile). ---
   rail: {
     method: 'lineAuto',
+    // R2 (spec 101 §5.1): `auto` is autorail — take the track piece from the
+    // drag's dominant axis even for a single tile, instead of the toolbar's
+    // selected piece. Upstream's HT_RAIL does the same; the axis is already
+    // computed by `lineAuto` and by `straightLineTiles`, so autorail is a tool
+    // option rather than a new command. A one-tile drag has no direction yet,
+    // so it falls back to X — which is what upstream draws first too.
     rectEstimate: (s, x0, y0, x1, y1, o) =>
       lineEstimate(s, x0, y0, x1, y1, (st, t, horiz, single) =>
-        st.rail.buildSingleRail(t, 0, (single ? (o.track ?? 0) : horiz ? 0 : 1) as never, false),
+        st.rail.buildSingleRail(
+          t, 0,
+          (single && !o.auto ? (o.track ?? 0) : horiz ? 0 : 1) as never,
+          false,
+        ),
       ),
     rectCommand: (x0, y0, x1, y1, o, toTile) => ({
       type: 'build_rail_line',
-      payload: { start: toTile(x0, y0), end: toTile(x1, y1), track: o.track ?? 0 },
+      payload: {
+        start: toTile(x0, y0), end: toTile(x1, y1),
+        track: o.track ?? 0, auto: o.auto ?? 0,
+      },
     }),
   },
   rail_remove: {
@@ -470,6 +483,28 @@ export const TOOL_ACTIONS: Record<string, ToolAction> = {
     rectCommand: (x0, y0, x1, y1, o) => ({
       type: 'convert_rail',
       payload: { x0, y0, x1, y1, type: o.type ?? 0 },
+    }),
+  },
+  // R2 (spec 101 §5.2): `convert_road` has been registered since K1
+  // (sim/commands/objects.ts:101) and had no button anywhere. `rtt` picks road
+  // (0) or tram (1); the command walks the box and validates ownership.
+  convert_road: {
+    method: 'rect',
+    rectCommand: (x0, y0, x1, y1, o) => ({
+      type: 'convert_road',
+      payload: { x0, y0, x1, y1, rtt: o.rtt ?? 0 },
+    }),
+  },
+  // R2 (spec 101 §5.3): likewise `build_aqueduct` (sim/commands/water.ts:26).
+  // A canal carried over a valley is a line between two ramps, so it drags like
+  // a bridge rather than placing per tile.
+  aqueduct: {
+    method: 'lineAuto',
+    rectEstimate: (s, x0, y0, x1, y1) =>
+      s.tunnelBridge.buildAqueduct(s.map.tileXY(x0, y0), s.map.tileXY(x1, y1), false),
+    rectCommand: (x0, y0, x1, y1, _o, toTile) => ({
+      type: 'build_aqueduct',
+      payload: { start: toTile(x0, y0), end: toTile(x1, y1) },
     }),
   },
   place_industry: {

@@ -54,7 +54,10 @@ export function openRailToolbar(
   // Track pieces map to Track enum 0..5 (X, Y, upper, lower, left, right).
   for (let i = 0; i < 6; i++) win.onClick(i + 1, () => hooks.setTool('rail', { track: i }));
   win.onClick(7, () => hooks.setTool('rail_remove', { track: 0 }));
-  win.onClick(8, () => hooks.setTool('rail', { track: 0 })); // autorail placeholder → straight
+  // R2 (spec 101 §5.1): real autorail. `auto` makes the tool take the track
+  // piece from the drag's dominant axis per tile instead of the selected piece,
+  // which is what upstream's HT_RAIL does — it was a straight-X placeholder.
+  win.onClick(8, () => hooks.setTool('rail', { track: 0, auto: 1 }));
 
   win.onClick(10, () => hooks.setTool('rail_depot', { dir: 0 }));
   win.onClick(11, () => hooks.setTool('rail_depot', { dir: 1 }));

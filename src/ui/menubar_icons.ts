@@ -52,6 +52,17 @@ const GLYPHS: Record<string, string> = {
   // ---- Game items ----
   save: '<path d="M5 3h11l3 3v15H5z"/><path d="M8 3v6h7V3M8 21v-7h8v7"/>', // floppy
   menu: '<path d="M4 6h16M4 12h16M4 18h16"/>', // hamburger
+
+  // ---- R2 (spec 101): main icon-toolbar glyphs ----
+  // Filled shapes read better at 16px than strokes for these six, so they set
+  // their own fill; the shell's stroke is harmless on a filled path.
+  pause: '<rect x="6" y="4" width="4" height="16" rx="1" fill="currentColor" stroke="none"/><rect x="14" y="4" width="4" height="16" rx="1" fill="currentColor" stroke="none"/>',
+  play: '<path d="M7 4l13 8-13 8z" fill="currentColor" stroke="none"/>',
+  fastforward: '<path d="M4 5l8 7-8 7z" fill="currentColor" stroke="none"/><path d="M13 5l8 7-8 7z" fill="currentColor" stroke="none"/>',
+  zoomIn: '<circle cx="11" cy="11" r="6"/><path d="M20 20l-4.5-4.5M11 8.5v5M8.5 11h5"/>',
+  zoomOut: '<circle cx="11" cy="11" r="6"/><path d="M20 20l-4.5-4.5M8.5 11h5"/>',
+  tram: '<rect x="6" y="4" width="12" height="13" rx="2"/><path d="M6 10h12M12 2v2M9 21l1.5-4M15 21l-1.5-4"/>', // tramcar + pole
+  music: '<path d="M9 18V6l11-2v12"/><circle cx="6.5" cy="18" r="2.5"/><circle cx="17.5" cy="16" r="2.5"/>',
 };
 
 /** Wrap a glyph in a 16px svg shell. Unknown id → '' (no icon). */

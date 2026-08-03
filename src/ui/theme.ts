@@ -179,41 +179,15 @@ const CSS = `
   color: var(--ink-faint); font-family: var(--font-mono); font-size: 11px; letter-spacing: .5px; }
 .ottd-foot a { color: var(--cyan); text-decoration: none; }
 
-/* ================= TOP TOOLBAR ================= */
+/* ================= MAIN ICON TOOLBAR (R2 · spec 101) =================
+   Upstream's strip is 30 icon buttons in a fixed order (toolbar_widget.h:14,
+   arranged toolbar_gui.cpp:1772). The five group gaps are ours and are margin
+   only — no button moves relative to its neighbours (spec 101 §1). The
+   dropdown reuses .ottd-menu / .ottd-menuitem below, so a menu opened from an
+   icon is the same object players already saw on the old menubar. */
 .ottd-toolbar {
-  position: absolute; top: 10px; left: 50%; transform: translateX(-50%);
-  display: flex; align-items: center; gap: 4px; z-index: 30;
-  padding: 5px; border-radius: 12px;
-  background: linear-gradient(180deg, #171e27f2, #0f141bf2);
-  border: 1px solid var(--line-2);
-  box-shadow: var(--shadow), inset 0 1px 0 #ffffff08;
-  backdrop-filter: blur(10px) saturate(1.2);
-  font-family: var(--font-sans);
-}
-.ottd-tgroup { display: flex; gap: 3px; padding: 0 4px; }
-.ottd-tgroup + .ottd-tgroup { border-left: 1px solid var(--line); }
-.ottd-tbtn {
-  position: relative; width: 40px; height: 36px; border-radius: 8px;
-  border: 1px solid transparent; background: transparent; color: var(--ink-dim);
-  font-size: 17px; cursor: pointer; display: grid; place-items: center;
-  transition: background .12s, color .12s, border-color .12s;
-}
-.ottd-tbtn:hover { background: var(--bg-3); color: var(--ink); border-color: var(--line); }
-.ottd-tbtn.active { background: var(--go-soft); color: var(--go); border-color: #3fd17a55; }
-.ottd-tbtn[data-tip]::after {
-  content: attr(data-tip); position: absolute; top: calc(100% + 8px); left: 50%;
-  transform: translateX(-50%) translateY(4px); white-space: nowrap;
-  background: #05080c; color: var(--ink); border: 1px solid var(--line-2);
-  font-family: var(--font-mono); font-size: 10.5px; letter-spacing: .5px;
-  padding: 4px 8px; border-radius: 6px; opacity: 0; pointer-events: none;
-  transition: opacity .12s, transform .12s; box-shadow: var(--shadow); z-index: 40;
-}
-.ottd-tbtn:hover[data-tip]::after { opacity: 1; transform: translateX(-50%) translateY(0); }
-
-/* ================= TOP MENU BAR (Phase C · redesigned Phase M) ================= */
-.ottd-menubar {
   position: absolute; top: 0; left: 0; right: 0; height: 40px; z-index: 30;
-  display: flex; align-items: center; gap: 3px; padding: 0 8px;
+  display: flex; align-items: center; padding: 0 6px;
   background: #11161dcc;
   border-bottom: 1px solid var(--line-2);
   box-shadow: 0 6px 24px -10px rgba(0,0,0,.6), inset 0 1px 0 #ffffff0c;
@@ -222,31 +196,70 @@ const CSS = `
   font-family: var(--font-display); font-size: 13px; letter-spacing: .3px;
   user-select: none;
 }
-/* brand mark — pulsing signal dot */
-.ottd-mb-brand { display: flex; align-items: center; padding: 0 8px 0 4px; }
-.ottd-mb-brand .dot {
+.ottd-tb-brand { display: flex; align-items: center; padding: 0 8px 0 4px; flex: 0 0 auto; }
+.ottd-tb-brand .dot {
   width: 9px; height: 9px; border-radius: 50%;
   background: radial-gradient(circle at 35% 35%, var(--go), #157a45);
   box-shadow: 0 0 10px var(--go-soft), 0 0 0 3px #3fd17a12;
   animation: mbpulse 3s ease-in-out infinite;
 }
-@keyframes mbpulse { 0%,100% { opacity: .85; } 50% { opacity: 1; box-shadow: 0 0 16px var(--go), 0 0 0 4px #3fd17a1f; } }
-.ottd-mb-menu {
-  position: relative; display: flex; align-items: center;
-  height: 30px; margin: 0 1px; cursor: pointer;
-  color: var(--ink-dim); border: 0; background: transparent; font: inherit;
+/* The strip scrolls rather than paging (spec 101 §6): a browser can scroll,
+   so WID_TN_SWITCH_BAR's two-page split would cost a gesture for nothing. */
+.ottd-tb-strip {
+  display: flex; align-items: center; flex: 1 1 auto; min-width: 0;
+  overflow-x: auto; overflow-y: visible; scrollbar-width: none;
 }
-.ottd-mb-menu .mb-head-in {
-  display: flex; align-items: center; gap: 7px;
-  padding: 0 11px; height: 30px; border-radius: 8px;
-  transition: background .14s, color .14s, box-shadow .14s;
+.ottd-tb-strip::-webkit-scrollbar { display: none; }
+.ottd-tb-slot { position: relative; flex: 0 0 auto; }
+.ottd-tb-slot.gap { margin-left: 10px; }
+.ottd-tb-slot.gap::before {
+  content: ''; position: absolute; left: -6px; top: 7px; bottom: 7px;
+  width: 1px; background: var(--line);
 }
-.ottd-mb-menu:hover .mb-head-in { color: var(--ink); background: #ffffff0a; box-shadow: inset 0 0 0 1px #ffffff0a; }
-.ottd-mb-menu.open { color: var(--ink); }
-.ottd-mb-menu.open .mb-head-in { background: #ffffff10; box-shadow: inset 0 -2px 0 var(--go), inset 0 0 0 1px #ffffff0d; }
-.ottd-mb-menu .mb-ico { opacity: .85; flex: 0 0 auto; }
-.ottd-mb-menu .mb-chev { opacity: .55; transition: transform .16s ease, opacity .14s; }
-.ottd-mb-menu.open .mb-chev { transform: rotate(180deg); opacity: .9; }
+.ottd-tb-btn {
+  display: grid; place-items: center; position: relative;
+  width: 30px; height: 30px; margin: 0 1px; padding: 0;
+  border: 0; border-radius: 7px; background: transparent;
+  color: var(--ink-dim); cursor: pointer;
+  transition: background .12s, color .12s, box-shadow .12s;
+}
+.ottd-tb-btn:hover { color: var(--ink); background: #ffffff0d; box-shadow: inset 0 0 0 1px #ffffff0a; }
+.ottd-tb-btn.open { color: var(--ink); background: #ffffff14; box-shadow: inset 0 -2px 0 var(--go), inset 0 0 0 1px #ffffff0d; }
+.ottd-tb-btn.active { color: var(--go); background: var(--go-soft); }
+.ottd-tb-btn[data-group="build"] { color: #9fb4c9; }
+.ottd-tb-btn[data-group="build"]:hover { color: var(--ink); }
+/* pause pulses while the game is held, as the old bar's pause chip did */
+.ottd-tb-btn[data-id="tn.pause"].active {
+  background: #f5a62322; color: #f5a623; animation: mbpause 1.4s ease-in-out infinite;
+}
+/* speed multiplier badge on the fast-forward button */
+.ottd-tb-btn .tb-badge {
+  position: absolute; right: -1px; bottom: -1px;
+  font-family: var(--font-mono); font-size: 8.5px; line-height: 1;
+  padding: 1px 2px; border-radius: 4px;
+  background: #0b1016e0; color: var(--ink-faint);
+}
+.ottd-tb-btn.active .tb-badge { color: var(--go); }
+/* a button with a dropdown carries a corner tick */
+.ottd-tb-slot.has-menu .ottd-tb-btn::after {
+  content: ''; position: absolute; right: 3px; top: 3px;
+  border-left: 3px solid transparent; border-top: 3px solid currentColor;
+  opacity: .35;
+}
+.ottd-tb-slot.has-menu .ottd-tb-btn:hover::after { opacity: .7; }
+.ottd-tb-menu { top: 38px; left: 0; min-width: 190px; }
+.ottd-tb-menu.open { display: flex; animation: winpop .12s ease-out both; }
+/* keep the last few dropdowns inside the viewport */
+.ottd-tb-slot:nth-last-child(-n+4) .ottd-tb-menu { left: auto; right: 0; }
+.ottd-toolbar.tb-tablet .ottd-tb-slot.gap { margin-left: 4px; }
+.ottd-toolbar.tb-tablet .ottd-tb-slot.gap::before { display: none; }
+.ottd-toolbar.tb-narrow .ottd-tb-btn { width: 34px; height: 34px; }
+.ottd-toolbar.tb-narrow .ottd-tb-slot.gap { margin-left: 3px; }
+
+/* ============ SHARED DROPDOWN POPUP (Phase C; R2 reuses it) ============
+   The icon toolbar opens the same popup object the old text menubar did,
+   so a menu opened from an icon looks like the menus players already saw.
+   R2 deleted the rest of the menubar CSS with menubar.ts. */
 .ottd-menu {
   position: absolute; top: 42px; left: 0; min-width: 210px; z-index: 41;
   display: none; flex-direction: column; padding: 5px;
@@ -256,7 +269,6 @@ const CSS = `
   backdrop-filter: blur(18px) saturate(1.3);
   -webkit-backdrop-filter: blur(18px) saturate(1.3);
 }
-.ottd-mb-menu.open .ottd-menu { display: flex; animation: winpop .12s ease-out both; }
 .ottd-menuitem {
   display: flex; align-items: center; gap: 10px;
   padding: 0 10px; height: 30px; border-radius: 7px; cursor: pointer;
@@ -272,23 +284,6 @@ const CSS = `
   border: 1px solid var(--line); border-radius: 5px; padding: 1px 6px; background: #00000030;
 }
 .ottd-menusep { height: 1px; margin: 5px 10px; background: var(--line); }
-/* right-side direct controls (pause / speed) — joined segmented group */
-.ottd-mb-ctl {
-  display: flex; align-items: stretch; margin-left: auto;
-  border: 1px solid var(--line); border-radius: 8px; overflow: hidden; background: #00000026;
-}
-.ottd-mb-ctl .ottd-mb-btn {
-  height: 28px; min-width: 34px; padding: 0 10px; border: 0; border-radius: 0;
-  background: transparent; color: var(--ink-dim);
-  font: inherit; font-size: 12px; cursor: pointer; display: grid; place-items: center;
-  transition: background .12s, color .12s;
-}
-.ottd-mb-ctl .ottd-mb-btn + .ottd-mb-btn { border-left: 1px solid var(--line); }
-.ottd-mb-ctl .ottd-mb-btn:hover { color: var(--ink); background: #ffffff0a; }
-.ottd-mb-ctl .pause.paused { background: #f5a62322; color: #f5a623; animation: mbpause 1.4s ease-in-out infinite; }
-@keyframes mbpause { 0%,100% { background: #f5a62318; } 50% { background: #f5a6233a; } }
-.ottd-mb-ctl .speed { font-family: var(--font-mono); min-width: 40px; letter-spacing: .5px; }
-.ottd-mb-ctl .speed.active { background: var(--go-soft); color: var(--go); }
 
 /* ================= BOTTOM STATUS BAR ================= */
 .ottd-status {
@@ -376,33 +371,17 @@ const CSS = `
 
 /* ================= RESPONSIVE (U8, spec 54 §4) ================= */
 /* The bar carries its mode as a class (set from JS at the same breakpoints the
- * pure layoutMode classifier uses), so there is one menu tree and CSS decides
- * how it presents. */
-.ottd-mb-burger {
-  display: none; background: transparent; border: 1px solid var(--line-2);
-  color: var(--ink); border-radius: 8px; cursor: pointer;
-  font-size: 16px; line-height: 1; padding: 6px 10px; margin-left: 4px;
-}
-/* Tablet: icons only — the labels go, the menus stay. */
-.ottd-menubar.mb-tablet .mb-head-lbl { display: none; }
-.ottd-menubar.mb-tablet .ottd-mb-menu { padding: 6px 8px; }
-/* Narrow: the menu heads move into a sheet behind the hamburger. */
-.ottd-menubar.mb-collapsed .ottd-mb-burger { display: block; }
-.ottd-menubar.mb-collapsed .ottd-mb-menu { display: none; }
-.ottd-menubar.mb-collapsed.mb-sheet-open .ottd-mb-menu {
-  display: flex; width: 100%;
-}
-.ottd-menubar.mb-collapsed.mb-sheet-open {
-  flex-wrap: wrap; align-items: stretch;
-}
-.ottd-menubar.mb-collapsed .ottd-mb-ctl { margin-left: auto; }
+ * pure layoutMode classifier uses), so there is one tree and CSS decides how it
+ * presents. R2 removed the hamburger sheet along with the text menubar: the
+ * icon strip scrolls rather than collapsing (spec 101 §6), so every button
+ * stays one gesture away at every width. */
 /* The status bar drops its least-important segment first. */
 @media (max-width: 1099px) { .ottd-status .fps { display: none; } }
 @media (max-width: 699px) { .ottd-status .co { display: none; } }
 /* Touch targets: a finger needs more than a 16px button. */
 @media (pointer: coarse) {
   .ottd-btn { padding: 12px 16px; }
-  .ottd-mb-btn { min-height: 38px; }
+  .ottd-tb-btn { width: 38px; height: 38px; }
   .ottd-hint { right: 8px; left: 8px; width: auto; }
 }
 

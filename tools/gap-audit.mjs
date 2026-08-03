@@ -87,7 +87,7 @@ const ALIASES = {
  * going stale is visible, whereas a substring match going stale is silent.
  */
 export const WINDOWS = {
-  WC_MAIN_TOOLBAR: 'src/ui/menubar.ts',
+  WC_MAIN_TOOLBAR: 'src/ui/toolbar_main.ts', // R2: the icon strip replaced menubar.ts
   WC_STATUS_BAR: 'src/ui/toolbar.ts',
   WC_SMALLMAP: 'src/ui/pix/window_smallmap.ts',
   WC_ERRMSG: 'src/ui/pix/dialog.ts',

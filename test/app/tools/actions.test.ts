@@ -12,7 +12,30 @@ describe('TOOL_ACTIONS command payloads', () => {
   it('rail drag → build_rail_line (start/end via toTile)', () => {
     expect(TOOL_ACTIONS.rail!.rectCommand!(3, 5, 7, 5, { track: 2 }, toTile)).toEqual({
       type: 'build_rail_line',
-      payload: { start: 503, end: 507, track: 2 },
+      // R2 (spec 101 §5.1): `auto` carries the autorail flag. Off here, so the
+      // selected track piece stands — which is the behaviour that shipped.
+      payload: { start: 503, end: 507, track: 2, auto: 0 },
+    });
+  });
+
+  it('autorail drag sets the flag the line command reads', () => {
+    expect(TOOL_ACTIONS.rail!.rectCommand!(3, 5, 7, 5, { track: 2, auto: 1 }, toTile)).toEqual({
+      type: 'build_rail_line',
+      payload: { start: 503, end: 507, track: 2, auto: 1 },
+    });
+  });
+
+  it('convert_road drag → convert_road over the box (R2, spec 101 §5.2)', () => {
+    expect(TOOL_ACTIONS.convert_road!.rectCommand!(3, 5, 7, 9, { rtt: 1 }, toTile)).toEqual({
+      type: 'convert_road',
+      payload: { x0: 3, y0: 5, x1: 7, y1: 9, rtt: 1 },
+    });
+  });
+
+  it('aqueduct drag → build_aqueduct between the ramps (R2, spec 101 §5.3)', () => {
+    expect(TOOL_ACTIONS.aqueduct!.rectCommand!(3, 5, 7, 5, {}, toTile)).toEqual({
+      type: 'build_aqueduct',
+      payload: { start: 503, end: 507 },
     });
   });
 

@@ -178,8 +178,18 @@ async function main() {
   if (yes) {
     const cash = await ev(`window.sim.state.companies.get(0).money`);
     await clickAt(yes.x + yes.w / 2, yes.y + yes.h / 2);
-    await sleep(900);
-    const gone = await ev(`window.sim.state.companies.get(1) === null ? 1 : 0`);
+    // R2: this was a flat 900ms sleep, and it was the flakiest check in the
+    // suite — the click enqueues `buy_company` onto the command stream, which
+    // the sim executes on its next tick, and on a loaded box (or under
+    // SwiftShader, where the frame loop crawls) the next tick can be a second
+    // and a half away. The command was never the problem; the wait was. Poll
+    // for the effect instead, so a slow frame costs time rather than a failure.
+    let gone = 0;
+    for (let i = 0; i < 30; i++) {
+      gone = await ev(`window.sim.state.companies.get(1) === null ? 1 : 0`);
+      if (gone === 1) break;
+      await sleep(200);
+    }
     check('the bought company is dissolved', gone === 1, `gone=${gone}`);
     const after = await ev(`window.sim.state.companies.get(0).money`);
     check('the buyer paid the frozen price and took the balance',
