@@ -25,7 +25,7 @@ import { Ship, Aircraft, bumpWaterAirIds, type WaterAirManagerState } from './wa
 import { ROAD_ENGINES } from './data/road_engines';
 import { SHIP_ENGINES, AIRCRAFT_ENGINES } from './data/water_air_engines';
 import { DEFAULT_GROUP, type GroupManagerState } from './groups';
-import { Company } from './companies';
+import { Company, defaultCompanySettings, type CompanySettings } from './companies';
 import type { AutoreplaceSettings, EngineRenew } from './autoreplace';
 import type { DisasterManagerSave } from './disasters';
 
@@ -86,7 +86,12 @@ import type { DisasterManagerSave } from './disasters';
 // from the same save — the failure that found this. Pre-v15 saves load with
 // both false, so an old town may build one more of each; the alternative is a
 // tile scan per town on every load, and this is the harmless direction.
-export const SAVE_VERSION = 15;
+// v16 (R5, spec 103): the last sim command gaps. New persisted state: the nine
+// per-company `CompanySettings` (§3), road waypoints as a third `kind` (§1), and
+// a pending ship/aircraft depot order (§4). All additive — a v15 save loads with
+// the global defaults, no road waypoints and no depot orders, which is exactly
+// the state it was saved in.
+export const SAVE_VERSION = 16;
 /** Oldest save version this build can load. */
 const MIN_SAVE_VERSION = 4;
 
@@ -259,6 +264,8 @@ interface SaveData {
       bankruptValue: number; bankruptTimeout: number;
       /** K4: quarters left before another exclusive engine preview (absent = 0). */
       blockPreview?: number | undefined;
+      /** R5 (v16): the nine per-company settings; absent in pre-v16 saves. */
+      settings?: Partial<CompanySettings> | undefined;
       ledger: { cur: EconomyEntry; old: EconomyEntry[]; numValid: number; valueHistory: number[]; perfHistory: number[] };
     }[];
   } | undefined;
@@ -459,6 +466,9 @@ export function saveGame(sim: Simulation): Uint8Array {
       stopped: sh.stopped,
       ...manageFields(sh),
       refitCargo: sh.refitCargo,
+      // R5 (v16, spec 103 §4): a pending goto-depot order. Written only when
+      // one exists, so an untouched ship keeps the older shape.
+      depotOrderTile: sh.depotOrderTile ?? undefined,
     })),
     aircraft: [...s.waterAir.aircraft.values()].map((ac) => ({
       id: ac.id,
@@ -500,6 +510,8 @@ export function saveGame(sim: Simulation): Uint8Array {
       timetableStart: ac.timetableStart,
       timetableStarted: ac.timetableStarted,
       ...manageFields(ac),
+      // R5 (v16, spec 103 §4): a pending hangar order.
+      depotOrderStation: ac.depotOrderStation ?? undefined,
     })),
     stations: [...s.stationManager.stations.values()].map((st) => ({
       id: st.id,
@@ -612,6 +624,11 @@ export function saveGame(sim: Simulation): Uint8Array {
           monthsOfBankruptcy: c.monthsOfBankruptcy, bankruptAsked: c.bankruptAsked,
           bankruptValue: c.bankruptValue, bankruptTimeout: c.bankruptTimeout,
           blockPreview: c.blockPreview || undefined,
+          // R5 (v16, spec 103 §3): the nine per-company settings
+          // `CmdChangeCompanySetting` writes. Pre-v16 saves load the defaults,
+          // which are the same constants the globals hold — so an old save
+          // behaves exactly as it did.
+          settings: { ...c.settings },
           ledger: {
             cur: c.ledger.cur, old: c.ledger.old, numValid: c.ledger.numValid,
             valueHistory: c.ledger.valueHistory, perfHistory: c.ledger.perfHistory,
@@ -823,6 +840,9 @@ export function loadGame(bytes: Uint8Array): Simulation {
     sh.stopped = (shd['stopped'] as boolean) ?? false;
     loadManageFields(sh, shd);
     sh.refitCargo = (shd['refitCargo'] as string | null) ?? null;
+    // R5 (v16): a pre-v16 save has no depot order, which is the state it was
+    // saved in — the service interval simply restarts its countdown.
+    sh.depotOrderTile = (shd['depotOrderTile'] as number | undefined) ?? null;
     s.waterAir.ships.set(sh.id, sh);
   }
 
@@ -864,6 +884,7 @@ export function loadGame(bytes: Uint8Array): Simulation {
     ac.ftaHeading = (acd['ftaHeading'] as number) ?? 1; // AHeading.HANGAR
     ac.stopped = (acd['stopped'] as boolean) ?? false;
     loadManageFields(ac, acd);
+    ac.depotOrderStation = (acd['depotOrderStation'] as number | undefined) ?? null;
     s.waterAir.aircraft.set(ac.id, ac);
   }
 
@@ -1031,6 +1052,9 @@ export function loadGame(bytes: Uint8Array): Simulation {
       c.bankruptValue = cd.bankruptValue;
       c.bankruptTimeout = cd.bankruptTimeout;
       c.blockPreview = cd.blockPreview ?? 0;
+      // R5 (v16): pre-v16 saves keep the defaults, which match the globals
+      // these settings were before they were per-company.
+      c.settings = { ...defaultCompanySettings(), ...(cd.settings ?? {}) };
       c.ledger.cur = cd.ledger.cur;
       c.ledger.old = cd.ledger.old;
       c.ledger.numValid = cd.ledger.numValid;

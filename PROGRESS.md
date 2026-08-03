@@ -8213,3 +8213,87 @@ verified both tiers: eleven distinct house types on one map (was ~4), six houses
 mid-construction, every house tile carrying random bits, a 2×2 stadium placed as
 four consecutive ids, and lane markings, kerbs and street trees visible in the
 3D tier. Render-only — no sim change, no save bump, no determinism impact.
+
+### R5 — Sim command gaps (2026-08-03, tag `v1.1.0-r5`, save v16)
+
+R1's audit named nine upstream commands with no counterpart here. Six are out of
+scope by design and stay that way — `CmdChangeBankBalance`, `CmdCreateSubsidy`
+and `CmdCustomNewsItem` are GS-only; `CmdCompanyCtrl` and
+`CmdCompanyAllowListCtrl` are multiplayer administration (R6); and
+`CmdSetVehicleVisibility` is a client-side preference in `engine_list.ts` rather
+than a command at all. This phase closes the other three, plus two model gaps
+the audit's command-shaped lens could not see.
+
+**Road waypoints.** Rail had an orderable marker and ships had buoys; road
+vehicles had nothing. The interesting part is what a road waypoint *is*: a
+drive-through road stop whose station type says "waypoint" instead of "bus" or
+"truck" (`StationType::RoadWaypoint`, station_type.h:38). That is why
+`CmdBuildRoadWaypoint` sits next to `CmdBuildRailWaypoint` and shares almost
+none of its body — rail consumes existing track and writes `MakeRailWaypoint`,
+road writes `MakeDriveThroughRoadStop` and lays its own road on a bare tile, as
+`CmdBuildRoadStop` does. So the tile encoding is `makeDriveThroughStop` with one
+different `m6`, and the whole feature is 30 lines.
+
+**`clear_order_backup`.** K3 stashes a sold vehicle's orders so a replacement
+built at the same depot inherits them, and nothing could ever discard the stash
+— an order list you meant to be rid of came back on the next purchase. Upstream
+gets two behaviours out of one argument, and the trick is worth recording:
+`tile == 0 ? INVALID_TILE : tile` (order_backup.cpp:135), so passing tile 0
+clears *everything* rather than clearing tile 0. Tile 0 is the map corner and
+never holds a depot, which is what makes the overload safe.
+
+**Per-company settings.** `CmdChangeCompanySetting` writes one of nine fields —
+four autorenew flags and five service-interval defaults — and we already had
+every one of them, as *globals* (pY `autoreplace.ts`, pV `vehicle_manage.ts`).
+What was missing is the per-company dimension, which is the entire content of
+the command. `CompanySettings` now lives on `Company`, defaulted from the same
+constants the globals hold, so a single-company game computes identically.
+Upstream resolves the setting name through its settings table and returns
+`CMD_ERROR` for an unknown one; an explicit nine-name allowlist is the same
+guarantee without a settings registry.
+
+**Ship and aircraft depot orders.** `serviceInterval` has been saved on both
+types since pV, and Q4 (spec 96 §5) shipped a stopgap that serviced a vehicle
+*where it stood* — saying plainly that the real thing needs "a depot-order model
+these two types do not have". This adds the model: a pending order routes a ship
+to the nearest ship depot and a plane to the nearest airport **that has a
+hangar**, and arrival is what services it.
+
+The hangar check is not a detail: `Airport::HasHangar()` is
+`!GetSpec()->depots.empty()`, and `table/airport_movement.h` has a
+`_airport_depots_*` table for every type **except the Heliport**. A plane sent to
+a Heliport would have nowhere to be serviced, so upstream downgrades the order
+rather than issuing it (aircraft_cmd.cpp:428). When no depot is reachable at
+all, the Q4 in-place servicing becomes the documented fallback rather than the
+behaviour.
+
+**Bay-stop registration — the gap the audit could not see.** Upstream's
+`CmdBuildRoadStop` finds *or creates* the station once (`BuildStationPart`,
+station_cmd.cpp:687) and then adds every tile of the area to it, so two adjacent
+bay stops are one station with two stops. Ours called `register([tile])` per
+stop, giving two stations with two names and two catchments. No command was
+missing; the registration was wrong. `registerOrJoin` extends an adjacent
+station of the same owner instead — narrower than upstream in the ways we are
+narrower everywhere (adjacency only, no `distant_join` setting, no
+station-spread rectangle), which are existing deferrals rather than new ones.
+
+**Save v16**: the nine per-company settings, road waypoints as a third
+`kind`, and a pending ship/aircraft depot order. All additive — a v15 save loads
+with global defaults, no road waypoints and no depot orders, which is exactly
+the state it was saved in.
+
+**Determinism.** Additive commands change nothing in an existing replay, but the
+bay-stop change does alter which `Station` a tile belongs to, and station ids are
+hashed — so a replay that builds two adjacent bay stops *would* differ. That is
+why this phase still proved two-run agreement rather than assuming it: 7/7 across
+three fresh processes.
+
+`test/sim/command_gaps_r5.test.ts` (21 tests) covers all five, including the
+tile-0 overload, the nine-name round trip with upstream's clamps, the Heliport
+exclusion, and adjacent-versus-distant stop joining.
+
+**The audit now reads 6 open, all six the out-of-scope ones.** Every command gap
+that was a real gameplay gap is closed.
+
+**Gates:** `npm test` 3649/3649 · determinism 7/7 across three fresh processes ·
+typecheck, lint, build clean. Save v16.

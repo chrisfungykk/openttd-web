@@ -172,6 +172,36 @@ export function makeDriveThroughStop(
   map.m8[t] = 0;
 }
 
+/**
+ * `StationType::RoadWaypoint` (station_type.h:38) — R5, spec 103 §1.
+ *
+ * A road waypoint is a drive-through road stop whose station type says
+ * "waypoint" instead of "bus" or "truck", so it shares the tile encoding with
+ * `makeDriveThroughStop` above and differs only in `m6`. That is exactly how
+ * upstream builds it: `CmdBuildRoadWaypoint` (waypoint_cmd.cpp:429) calls
+ * `MakeDriveThroughRoadStop(..., StationType::RoadWaypoint, ...)`.
+ */
+export const STATION_TYPE_ROAD_WAYPOINT = 8;
+
+export function makeRoadWaypoint(
+  map: GameMap, t: number, wid: number, axis: number, owner = 1,
+): void {
+  map.setTileType(t, TileType.Station);
+  map.m1[t] = owner;
+  map.m2[t] = wid;
+  map.m3[t] = 0;
+  map.m4[t] = 0;
+  map.m5[t] = 4 + (axis & 1); // drive-through, low bit = axis
+  map.m6[t] = STATION_TYPE_ROAD_WAYPOINT << 3;
+  map.m7[t] = 0;
+  map.m8[t] = 0;
+}
+
+export function isRoadWaypointTile(map: GameMap, t: number): boolean {
+  if (map.getTileType(t) !== TileType.Station) return false;
+  return ((map.m6[t]! >> 3) & 0xf) === STATION_TYPE_ROAD_WAYPOINT;
+}
+
 export function isDriveThroughStop(map: GameMap, t: number): boolean {
   if (map.getTileType(t) !== TileType.Station) return false;
   const st = (map.m6[t]! >> 3) & 0xf;

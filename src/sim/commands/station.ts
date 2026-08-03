@@ -31,6 +31,21 @@ export function registerStationCommands(): void {
     if (res.ok) state.spend(res.cost);
   });
 
+  /**
+   * R5 (spec 103 §1): `CmdBuildRoadWaypoint` (waypoint_cmd.cpp:342). The last
+   * of the three genuinely-open gameplay commands the R1 audit named — road
+   * vehicles had no orderable marker at all, while rail had one and ships had
+   * buoys.
+   */
+  registerCommand('build_road_waypoint', (state, cmd) => {
+    const res = state.stationManager.buildRoadWaypoint(
+      Number(cmd.payload['tile']),
+      Number(cmd.payload['axis'] ?? 0),
+      true,
+    );
+    if (res.ok) state.spend(res.cost);
+  });
+
   registerCommand('build_buoy', (state, cmd) => {
     const res = state.stationManager.buildBuoy(Number(cmd.payload['tile']), true);
     if (res.ok) state.spend(res.cost);

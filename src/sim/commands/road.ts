@@ -12,6 +12,7 @@ import { makeClear, ClearGround } from '../clear';
 import {
   RATING_ROAD_DOWN_STEP_INNER, RATING_ROAD_DOWN_STEP_EDGE, RATING_ROAD_MINIMUM,
 } from '../town_authority';
+import { CA_BUS } from '../station';
 import type { GameMap } from '../map';
 
 /**
@@ -96,7 +97,14 @@ export function registerRoadCommands(): void {
     const isTruck = cmd.payload['truck'] === 1;
     const dir = Number(cmd.payload['dir'] ?? 0);
     // Bay stop cost: PR_BUILD_STATION_BUS/TRUCK 200 → 150
-    const st = state.stationManager.register([tile]);
+    //
+    // R5 (spec 103 §5): a stop adjacent to an existing station joins it rather
+    // than making a second one. Upstream finds-or-creates the station once
+    // (`BuildStationPart`, station_cmd.cpp:687) and adds every tile of the area
+    // to it, so two adjacent bay stops are one station with two stops; ours
+    // registered per stop, giving two stations with two names and two
+    // catchments. The gap was the registration, never the tile write.
+    const st = state.stationManager.registerOrJoin(tile, CA_BUS);
     makeBayStop(state.map, tile, st.id, isTruck, dir);
     state.spend(state.prices.computeBase(200));
   });
@@ -106,7 +114,8 @@ export function registerRoadCommands(): void {
     const tile = Number(cmd.payload['tile']);
     const isTruck = cmd.payload['truck'] === 1;
     const axis = Number(cmd.payload['axis'] ?? 0) & 1;
-    const st = state.stationManager.register([tile]);
+    // R5: joins an adjacent station, as the bay stop above now does.
+    const st = state.stationManager.registerOrJoin(tile, CA_BUS);
     makeDriveThroughStop(state.map, tile, st.id, isTruck, axis);
     state.spend(state.prices.computeBase(200));
   });

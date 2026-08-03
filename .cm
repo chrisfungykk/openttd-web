@@ -1,53 +1,64 @@
-feat(render): draw what R3 unlocked — town visuals, both tiers (R4)
+feat(sim): close the last real command gaps (R5, spec 103, save v16)
 
-Retro was never missing art. `_town_draw_tile_data` has carried four
-construction stages per house per tile-hash since spec 10 — 1760 rows — and
-houseDraw hardcoded TOWN_HOUSE_COMPLETED, so we drew 440 of them. That looked
-right because it was: with no stage on the tile, upstream's own
-GetHouseBuildingStage short-circuits to 3 too. R3 gave the tile the bits; this
-passes them in, and a house going up finally has scaffolding on it.
+R1's audit named nine upstream commands with no counterpart here. Six are out of
+scope by design — GS-only (CmdChangeBankBalance, CmdCreateSubsidy,
+CmdCustomNewsItem), multiplayer admin (CmdCompanyCtrl, CmdCompanyAllowListCtrl,
+both R6), and one that is a client-side preference rather than a command
+(CmdSetVehicleVisibility). This closes the other three plus two model gaps a
+command-shaped audit could not see.
 
-Worth recording, because it is easy to expect the opposite: TileHash
-(tile_map.h:324) shifts away the low four bits of both coordinates, so the hash
-is constant across any 16x16 block. A terrace of one spec really is one repeated
-sprite upstream too — variety along a street comes from the mix of specs, which
-is what R3 restored. A test expecting per-tile variation would pin a bug.
+Road waypoints. Rail had an orderable marker, ships had buoys, road vehicles had
+nothing. The interesting part is what a road waypoint *is*: a drive-through road
+stop whose station type says "waypoint" rather than "bus"/"truck"
+(StationType::RoadWaypoint, station_type.h:38). That is why
+CmdBuildRoadWaypoint sits beside CmdBuildRailWaypoint and shares almost none of
+its body — rail consumes existing track, road writes MakeDriveThroughRoadStop
+and lays its own road on bare land. So the tile encoding is makeDriveThroughStop
+with one different m6.
 
-3D goes from five archetypes to eleven, keyed on the upstream name first
-(STR_TOWN_BUILDING_NAME_*) because that is what upstream's own art is drawn
-from, with size/population as the fallback for anything unnamed. The five
-buckets were chosen when only ~23 specs could be built and all were 1x1 with
-population > 0; bucketing by population now puts a stadium and an office block
-in one box.
+clear_order_backup. K3 stashes a sold vehicle's orders for a replacement built
+at the same depot, and nothing could discard the stash — an order list you meant
+to be rid of came back on the next purchase. Upstream gets two behaviours from
+one argument: `tile == 0 ? INVALID_TILE : tile` (order_backup.cpp:135), so tile
+0 clears everything rather than clearing tile 0. Tile 0 is the map corner and
+never holds a depot, which is what makes the overload safe.
 
-Three things stop a street looking extruded:
-- height varies by population (sqrt-damped) and by the tile's random-bits byte
-- colour varies per instance via setColorAt, from the same byte. The palette is
-  ours, not ported: every original house leaves random_colour at COLOUR_BEGIN.
-- multi-tile houses draw once from their north tile at their real 2x2
-  footprint. A per-tile loop stacks four stadiums on one stadium; the
-  continuation tiles are skipped by their missing BUILDING_HAS_1_TILE flag.
+Per-company settings. The command writes one of nine fields — four autorenew
+flags, five service-interval defaults — and we had every one of them as
+*globals* (pY autoreplace.ts, pV vehicle_manage.ts). The missing thing was the
+per-company dimension, which is the entire content of the command. Defaults come
+from the same constants, so a single-company game computes identically. Nine
+names as an explicit allowlist: upstream resolves through its settings table and
+returns CMD_ERROR for an unknown one, and this is the same guarantee without a
+settings registry.
 
-That byte is m1 — upstream's random_bits, which R3 started writing and which was
-a hard zero before, so every house of a type was identical in height and colour.
+Ship + aircraft depot orders. serviceInterval has been saved on both types since
+pV, and Q4 shipped a stopgap that serviced a vehicle where it stood, saying it
+needed "a depot-order model these two types do not have". This adds it: routes
+to the nearest ship depot, or the nearest airport *with a hangar*. The hangar
+check is not a detail — Airport::HasHangar() is !GetSpec()->depots.empty(), and
+airport_movement.h has a _airport_depots_* for every type except the Heliport,
+so a plane sent there would have nowhere to be serviced. When nothing is
+reachable, Q4's in-place servicing becomes the documented fallback.
 
-Streets get a centre line and kerbs, instanced against the piece matrices the
-surface already computes. Street trees go on the verge of road tiles that face
-a house, every other tile. Deliberately not sim state: a tree the sim owned
-would be a TileType.Trees tile, blocking the house the town wants to build
-there. They take the map's silhouette family — a tropic town gets palms, not
-cactus.
+Bay-stop registration — the gap the audit could not see. Upstream finds *or
+creates* the station once (BuildStationPart, station_cmd.cpp:687) and adds every
+tile to it, so two adjacent bay stops are one station with two stops. Ours
+called register([tile]) per stop: two stations, two names, two catchments. No
+command was missing; the registration was wrong.
 
-One placement bug caught by a test rather than by eye: the first tree offset put
-it 0.06 units from the lamp post on the same corner, growing through it. It is
-offset across the street axis now.
+Save v16 — settings, road waypoints, depot orders. All additive; a v15 save
+loads with global defaults and none of the new state, which is what it was saved
+with.
 
-main.ts hit its structure cap again, so static-world renderer construction
-became src/app/scene_build.ts.
+Determinism: additive commands change no existing replay, but bay-stop joining
+alters which Station a tile belongs to and station ids are hashed — so a replay
+building two adjacent bay stops would differ. Two-run agreement was proved
+rather than assumed: 7/7 across three fresh processes.
 
-Gates: 3628 tests · determinism 7/7 · typecheck, lint, build clean ·
-qa:screenshots 8/8 · qa:drivers r2 19/19 u1 18/18 · on-device both tiers:
-11 distinct house types on one map (was ~4), 6 mid-construction, every house
-tile carrying random bits, a 2x2 stadium as four consecutive ids. Render-only.
+The audit now reads 6 open, all six the out-of-scope ones.
+
+Gates: 3649 tests · determinism 7/7 across three fresh processes · typecheck,
+lint, build clean.
 
 Co-Authored-By: Claude Fable 5 <noreply@anthropic.com>

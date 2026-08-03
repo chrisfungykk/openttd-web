@@ -34,8 +34,10 @@ import {
 import { DEFAULT_GROUP } from './groups';
 import {
   AIRPORT_SPECS, airportCapacity, airportCatchment, remapLegacyAirportId,
-  SAVE_VERSION_AIRPORT_RENUMBER,
+  SAVE_VERSION_AIRPORT_RENUMBER, airportHasHangar,
 } from './data/airports';
+// R5 (spec 103 §4): ship depot tiles are where a `goto_depot` order routes to.
+import { isShipDepotTile } from './water';
 import { AirportBlocks, BLOCK_AIRPORT_BUSY, BLOCK_NONE, AHeading } from './data/airport_fta';
 // S3 (spec 57): the FTA movement driver.
 import {
@@ -129,6 +131,15 @@ export class Ship {
   name = '';
   /** Service interval + flags (pV; CmdChangeServiceInt). */
   serviceInterval = 0;
+  /**
+   * R5 (spec 103 §4): the tile of a pending `goto_depot` order, or null.
+   *
+   * Upstream keeps this in `current_order` as `OT_GOTO_DEPOT` with
+   * `OrderDepotTypeFlag::Service`; ours is a single field because a ship has
+   * one such order at a time and there is no order *type* on this vehicle to
+   * fold it into yet.
+   */
+  depotOrderTile: number | null = null;
   servintIsCustom = false;
   servintIsPercent = false;
   /** Refitted cargo (pV; CmdRefitVehicle). Null = the spec's default cargo. */
@@ -193,6 +204,8 @@ export class Aircraft {
   name = '';
   /** Service interval + flags (pV; CmdChangeServiceInt). */
   serviceInterval = 0;
+  /** R5 (spec 103 §4): the station id of a pending hangar order, or null. */
+  depotOrderStation: number | null = null;
   servintIsCustom = false;
   servintIsPercent = false;
   /** Vehicle group (pX; group_cmd.cpp:524-551). DEFAULT_GROUP = ungrouped. */
@@ -502,26 +515,137 @@ export class WaterAirManager {
       // Only serviced while at a stop: a ship mid-ocean cannot visit a depot,
       // and pretending otherwise would make the interval meaningless in the
       // other direction.
-      if (days >= ship.serviceInterval && ship.state === VState.AtStop) {
-        this.serviceShip(ship.id);
-        this.sinceService.set(key, 0);
-      } else {
-        this.sinceService.set(key, days);
+      // R5 (spec 103 §4): the real thing. `CheckIfShipNeedsService`
+      // (ship_cmd.cpp:203) issues `MakeGoToDepot(depot, OrderDepotTypeFlag::
+      // Service)` toward the nearest depot; arrival at that depot is what
+      // services the ship. Q4's stopgap serviced it wherever it stood, and said
+      // so — this replaces that with a routed order.
+      if (days >= ship.serviceInterval) {
+        const depot = this.nearestShipDepot(ship);
+        if (depot !== null) {
+          ship.depotOrderTile = depot;
+          // Arrival is what completes it (see `arriveAtDepot`); until then the
+          // counter keeps running, as upstream's does.
+          this.sinceService.set(key, days);
+          continue;
+        }
+        // No depot reachable: upstream drops the order rather than leaving a
+        // dangling one, and a ship with nowhere to go is serviced where it is —
+        // which is the Q4 behaviour, now the documented fallback.
+        ship.depotOrderTile = null;
+        if (ship.state === VState.AtStop) {
+          this.serviceShip(ship.id);
+          this.sinceService.set(key, 0);
+          continue;
+        }
       }
+      this.sinceService.set(key, days);
     }
 
     for (const plane of this.aircraft.values()) {
       if (plane.serviceInterval <= 0) continue;
       const key = this.serviceKey('air', plane.id);
       const days = (this.sinceService.get(key) ?? 0) + 1;
-      // A plane is serviced in its hangar, which is where it sits at a stop.
-      if (days >= plane.serviceInterval && plane.state === VState.AtStop) {
-        this.serviceAircraft(plane.id);
-        this.sinceService.set(key, 0);
-      } else {
-        this.sinceService.set(key, days);
+      if (days >= plane.serviceInterval) {
+        // `CheckIfAircraftNeedsService` (aircraft_cmd.cpp:428) will only send a
+        // plane to an airport that **has a hangar** — a Heliport has none, and
+        // a plane ordered there would have nowhere to be serviced.
+        const hangar = this.nearestHangar(plane);
+        if (hangar !== null) {
+          plane.depotOrderStation = hangar;
+          this.sinceService.set(key, days);
+          continue;
+        }
+        plane.depotOrderStation = null;
+        if (plane.state === VState.AtStop) {
+          this.serviceAircraft(plane.id);
+          this.sinceService.set(key, 0);
+          continue;
+        }
       }
+      this.sinceService.set(key, days);
     }
+  }
+
+  /**
+   * `FindClosestShipDepot` (ship_cmd.cpp:212) — the nearest ship-depot tile,
+   * by Manhattan distance from the ship's current tile.
+   *
+   * Upstream measures a pathfinder distance capped by
+   * `maximum_go_to_depot_penalty`; ours has no ship pathfinder cost model, so
+   * this is straight-line with no cap. A ship that cannot actually reach the
+   * depot will simply never arrive, and the fallback above services it in
+   * place — the same outcome upstream reaches by returning `nullptr`.
+   */
+  private nearestShipDepot(ship: { path: number[]; pathIdx: number }): number | null {
+    const from = ship.path[ship.pathIdx] ?? ship.path[0];
+    if (from === undefined) return null;
+    let best: number | null = null;
+    let bestD = Infinity;
+    for (const t of this.shipDepotTiles) {
+      const d = Math.abs(this.map.tileX(t) - this.map.tileX(from))
+        + Math.abs(this.map.tileY(t) - this.map.tileY(from));
+      if (d < bestD) { bestD = d; best = t; }
+    }
+    return best;
+  }
+
+  /** The nearest airport station that has a hangar (aircraft_cmd.cpp:428). */
+  private nearestHangar(plane: { destStation?: number | undefined }): number | null {
+    for (const [station, type] of this.airportType) {
+      if (!airportHasHangar(type)) continue;
+      // With one airport the nearest is the only one; with several, prefer the
+      // plane's own destination, which is where it is already heading.
+      if (plane.destStation === station) return station;
+    }
+    for (const [station, type] of this.airportType) {
+      if (airportHasHangar(type)) return station;
+    }
+    return null;
+  }
+
+  /**
+   * R5: the ship-depot tiles on the map, rebuilt on demand.
+   *
+   * Kept as a lazily-filled list rather than a map scan per service check —
+   * `advanceServiceDay` runs per vehicle per day, and a full map walk there
+   * would be the most expensive thing in the tick for a feature that is off by
+   * default.
+   */
+  private shipDepotTilesCache: number[] | null = null;
+  private get shipDepotTiles(): number[] {
+    if (this.shipDepotTilesCache === null) {
+      const out: number[] = [];
+      for (let t = 0; t < this.map.size; t++) {
+        if (isShipDepotTile(this.map, t)) out.push(t);
+      }
+      this.shipDepotTilesCache = out;
+    }
+    return this.shipDepotTilesCache;
+  }
+
+  /** Invalidate the depot cache — called when a ship depot is built or removed. */
+  invalidateShipDepots(): void {
+    this.shipDepotTilesCache = null;
+  }
+
+  /**
+   * A vehicle carrying a depot order has arrived. Services it and clears the
+   * order, which is upstream's `VehicleEnterDepot` for these two types.
+   */
+  arriveAtDepot(kind: 'ship' | 'air', id: number): void {
+    if (kind === 'ship') {
+      const ship = this.ships.get(id);
+      if (!ship || ship.depotOrderTile === null) return;
+      ship.depotOrderTile = null;
+      this.serviceShip(id);
+    } else {
+      const plane = this.aircraft.get(id);
+      if (!plane || plane.depotOrderStation === null) return;
+      plane.depotOrderStation = null;
+      this.serviceAircraft(id);
+    }
+    this.sinceService.set(this.serviceKey(kind, id), 0);
   }
 
   serializeState(): WaterAirManagerState {

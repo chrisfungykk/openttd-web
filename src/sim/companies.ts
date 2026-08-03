@@ -74,8 +74,103 @@ function defaultLiveries(): Livery[] {
   return out;
 }
 
+/**
+ * `CompanySettings` + `VehicleDefaultSettings` (settings_type.h:600-616) —
+ * R5, spec 103 §3.
+ *
+ * Nine fields, and we already had every one of them — as *globals*: the four
+ * autorenew flags (pY, `autoreplace.ts`) and the five service-interval defaults
+ * (pV, `vehicle_manage.ts`). What was missing is the per-company dimension,
+ * which is the whole content of `CmdChangeCompanySetting` (settings.cpp:1796).
+ *
+ * Defaulted from the same constants those globals hold, so a single-company
+ * game computes identically and the determinism corpus is untouched.
+ */
+export interface CompanySettings {
+  /** `engine_renew` — upstream defaults true; ours false (spec 38 §9). */
+  engineRenew: boolean;
+  /** `engine_renew_months` (−12..12): signed offset around max age. */
+  engineRenewMonths: number;
+  /** `engine_renew_money`: the reserve a replacement needs. */
+  engineRenewMoney: number;
+  /** `renew_keep_length`: sell wagons if autoreplace lengthened the train. */
+  renewKeepLength: boolean;
+  /** `vehicle.servint_ispercent`: intervals are a percentage, not days. */
+  servintIsPercent: boolean;
+  servintTrains: number;
+  servintRoadveh: number;
+  servintShips: number;
+  servintAircraft: number;
+}
+
+/** The nine settable names, as `CmdChangeCompanySetting` resolves them. */
+export const COMPANY_SETTING_NAMES = [
+  'engine_renew', 'engine_renew_months', 'engine_renew_money', 'renew_keep_length',
+  'servint_ispercent', 'servint_trains', 'servint_roadveh', 'servint_ships',
+  'servint_aircraft',
+] as const;
+
+export type CompanySettingName = typeof COMPANY_SETTING_NAMES[number];
+
+export function defaultCompanySettings(): CompanySettings {
+  return {
+    engineRenew: false,
+    engineRenewMonths: 6,
+    engineRenewMoney: 100000,
+    renewKeepLength: false,
+    servintIsPercent: false,
+    // order_func.h:29-32, the same values `DEF_SERVINT_DAYS` carries.
+    servintTrains: 150,
+    servintRoadveh: 150,
+    servintShips: 360,
+    servintAircraft: 100,
+  };
+}
+
+/**
+ * `CmdChangeCompanySetting` (settings.cpp:1796) — write one named setting.
+ *
+ * Upstream resolves the name through the settings table and returns
+ * `CMD_ERROR` for one it does not know; an explicit allowlist is the same
+ * guarantee without a settings registry. Booleans take any non-zero as true,
+ * as `ChangeValue` does through the int-setting path.
+ *
+ * @returns false when the name is unknown — the caller's `CMD_ERROR`.
+ */
+export function changeCompanySetting(
+  s: CompanySettings, name: string, value: number,
+): boolean {
+  switch (name) {
+    case 'engine_renew': s.engineRenew = value !== 0; return true;
+    // −12..12 months around max age (company_settings.ini:59).
+    case 'engine_renew_months': s.engineRenewMonths = Math.max(-12, Math.min(12, value | 0)); return true;
+    case 'engine_renew_money': s.engineRenewMoney = Math.max(0, value | 0); return true;
+    case 'renew_keep_length': s.renewKeepLength = value !== 0; return true;
+    case 'servint_ispercent': s.servintIsPercent = value !== 0; return true;
+    // 0 means "no servicing"; otherwise the MIN/MAX_SERVINT_DAYS window
+    // (order_func.h:33-34), which is what `GetServiceIntervalClamped` enforces.
+    case 'servint_trains': s.servintTrains = clampServint(value); return true;
+    case 'servint_roadveh': s.servintRoadveh = clampServint(value); return true;
+    case 'servint_ships': s.servintShips = clampServint(value); return true;
+    case 'servint_aircraft': s.servintAircraft = clampServint(value); return true;
+    default: return false;
+  }
+}
+
+function clampServint(v: number): number {
+  const n = v | 0;
+  if (n === 0) return 0;
+  return Math.max(30, Math.min(800, n));
+}
+
 /** One company. `company_base.h:60-125`, trimmed to what we model. */
 export class Company {
+  /**
+   * R5 (spec 103 §3): the per-company settings. Every reader still consults
+   * the global first and falls back here, so the migration is incremental and
+   * a single-company game is unchanged.
+   */
+  settings: CompanySettings = defaultCompanySettings();
   readonly ledger = new CompanyLedger();
   money = 100000;
   loan = 100000;

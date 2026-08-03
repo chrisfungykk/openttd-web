@@ -46,6 +46,25 @@ export interface AirportSpec {
 export const MAX_YEAR = 5000000;
 
 /**
+ * Which airport types have a hangar — R5, spec 103 §4.
+ *
+ * Upstream's `Airport::HasHangar()` (station_base.h:404) is
+ * `!GetSpec()->depots.empty()`, and the per-type depot tables live in
+ * `table/airport_movement.h`: `_airport_depots_{country, commuter, city,
+ * metropolitan, international, intercontinental, helidepot, helistation}` all
+ * exist, and there is **no `_airport_depots_heliport`**. So every airport but
+ * the Heliport (and the non-buildable oil rig) has one.
+ *
+ * `CheckIfAircraftNeedsService` (aircraft_cmd.cpp:428) gates the whole depot
+ * order on this: a plane whose only reachable airport is a Heliport has nowhere
+ * to be serviced, and upstream downgrades its order to a dummy rather than
+ * sending it somewhere it cannot land.
+ */
+export function airportHasHangar(type: number): boolean {
+  return type !== 2 /* Heliport */ && type !== 9 /* Oil rig */;
+}
+
+/**
  * `_origin_airport_specs` (table/airport_defaults.h:379-390), decoded through
  * the `AS`/`AS_ND` argument order
  * `(ap_name, size_x, size_y, min_year, max_year, catchment, noise, maint_cost, …)`.

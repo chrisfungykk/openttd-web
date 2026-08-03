@@ -61,6 +61,10 @@ export function isCanal(map: GameMap, t: number): boolean {
 export function isLock(map: GameMap, t: number): boolean {
   return isWaterTile(map, t) && getWaterTileType(map, t) === WaterTileType.Lock;
 }
+/** `IsShipDepotTile` (water_map.h) — R5, spec 103 §4. */
+export function isShipDepotTile(map: GameMap, t: number): boolean {
+  return isWaterTile(map, t) && getWaterTileType(map, t) === WaterTileType.Depot;
+}
 export function getLockDirection(map: GameMap, t: number): number {
   return map.m5[t]! & 0x3;
 }

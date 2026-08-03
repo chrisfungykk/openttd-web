@@ -15,6 +15,7 @@ import { registerCommand } from '../command';
 import {
   buyCompany, checkTakeoverVehicleLimit, setCompanyColour, renameCompany, renamePresident,
   giveMoney, isValidFace, transferTownRatings, RemoveReason, setCompanyMaxLoan, type Company,
+  changeCompanySetting,
 } from '../companies';
 import { faceVarsFor } from '../data/company_faces';
 import type { GameState } from '../state';
@@ -97,6 +98,22 @@ export function registerCompanyCommands(): void {
       Number(cmd.payload['colour']) | 0,
       state.companies.all(),
     );
+  });
+
+  /**
+   * R5 (spec 103 §3): `CmdChangeCompanySetting` (settings.cpp:1796). Writes one
+   * of the nine `CompanySettings` fields on the *acting* company — which is the
+   * point of the command, since the same nine were previously global.
+   *
+   * An unknown name is silently dropped rather than throwing: upstream returns
+   * `CMD_ERROR`, and a command that returns an error is a no-op in a stream
+   * that has nowhere to report it.
+   */
+  registerCommand('change_company_setting', (state, cmd) => {
+    if (!state.companiesEnabled) return;
+    const c = state.localCompany;
+    if (!c) return;
+    changeCompanySetting(c.settings, String(cmd.payload['name'] ?? ''), Number(cmd.payload['value'] ?? 0));
   });
 
   // rename_company {name}

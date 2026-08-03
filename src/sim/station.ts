@@ -15,6 +15,7 @@ import { GameMap, Slope, TileType } from './map';
 import { Prices } from './prices';
 import { clearTileClearCost } from './clear';
 import { RailType, RailTileType, getRailTileType } from './rail';
+import { makeRoadWaypoint } from './road';
 import type { Randomizer } from './random';
 import { cargoesForClimate, type Landscape } from './data/cargo';
 
@@ -213,7 +214,7 @@ export interface StationResult {
 export interface Waypoint {
   id: number;
   tile: number;
-  kind: 'rail' | 'buoy';
+  kind: 'rail' | 'buoy' | 'road';
   /** Custom name (CmdRenameWaypoint, waypoint_cmd.cpp:588). '' = auto-generated. */
   name: string;
 }
@@ -372,6 +373,45 @@ export class StationManager {
     return { ok: true, cost, stationId: id };
   }
 
+  /**
+   * `CmdBuildRoadWaypoint` (waypoint_cmd.cpp:342) — R5, spec 103 §1.
+   *
+   * A road waypoint is **a drive-through road stop that is a waypoint rather
+   * than a station**, which is why it shares almost no body with the rail
+   * version next to it: rail consumes existing track and writes
+   * `MakeRailWaypoint`, road writes `MakeDriveThroughRoadStop` with
+   * `StationType::RoadWaypoint` and lays its own road if the tile has none.
+   *
+   * One tile and unjoined, matching `buildRailWaypoint` above — the multi-tile
+   * span, the join-to-adjacent search and the NewGRF road-stop spec are the
+   * same deferrals that version already carries.
+   */
+  buildRoadWaypoint(tile: number, axis: number, execute: boolean): StationResult {
+    const type = this.map.getTileType(tile);
+    // A drive-through stop can occupy plain road or bare land (it lays its own
+    // road, as CmdBuildRoadStop does). Rebuilding over an existing road
+    // waypoint replaces it, as upstream's RemoveRoadWaypointStop path does.
+    const existing = this.roadWaypointAt(tile);
+    if (type !== TileType.Road && type !== TileType.Clear && existing === null) {
+      return { ok: false, cost: 0, error: 'Road waypoint needs road or clear land' };
+    }
+    const cost = this.prices.computeBase(200);
+    if (!execute) return { ok: true, cost };
+    if (existing !== null) this.waypoints.delete(existing);
+    const id = this.nextId++;
+    makeRoadWaypoint(this.map, tile, id, axis);
+    this.waypoints.set(id, { id, tile, kind: 'road', name: '' });
+    return { ok: true, cost, stationId: id };
+  }
+
+  /** The road waypoint occupying `tile`, or null. */
+  private roadWaypointAt(tile: number): number | null {
+    for (const wp of this.waypoints.values()) {
+      if (wp.kind === 'road' && wp.tile === tile) return wp.id;
+    }
+    return null;
+  }
+
   /** Build an orderable water buoy on a water tile (B4). */
   buildBuoy(tile: number, execute: boolean): StationResult {
     if (this.map.getTileType(tile) !== TileType.Water) {
@@ -409,6 +449,44 @@ export class StationManager {
     st.catchmentRadius = catchmentRadius;
     this.stations.set(sid, st);
     return st;
+  }
+
+  /**
+   * R5 (spec 103 §5): register a tile into an *adjacent* existing station when
+   * there is one, instead of always making a new one.
+   *
+   * Upstream's `CmdBuildRoadStop` finds or creates the station once
+   * (`BuildStationPart`, station_cmd.cpp:687) and then adds every tile of the
+   * area to it, so two adjacent bay stops are one station with two stops. Ours
+   * called `register([tile])` per stop, so they were two stations with two
+   * names and two catchments — the gap was never the tile write, it was the
+   * registration.
+   *
+   * Narrower than upstream in the ways we are narrower everywhere: adjacency
+   * only (no `distant_join` setting, no station-spread rectangle), and no
+   * reuse of recently-deleted stations. Both are the existing deferrals, not
+   * new ones.
+   */
+  registerOrJoin(tile: number, catchmentRadius = CA_TRAIN): Station {
+    const m = this.map;
+    const x = m.tileX(tile);
+    const y = m.tileY(tile);
+    for (const [dx, dy] of [[0, -1], [1, 0], [0, 1], [-1, 0]] as const) {
+      const nx = x + dx;
+      const ny = y + dy;
+      if (!m.isValidXY(nx, ny)) continue;
+      const nt = m.tileXY(nx, ny);
+      if (m.getTileType(nt) !== TileType.Station) continue;
+      const st = this.stations.get(m.m2[nt] ?? -1);
+      if (!st) continue;
+      st.platformTiles = [...st.platformTiles, tile];
+      // The catchment grows to the larger of the two: a bus stop joined to a
+      // rail station is served by the rail station's radius, as upstream's
+      // per-station `GetCatchmentRadius` returns the facility maximum.
+      st.catchmentRadius = Math.max(st.catchmentRadius, catchmentRadius);
+      return st;
+    }
+    return this.register([tile], catchmentRadius);
   }
 
   /**

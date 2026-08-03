@@ -78,4 +78,28 @@ export function registerOrderCommands(): void {
     const t = state.trainManager.trains.get(Number(cmd.payload['train']));
     if (t) setOrderRefit(t, Number(cmd.payload['at']), String(cmd.payload['cargo'] ?? ''));
   });
+
+  /**
+   * `CmdClearOrderBackup` (order_backup.cpp:132) — R5, spec 103 §2.
+   *
+   * K3 stashes a sold vehicle's orders so a replacement built at the same depot
+   * inherits them, and nothing could ever discard that stash — so an order list
+   * you meant to be rid of came back on the next purchase.
+   *
+   * Two behaviours from one argument, matching upstream's own massage
+   * (`tile == 0 ? INVALID_TILE : tile`): a tile clears the stash only if it
+   * matches, and **no tile — or tile 0 — clears unconditionally**. Tile 0 is
+   * the map corner and never holds a depot, which is why upstream can overload
+   * it that way.
+   *
+   * Upstream also keys on the client id; ours does not, because there is no
+   * per-command client identity in this sim (order_backup.ts records that).
+   */
+  registerCommand('clear_order_backup', (state, cmd) => {
+    const raw = cmd.payload['tile'];
+    const tile = raw === undefined ? 0 : Number(raw) | 0;
+    const backup = state.trainManager.orderBackup;
+    if (!backup) return;
+    if (tile === 0 || backup.tile === tile) state.trainManager.orderBackup = null;
+  });
 }
